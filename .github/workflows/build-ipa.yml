@@ -1,4 +1,4 @@
-name: Build iOS IPA
+name: Build Apple IPA (iOS & tvOS)
 
 on:
   push:

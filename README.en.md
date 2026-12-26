@@ -1,14 +1,14 @@
 <p align="center">
-  <img src="./App/Assets.xcassets/AppIcon.appiconset/icon_1024.png" width="112" alt="MyGo Music iOS App Icon">
+  <img src="./App/Assets.xcassets/AppIcon.appiconset/icon_1024.png" width="112" alt="MyGo Music for Apple App Icon">
 </p>
 
-<h1 align="center">MyGo Music iOS</h1>
+<h1 align="center">MyGo Music for Apple</h1>
 
 <p align="center">Let music and lyrics flow seamlessly in the palm of your hand.</p>
 
 <p align="center">
-  <a href="https://github.com/mojieniko/mygo-music-ios/releases/latest"><img src="https://img.shields.io/github/v/release/mojieniko/mygo-music-ios?style=flat-square&label=Release" alt="Latest release"></a>
-  <a href="https://github.com/mojieniko/mygo-music-ios/blob/main/LICENSE"><img src="https://img.shields.io/github/license/mojieniko/mygo-music-ios?style=flat-square" alt="License"></a>
+  <a href="https://github.com/mojieniko/mygo-music-apple/releases/latest"><img src="https://img.shields.io/github/v/release/mojieniko/mygo-music-apple?style=flat-square&label=Release" alt="Latest release"></a>
+  <a href="https://github.com/mojieniko/mygo-music-apple/blob/main/LICENSE"><img src="https://img.shields.io/github/license/mojieniko/mygo-music-apple?style=flat-square" alt="License"></a>
   <img src="https://img.shields.io/badge/iOS%20%2F%20iPadOS-16.0%2B-8a72d6?style=flat-square" alt="iOS / iPadOS 16.0+">
   <img src="https://img.shields.io/badge/tvOS-17.0%2B-1c1c1e?style=flat-square" alt="tvOS 17.0+">
   <img src="https://img.shields.io/badge/Swift-5.10-F05138?style=flat-square" alt="Swift 5.10">
@@ -97,7 +97,7 @@
 
 ## Download & Sideloading
 
-Download the latest packages from [Releases](https://github.com/mojieniko/mygo-music-ios/releases/latest):
+Download the latest packages from [Releases](https://github.com/mojieniko/mygo-music-apple/releases/latest):
 - **iOS / iPadOS**: `MyGoMusic.ipa` (requires **iOS 16.0 / iPadOS 16.0** or later)
 - **Apple tvOS**: `MyGoMusic-tvOS.ipa` (requires **tvOS 17.0** or later; install via Sideloadly, AltStore, or Xcode wireless deployment — ships with a static 4K Top Shelf wallpaper using a single App ID for reliable 7-day free signing)
 
@@ -130,8 +130,8 @@ For stock iOS / iPadOS devices (free Apple IDs require refreshing every 7 days; 
 Requires macOS with Xcode installed:
 
 ```bash
-git clone https://github.com/mojieniko/mygo-music-ios.git
-cd mygo-music-ios
+git clone https://github.com/mojieniko/mygo-music-apple.git
+cd mygo-music-apple
 ```
 
 - **Run in Xcode**: Open `MyGoMusic.xcodeproj`, select your Signing Team under **Signing & Capabilities**, and run on a device or simulator.

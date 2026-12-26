@@ -1,14 +1,14 @@
 <p align="center">
-  <img src="./App/Assets.xcassets/AppIcon.appiconset/icon_1024.png" width="112" alt="MyGo Music iOS 图标">
+  <img src="./App/Assets.xcassets/AppIcon.appiconset/icon_1024.png" width="112" alt="MyGo Music for Apple 图标">
 </p>
 
-<h1 align="center">MyGo Music iOS</h1>
+<h1 align="center">MyGo Music for Apple</h1>
 
 <p align="center">让音乐与歌词，在掌心继续流动。</p>
 
 <p align="center">
-  <a href="https://github.com/mojieniko/mygo-music-ios/releases/latest"><img src="https://img.shields.io/github/v/release/mojieniko/mygo-music-ios?style=flat-square&label=Release" alt="Latest release"></a>
-  <a href="https://github.com/mojieniko/mygo-music-ios/blob/main/LICENSE"><img src="https://img.shields.io/github/license/mojieniko/mygo-music-ios?style=flat-square" alt="License"></a>
+  <a href="https://github.com/mojieniko/mygo-music-apple/releases/latest"><img src="https://img.shields.io/github/v/release/mojieniko/mygo-music-apple?style=flat-square&label=Release" alt="Latest release"></a>
+  <a href="https://github.com/mojieniko/mygo-music-apple/blob/main/LICENSE"><img src="https://img.shields.io/github/license/mojieniko/mygo-music-apple?style=flat-square" alt="License"></a>
   <img src="https://img.shields.io/badge/iOS%20%2F%20iPadOS-16.0%2B-8a72d6?style=flat-square" alt="iOS / iPadOS 16.0+">
   <img src="https://img.shields.io/badge/tvOS-17.0%2B-1c1c1e?style=flat-square" alt="tvOS 17.0+">
   <img src="https://img.shields.io/badge/Swift-5.10-F05138?style=flat-square" alt="Swift 5.10">
@@ -97,7 +97,7 @@
 
 ## 下载与侧载安装
 
-前往 [Releases](https://github.com/mojieniko/mygo-music-ios/releases/latest) 下载最新安装包：
+前往 [Releases](https://github.com/mojieniko/mygo-music-apple/releases/latest) 下载最新安装包：
 - **iOS / iPadOS**：`MyGoMusic.ipa`（最低系统要求：**iOS 16.0 / iPadOS 16.0**）
 - **Apple tvOS**：`MyGoMusic-tvOS.ipa`（最低系统要求：**tvOS 17.0**，兼容 Sideloadly / AltStore / Xcode 无线侧载；默认纯静态 4K Top Shelf 壁纸，仅占 1 个 App ID，免费 7 天签名也能稳定显示）
 
@@ -130,8 +130,8 @@
 需要安装 Xcode 的 macOS 环境：
 
 ```bash
-git clone https://github.com/mojieniko/mygo-music-ios.git
-cd mygo-music-ios
+git clone https://github.com/mojieniko/mygo-music-apple.git
+cd mygo-music-apple
 ```
 
 - **在 Xcode 中运行**：打开 `MyGoMusic.xcodeproj`，在 `Signing & Capabilities` 中选择你的开发团队后连接设备或模拟器运行。

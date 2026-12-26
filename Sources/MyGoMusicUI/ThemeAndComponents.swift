@@ -218,8 +218,8 @@ public final class ArtworkImageLoader: ObservableObject {
 
     private static let decodedCache: NSCache<NSString, PlatformImage> = {
         let c = NSCache<NSString, PlatformImage>()
-        c.totalCostLimit = 96 * 1024 * 1024
-        c.countLimit = 450
+        c.totalCostLimit = 128 * 1024 * 1024
+        c.countLimit = 500
         return c
     }()
 
@@ -241,7 +241,16 @@ public final class ArtworkImageLoader: ObservableObject {
         return dir
     }()
 
-    private nonisolated static let pipelineLimiter = ArtworkConcurrencyLimiter(limit: 6)
+    private nonisolated static let pipelineLimiter = ArtworkConcurrencyLimiter(limit: 12)
+    private nonisolated static let artworkSession: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.httpMaximumConnectionsPerHost = 12
+        config.timeoutIntervalForRequest = 10
+        config.timeoutIntervalForResource = 18
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: config)
+    }()
     private static var inFlightTasks: [String: Task<DecodedArtworkResult?, Never>] = [:]
     private static var inFlightWaiters: [String: Set<UUID>] = [:]
 
@@ -302,7 +311,7 @@ public final class ArtworkImageLoader: ObservableObject {
     /// 动画关键路径只访问已解码内存，不回退到磁盘。
     static func memoryImage(rawURLString: String?, pixelSize: Int) -> PlatformImage? {
         guard let rawURLString, !rawURLString.isEmpty else { return nil }
-        let candidates = [pixelSize, 960, 600, 480, 200, 160, 120]
+        let candidates = [pixelSize, 1080, 960, 800, 640, 600, 480, 240, 200, 160, 120]
         var seen = Set<Int>()
         for px in candidates where seen.insert(px).inserted {
             if let key = cacheKey(rawURLString: rawURLString, pixelSize: px),
@@ -317,7 +326,7 @@ public final class ArtworkImageLoader: ObservableObject {
     public static func cachedPlatformImage(rawURLString: String?, pixelSize: Int) -> PlatformImage? {
         if let image = memoryImage(rawURLString: rawURLString, pixelSize: pixelSize) { return image }
         guard let rawURLString, !rawURLString.isEmpty else { return nil }
-        let candidates = [pixelSize, 960, 600, 480, 200, 160, 120]
+        let candidates = [pixelSize, 1080, 960, 800, 640, 600, 480, 240, 200, 160, 120]
         var seen = Set<Int>()
         for px in candidates where seen.insert(px).inserted {
             if let key = cacheKey(rawURLString: rawURLString, pixelSize: px) {
@@ -422,7 +431,15 @@ public final class ArtworkImageLoader: ObservableObject {
                 return
             }
         } else {
-            if self.loadedCacheKey != keyString {
+            // 跨档位 0ms 零闪烁占位：未命中精确像素档位时优先展示内存已有图，后台再静默替换为高清版
+            if let fallbackPlatform = Self.memoryImage(rawURLString: rawURLString, pixelSize: pixelSize) {
+                #if canImport(UIKit)
+                self.image = Image(uiImage: fallbackPlatform)
+                #elseif canImport(AppKit)
+                self.image = Image(nsImage: fallbackPlatform)
+                #endif
+                self.loadedCacheKey = ""
+            } else if self.loadedCacheKey != keyString {
                 self.image = nil
                 self.loadedCacheKey = ""
             }
@@ -434,10 +451,11 @@ public final class ArtworkImageLoader: ObservableObject {
 
         // 2. 启动或加入同键合并后台任务（几十首歌同专辑封面仅发起一次 I/O 与一次后台解码）
         let fetcher = networkFetcher ?? { request in
-            try await URLSession.shared.data(for: request)
+            try await Self.artworkSession.data(for: request)
         }
-        let preparedRequest: URLRequest? = Self.buildURLRequestIfRemote(
+        let candidateRequests = Self.buildCandidateRequests(
             resolved: resolved,
+            pixelSize: pixelSize,
             headersProvider: headersProvider
         )
 
@@ -461,7 +479,7 @@ public final class ArtworkImageLoader: ObservableObject {
                     extractDominantColor: extractDominantColor,
                     diskURL: diskURL,
                     cacheDir: cacheDir,
-                    remoteRequest: preparedRequest,
+                    candidateRequests: candidateRequests,
                     networkFetcher: fetcher
                 )
             }
@@ -513,6 +531,7 @@ public final class ArtworkImageLoader: ObservableObject {
 
     private static func buildURLRequestIfRemote(
         resolved: String,
+        timeoutInterval: TimeInterval = 10.0,
         headersProvider: ((URL) -> [String: String])?
     ) -> URLRequest? {
         guard !resolved.hasPrefix("data:image/"),
@@ -522,7 +541,7 @@ public final class ArtworkImageLoader: ObservableObject {
               !url.isFileURL else {
             return nil
         }
-        var req = URLRequest(url: url)
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeoutInterval)
         let headers = headersProvider?(url) ?? [
             "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) mygo-music/0.1"
         ]
@@ -532,13 +551,39 @@ public final class ArtworkImageLoader: ObservableObject {
         return req
     }
 
+    /// 生成白名单 CDN 高清升级候选请求列表：主高清探测 4.5s 快超时，失败后无缝回退原始 URL（10s）
+    private static func buildCandidateRequests(
+        resolved: String,
+        pixelSize: Int,
+        headersProvider: ((URL) -> [String: String])?
+    ) -> [URLRequest] {
+        var requests: [URLRequest] = []
+        if let upgraded = upgradedHighResArtworkURL(for: resolved, targetPixelSize: pixelSize),
+           upgraded != resolved,
+           let upgradedReq = buildURLRequestIfRemote(
+               resolved: upgraded,
+               timeoutInterval: 4.5,
+               headersProvider: headersProvider
+           ) {
+            requests.append(upgradedReq)
+        }
+        if let originalReq = buildURLRequestIfRemote(
+            resolved: resolved,
+            timeoutInterval: 10.0,
+            headersProvider: headersProvider
+        ) {
+            requests.append(originalReq)
+        }
+        return requests
+    }
+
     private nonisolated static func executeBackgroundLoad(
         resolved: String,
         decodeLimit: Int,
         extractDominantColor: Bool,
         diskURL: URL,
         cacheDir: URL,
-        remoteRequest: URLRequest?,
+        candidateRequests: [URLRequest],
         networkFetcher: NetworkDataFetcher
     ) async -> DecodedArtworkResult? {
         if resolved.hasPrefix("data:image/"),
@@ -560,20 +605,23 @@ public final class ArtworkImageLoader: ObservableObject {
             }
         }
 
-        guard !Task.isCancelled, let req = remoteRequest else { return nil }
-        guard let (data, resp) = try? await networkFetcher(req),
-              (resp as? HTTPURLResponse)?.statusCode ?? 200 < 400,
-              !Task.isCancelled else {
-            return nil
+        guard !Task.isCancelled, !candidateRequests.isEmpty else { return nil }
+        for req in candidateRequests {
+            if Task.isCancelled { return nil }
+            guard let (data, resp) = try? await networkFetcher(req),
+                  (resp as? HTTPURLResponse)?.statusCode ?? 200 < 400,
+                  !Task.isCancelled else {
+                continue
+            }
+            let outcome = makeDecodedResult(from: data, maxPixelSize: decodeLimit, extractDominantColor: extractDominantColor)
+            guard let result = outcome.result else { continue }
+
+            let dataToPersist = outcome.compactedDiskData ?? data
+            try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
+            try? dataToPersist.write(to: diskURL, options: .atomic)
+            return result
         }
-
-        let outcome = makeDecodedResult(from: data, maxPixelSize: decodeLimit, extractDominantColor: extractDominantColor)
-        guard let result = outcome.result else { return nil }
-
-        let dataToPersist = outcome.compactedDiskData ?? data
-        try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
-        try? dataToPersist.write(to: diskURL, options: .atomic)
-        return result
+        return nil
     }
 
     private nonisolated static func resolveLocalFileURL(from resolved: String) -> URL? {
@@ -3392,7 +3440,7 @@ public struct AppleMusicArtistHeroHeader: View {
                     if !trimmedPrimary.isEmpty {
                         FullBleedArtworkImage(
                             urlString: trimmedPrimary,
-                            pixelSize: 960,
+                            pixelSize: 1080,
                             fallbackIcon: "music.mic",
                             alignment: .top
                         )

@@ -8,6 +8,7 @@ let package = Package(
     defaultLocalization: "zh-Hans",
     platforms: [
         .iOS(.v16),
+        .tvOS(.v17),
         .macOS(.v14)
     ],
     products: [
@@ -18,6 +19,10 @@ let package = Package(
         .library(
             name: "MyGoMusicUI",
             targets: ["MyGoMusicUI"]
+        ),
+        .library(
+            name: "MyGoMusicTVUI",
+            targets: ["MyGoMusicTVUI"]
         )
     ],
     dependencies: [
@@ -36,13 +41,17 @@ let package = Package(
                 )
             ]
         ),
+        .target(
+            name: "MyGoMusicTVUI",
+            dependencies: ["MyGoMusicCore"]
+        ),
         .executableTarget(
             name: "MyGoMusicVerifier",
             dependencies: ["MyGoMusicCore", "MyGoMusicUI"]
         ),
         .testTarget(
             name: "MyGoMusicTests",
-            dependencies: ["MyGoMusicCore", "MyGoMusicUI"]
+            dependencies: ["MyGoMusicCore", "MyGoMusicUI", "MyGoMusicTVUI"]
         )
     ]
 )

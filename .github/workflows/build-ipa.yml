@@ -29,3 +29,21 @@ jobs:
           name: MyGoMusic-iOS-IPA
           path: MyGoMusic.ipa
           if-no-files-found: error
+
+  build-tvos-ipa:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build MyGoMusic-tvOS.ipa
+        run: |
+          chmod +x ./build-tvos-ipa.sh
+          ./build-tvos-ipa.sh
+
+      - name: Upload MyGoMusic-tvOS.ipa Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MyGoMusic-tvOS-IPA
+          path: MyGoMusic-tvOS.ipa
+          if-no-files-found: error

@@ -10,6 +10,7 @@
   <a href="https://github.com/mojieniko/mygo-music-ios/releases/latest"><img src="https://img.shields.io/github/v/release/mojieniko/mygo-music-ios?style=flat-square&label=Release" alt="Latest release"></a>
   <a href="https://github.com/mojieniko/mygo-music-ios/blob/main/LICENSE"><img src="https://img.shields.io/github/license/mojieniko/mygo-music-ios?style=flat-square" alt="License"></a>
   <img src="https://img.shields.io/badge/iOS%20%2F%20iPadOS-16.0%2B-8a72d6?style=flat-square" alt="iOS / iPadOS 16.0+">
+  <img src="https://img.shields.io/badge/tvOS-17.0%2B-1c1c1e?style=flat-square" alt="tvOS 17.0+">
   <img src="https://img.shields.io/badge/Swift-5.10-F05138?style=flat-square" alt="Swift 5.10">
 </p>
 
@@ -18,7 +19,7 @@
 </p>
 
 <p align="center">
-  An unofficial iOS / iPadOS port of MyGo Music. Bringing the plugin ecosystem, local music library, Apple Music-style Now Playing experience, and live lyrics to Apple mobile devices, independently maintained by the community.
+  An unofficial iOS / iPadOS and Apple tvOS port of MyGo Music. Bringing the plugin ecosystem, local music library, Apple Music-style Now Playing experience, and live lyrics to Apple mobile and living-room devices, independently maintained by the community.
 </p>
 
 ## Screenshots
@@ -55,6 +56,18 @@
 </p>
 <p align="center"><sub>iPadOS (iPadOS 26+) · Native Liquid Glass sidebar, widescreen vinyl Hero, full-width 4-column albums & multi-column tracks, 3-control floating mini bar, 516pt artwork view, and 41%:59% split lyrics / 60pt Flow stage</sub></p>
 
+### Apple TV (tvOS 17+ · Living-Room Native Experience)
+
+<p align="center">
+  <img src="./docs/screenshots/tvos-topshelf.jpg" width="410" alt="Apple TV Static 4K Top Shelf Wallpaper">
+  <img src="./docs/screenshots/tvos-artist.jpg" width="410" alt="Apple TV Seamless Artist Hero">
+</p>
+<p align="center">
+  <img src="./docs/screenshots/tvos-player.jpg" width="410" alt="Apple TV Now Playing with Lossless Signal Path">
+  <img src="./docs/screenshots/tvos-album.jpg" width="410" alt="Apple TV Borderless Album Detail">
+</p>
+<p align="center"><sub>Apple TV (tvOS 17+) · Static 4K Top Shelf wallpaper, seamless edge-blended artist hero, Lossless / Hi-Res Lossless signal path badge, and borderless album detail layout</sub></p>
+
 ## Key Features
 
 ### Dual-Generation Native UI & Apple Music-Style Motion
@@ -73,13 +86,22 @@
 - **Local Library & Files Integration**: Automatically scans shared folders in the iOS Files app and supports opening audio files or `.zip` plugin archives directly from other apps.
 - **System Shortcuts**: Spotlight search playback recovery, Home Screen Quick Actions, global external keyboard shortcuts (`⌘P`, `⌘←`, `⌘→`, `⌘F`), portrait lock on iPhone, and full multi-orientation support on iPad.
 
+### Native Apple tvOS Experience & Companion Sync
+- **10-Foot Living-Room Interaction**: Full Siri Remote global ⏯ Play/Pause support, focus-driven navigation, context menus, OLED-friendly idle-timer control, and 6-second auto-hiding chrome in full-screen Flow stage.
+- **High-Res Artwork & Visual Polish**: Whitelisted CDN high-res upgrades (`800` / `1080`) with concurrent caching, seamless 1:1 edge-blended artist heroes, Lossless / Hi-Res Lossless signal path sheets, and a single-app static 4K Top Shelf wallpaper compatible with free 7-day signing.
+- **iPhone Companion Sync**: Scan a QR code or auto-discover over Bonjour via **Settings → Sync to Apple TV** on iPhone to push installed plugins, signed-in sessions, and preferences straight to your Apple TV.
+
 ### Modern Plugin Ecosystem & Personalization
 - **Native & TypeScript Plugin Engine**: Powered by JavaScriptCore with automatic TypeScript transpilation (supporting ESM default and aliased imports) and isolated web sign-in sessions for custom sources; available content depends entirely on user-installed plugins.
 - **Appearance Customization**: Light, Dark, and System appearance modes, 5 accent color presets, and one-tap alternate app icon switching (**MyGo Music / Apple Music**) inside **Settings → Appearance**.
 
 ## Download & Sideloading
 
-Download the latest `MyGoMusic.ipa` from [Releases](https://github.com/mojieniko/mygo-music-ios/releases/latest) (requires **iOS 16.0 / iPadOS 16.0** or later). Since the app is not distributed on the App Store, install it via any of the sideloading methods below:
+Download the latest packages from [Releases](https://github.com/mojieniko/mygo-music-ios/releases/latest):
+- **iOS / iPadOS**: `MyGoMusic.ipa` (requires **iOS 16.0 / iPadOS 16.0** or later)
+- **Apple tvOS**: `MyGoMusic-tvOS.ipa` (requires **tvOS 17.0** or later; install via Sideloadly, AltStore, or Xcode wireless deployment — ships with a static 4K Top Shelf wallpaper using a single App ID for reliable 7-day free signing)
+
+Since the app is not distributed on the App Store, install it via any of the sideloading methods below:
 
 ### Option 1: TrollStore (Recommended, Permanent Signing)
 For devices supporting [TrollStore](https://github.com/opa334/TrollStore) (iOS 16.0 – 16.6.1 / 17.0 or jailbroken devices):
@@ -115,7 +137,8 @@ cd mygo-music-ios
 - **Run in Xcode**: Open `MyGoMusic.xcodeproj`, select your Signing Team under **Signing & Capabilities**, and run on a device or simulator.
 - **Build IPA via CLI**:
   ```bash
-  ./build-ipa.sh
+  ./build-ipa.sh       # iOS / iPadOS -> MyGoMusic.ipa
+  ./build-tvos-ipa.sh  # Apple tvOS   -> MyGoMusic-tvOS.ipa
   ```
 - **Run Core Verifier & Unit Tests**:
   ```bash

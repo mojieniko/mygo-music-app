@@ -10,6 +10,7 @@
   <a href="https://github.com/mojieniko/mygo-music-ios/releases/latest"><img src="https://img.shields.io/github/v/release/mojieniko/mygo-music-ios?style=flat-square&label=Release" alt="Latest release"></a>
   <a href="https://github.com/mojieniko/mygo-music-ios/blob/main/LICENSE"><img src="https://img.shields.io/github/license/mojieniko/mygo-music-ios?style=flat-square" alt="License"></a>
   <img src="https://img.shields.io/badge/iOS%20%2F%20iPadOS-16.0%2B-8a72d6?style=flat-square" alt="iOS / iPadOS 16.0+">
+  <img src="https://img.shields.io/badge/tvOS-17.0%2B-1c1c1e?style=flat-square" alt="tvOS 17.0+">
   <img src="https://img.shields.io/badge/Swift-5.10-F05138?style=flat-square" alt="Swift 5.10">
 </p>
 
@@ -18,7 +19,7 @@
 </p>
 
 <p align="center">
-  MyGo Music 的非官方 iOS / iPadOS 移植版。将插件生态、本地曲库、Apple Music 级大封面与歌词体验带到 Apple 移动设备，由社区独立维护。
+  MyGo Music 的非官方 iOS / iPadOS 与 Apple tvOS 移植版。将插件生态、本地曲库、Apple Music 级大封面与歌词体验带到 Apple 移动与客厅大屏设备，由社区独立维护。
 </p>
 
 ## 界面预览
@@ -55,6 +56,18 @@
 </p>
 <p align="center"><sub>iPadOS（iPadOS 26+）· 原生 Liquid Glass 悬浮侧边栏、宽幅黑胶 Hero、满铺四列专辑墙与多列歌曲、三控键浮空迷你条、516pt 沉浸大封面与 41%:59% 双栏分屏歌词 / 60pt 流光舞台</sub></p>
 
+### Apple TV（tvOS 17+ · 客厅大屏原生体验）
+
+<p align="center">
+  <img src="./docs/screenshots/tvos-topshelf.jpg" width="410" alt="Apple TV 纯净 4K Top Shelf 壁纸">
+  <img src="./docs/screenshots/tvos-artist.jpg" width="410" alt="Apple TV 1:1 右翼无缝融景歌手页">
+</p>
+<p align="center">
+  <img src="./docs/screenshots/tvos-player.jpg" width="410" alt="Apple TV 正在播放与无损信号路径">
+  <img src="./docs/screenshots/tvos-album.jpg" width="410" alt="Apple TV 无框悬浮专辑详情页">
+</p>
+<p align="center"><sub>Apple TV（tvOS 17+）· 纯净 4K 静态 Top Shelf 壁纸、1:1 右翼无缝融景歌手页、无损 / Hi-Res Lossless 音频徽标与去框通透专辑详情页</sub></p>
+
 ## 核心特性
 
 ### 双代系统原生界面与 Apple Music 级动效
@@ -73,13 +86,22 @@
 - **本地曲库与文件互通**：自动扫描系统「文件」App 中的共享目录，支持从其他应用直接用本 App 打开音频文件或 `.zip` 插件包。
 - **系统级快捷体验**：支持 Spotlight 搜索恢复播放、桌面图标长按快捷方式（Quick Actions）、外接键盘全局快捷键（`⌘P` / `⌘←` / `⌘→` / `⌘F`），并针对 iPhone 竖屏与 iPad 全方向旋转做原生适配。
 
+### Apple tvOS 原生大屏体验与跨端互通
+- **10-Foot 客厅大屏交互**：完整适配 Siri Remote 全局 ⏯ Play/Pause 实体键、方向键焦点导航、长按上下文菜单、OLED 友好防休眠以及全屏「律动」6 秒自动隐退界面。
+- **高规格画质与视觉**：白名单 CDN 高清升级（`800` / `1080` 档位）与高并发缓存秒开、1:1 右翼无缝融景歌手页、无损 / Hi-Res Lossless 信号路径弹窗，默认采用单 App 纯静态 4K Top Shelf 壁纸以兼容免费 7 天签名。
+- **手机伴侣一键直传同步**：通过 iPhone 版 **设置 → 同步到 Apple TV** 扫码或局域网 Bonjour 自动发现，一键将插件源码、会员登录态与偏好直传至客厅 Apple TV，免去电视端繁琐输入。
+
 ### 现代化插件生态与个性外观
 - **原生与 TypeScript 插件引擎**：内置 JavaScriptCore 引擎与 TypeScript 自动转译支持（兼容 ESM 默认导出与别名导入），配合独立隔离的 Web 登录会话安全接入在线音源；可用内容完全取决于用户自行配置的插件。
 - **个性外观定制**：支持浅色 / 深色 / 跟随系统外观、5 套主题强调色，并支持在 **设置 → 外观** 中一键动态切换 **MyGo Music / Apple Music** 桌面图标。
 
 ## 下载与侧载安装
 
-前往 [Releases](https://github.com/mojieniko/mygo-music-ios/releases/latest) 下载最新的 `MyGoMusic.ipa`（最低系统要求：**iOS 16.0 / iPadOS 16.0**）。由于本应用未上架 App Store，你可以根据自己的设备环境选择以下任意一种侧载方式安装：
+前往 [Releases](https://github.com/mojieniko/mygo-music-ios/releases/latest) 下载最新安装包：
+- **iOS / iPadOS**：`MyGoMusic.ipa`（最低系统要求：**iOS 16.0 / iPadOS 16.0**）
+- **Apple tvOS**：`MyGoMusic-tvOS.ipa`（最低系统要求：**tvOS 17.0**，兼容 Sideloadly / AltStore / Xcode 无线侧载；默认纯静态 4K Top Shelf 壁纸，仅占 1 个 App ID，免费 7 天签名也能稳定显示）
+
+由于本应用未上架 App Store，你可以根据自己的设备环境选择以下任意一种侧载方式安装：
 
 ### 方式一：TrollStore（巨魔）安装（推荐，永久免重签）
 适用于支持 [TrollStore](https://github.com/opa334/TrollStore) 的设备（如 iOS 16.0 – 16.6.1 / 17.0 或已越狱设备）：
@@ -115,7 +137,8 @@ cd mygo-music-ios
 - **在 Xcode 中运行**：打开 `MyGoMusic.xcodeproj`，在 `Signing & Capabilities` 中选择你的开发团队后连接设备或模拟器运行。
 - **一键命令行打包 IPA**：
   ```bash
-  ./build-ipa.sh
+  ./build-ipa.sh       # iOS / iPadOS -> MyGoMusic.ipa
+  ./build-tvos-ipa.sh  # Apple tvOS   -> MyGoMusic-tvOS.ipa
   ```
 - **运行核心验证器与单元测试**：
   ```bash

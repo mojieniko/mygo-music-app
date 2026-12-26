@@ -4,7 +4,7 @@
 import Combine
 import Foundation
 import Network
-#if canImport(Speech)
+#if canImport(Speech) && !os(tvOS)
 import Speech
 #endif
 #if canImport(UIKit)
@@ -208,6 +208,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var githubToken: String = ""
     public var pluginUpdates: [String: String] = [:]
     public var pluginsCheckedAt: TimeInterval = 0
+    public var tvTopShelfStyle: TVTopShelfDisplayStyle = .gallery
+    public var tvTopShelfContentFeed: TVTopShelfContentFeed = .smartMix
+    public var tvTopShelfWallpaper: TVTopShelfWallpaperPreset = .prismLight
 
     private enum CodingKeys: String, CodingKey {
         case language, source, captions, disabledPlugins, quality, wifiQuality, cellularQuality
@@ -216,6 +219,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         case gaplessPlayback
         case hotComments, fog, lockScreenLyrics, cacheMB, searchHistory, episodePositions
         case githubToken, pluginUpdates, pluginsCheckedAt
+        case tvTopShelfStyle, tvTopShelfContentFeed, tvTopShelfWallpaper
     }
 
     public init() {}
@@ -252,6 +256,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         githubToken = try values.decodeIfPresent(String.self, forKey: .githubToken) ?? ""
         pluginUpdates = try values.decodeIfPresent([String: String].self, forKey: .pluginUpdates) ?? [:]
         pluginsCheckedAt = try values.decodeIfPresent(TimeInterval.self, forKey: .pluginsCheckedAt) ?? 0
+        tvTopShelfStyle = try values.decodeIfPresent(TVTopShelfDisplayStyle.self, forKey: .tvTopShelfStyle) ?? .gallery
+        tvTopShelfContentFeed = try values.decodeIfPresent(TVTopShelfContentFeed.self, forKey: .tvTopShelfContentFeed) ?? .smartMix
+        tvTopShelfWallpaper = try values.decodeIfPresent(TVTopShelfWallpaperPreset.self, forKey: .tvTopShelfWallpaper) ?? .prismLight
     }
 }
 
@@ -310,6 +317,11 @@ public final class AppModel: ObservableObject {
             }
             if oldValue.lockScreenLyrics != settings.lockScreenLyrics {
                 player.refreshNowPlayingInfo()
+            }
+            if oldValue.tvTopShelfStyle != settings.tvTopShelfStyle
+                || oldValue.tvTopShelfContentFeed != settings.tvTopShelfContentFeed
+                || oldValue.tvTopShelfWallpaper != settings.tvTopShelfWallpaper {
+                publishTVTopShelfSnapshot()
             }
         }
     }
@@ -393,6 +405,10 @@ public final class AppModel: ObservableObject {
 
     // 插件安装、二维码/提示登录、加入歌单与 WebView 登录状态
     @Published public var toastMessage: String? = nil
+    /// Apple TV 主屏幕 Top Shelf 点击卡片触发的待消费导航路由
+    @Published public var pendingTVTopShelfRoute: TVTopShelfRoute? = nil
+    /// 扫描/点击伴侣深链（`mygo-music://tv-sync?url=...`）后待弹出的 iOS → Apple TV 一键同步目标地址
+    @Published public var pendingTVSyncTargetURL: String? = nil
     @Published public var pendingAddToPlaylistTrack: Track? = nil
     @Published public var pendingQuickAction: QuickActionKind? = nil
     @Published public private(set) var isOnCellularNetwork: Bool = false
@@ -404,6 +420,7 @@ public final class AppModel: ObservableObject {
     @Published public var signInError: String? = nil
     @Published public var activeSignInPrompt: SignInPrompt? = nil
     @Published public var activeWebSignInRequest: WebSignInRequest? = nil
+    @Published public var activeExternalAuthURL: URL? = nil
     @Published public var isInstallingPlugin: Bool = false
     @Published public var installErrorMessage: String? = nil
 
@@ -436,13 +453,30 @@ public final class AppModel: ObservableObject {
 
     public init(baseDataDir: URL? = nil, deferHeavyStartup: Bool = false) {
         let initStartNs = DispatchTime.now().uptimeNanoseconds
-        let rootDir = baseDataDir ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let defaultRootDir: URL
+        #if os(tvOS)
+        // tvOS 沙箱不允许向 Documents/Application Support 写入大容量数据，主目录统一落在 Caches 并配合 UserDefaults 轻量灾备
+        defaultRootDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("MyGoMusic", isDirectory: true)
+        #else
+        defaultRootDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("MyGoMusic", isDirectory: true)
+        #endif
+        let rootDir = baseDataDir ?? defaultRootDir
         self.baseDataDir = rootDir
         self.pluginsDir = rootDir.appendingPathComponent("plugins", isDirectory: true)
         self.pluginDataDir = rootDir.appendingPathComponent("plugin-data", isDirectory: true)
 
         try? FileManager.default.createDirectory(at: rootDir, withIntermediateDirectories: true)
+        #if os(tvOS)
+        if baseDataDir == nil {
+            _ = TVStateBackupStore.shared.restoreIfNeeded(
+                baseDataDir: rootDir,
+                pluginsDir: self.pluginsDir,
+                pluginDataDir: self.pluginDataDir
+            )
+        }
+        #endif
 
         // 加载设置
         let settingsFile = rootDir.appendingPathComponent("settings.json")
@@ -608,6 +642,7 @@ public final class AppModel: ObservableObject {
                         await self.checkLikes(for: [tr])
                         await self.loadComments(for: tr)
                         await self.refreshCaptionsForCurrentTrack()
+                        self.publishTVTopShelfSnapshot()
                     } else {
                         #if canImport(UIKit)
                         self.artworkGeneration &+= 1
@@ -811,12 +846,19 @@ public final class AppModel: ObservableObject {
                 self.isSignInSheetPresented = true
             }
         }
-        p.onOpenURL = { [weak p] url in
+        p.onOpenURL = { [weak self, weak p] url in
             Task { @MainActor in
                 guard let p, !p.loginWasDiscarded else { return }
-                #if canImport(UIKit)
+                #if os(tvOS)
+                // tvOS 无内置 Safari，将外部授权 URL 暴露给大屏二维码与手机伴侣中继
+                self?.activeExternalAuthURL = url
+                self?.signInTargetSourceID = pid
+                self?.isSignInSheetPresented = true
+                #elseif canImport(UIKit)
+                _ = self
                 UIApplication.shared.open(url)
                 #elseif canImport(AppKit)
+                _ = self
                 NSWorkspace.shared.open(url)
                 #endif
             }
@@ -1057,6 +1099,7 @@ public final class AppModel: ObservableObject {
                 let tracks = likedPage.tracks ?? []
                 self.likedTracks = tracks
                 self.likedHasMore = likedPage.more == true
+                self.seedKnownLikedTracks(tracks)
                 likeCheckPool.append(contentsOf: tracks)
             } else {
                 self.likedHasMore = false
@@ -1100,6 +1143,7 @@ public final class AppModel: ObservableObject {
             await checkLikes(for: likeCheckPool)
         }
         await accountRefresh
+        publishTVTopShelfSnapshot()
     }
 
     private func refreshCurrentAccount(_ src: MusicSource, id: String, generation: Int, revision: UInt64?) async {
@@ -1114,6 +1158,23 @@ public final class AppModel: ObservableObject {
 
     public func isTrackLiked(_ track: Track) -> Bool {
         likedMap[track.compositeKey] ?? false
+    }
+
+    /// 将已知属于「我喜欢的音乐」列表的曲目立即可视化预置进 likedMap（不覆盖已显式取消的条目），消除首帧红心延迟闪变
+    private func seedKnownLikedTracks(_ tracks: [Track]) {
+        guard !tracks.isEmpty else { return }
+        var nextMap = likedMap
+        var changed = false
+        for track in tracks {
+            let key = track.compositeKey
+            if nextMap[key] == nil {
+                nextMap[key] = true
+                changed = true
+            }
+        }
+        if changed {
+            likedMap = nextMap
+        }
     }
 
     /// 按音源分组并保序去重曲目 ID，避免大曲库下对同一首歌重复查询喜欢状态
@@ -1183,7 +1244,9 @@ public final class AppModel: ObservableObject {
             }
             showToast(newState ? I18n.t("Added to Liked Songs") : I18n.t("Removed from Liked Songs"))
             if sid == activeSourceID, src.can("liked"), let page = try? await src.liked(offset: 0) {
-                self.likedTracks = page.tracks ?? []
+                let refreshed = page.tracks ?? []
+                self.likedTracks = refreshed
+                self.seedKnownLikedTracks(refreshed)
             }
         } catch {
             likedMap[key] = !newState
@@ -1712,6 +1775,7 @@ public final class AppModel: ObservableObject {
             let incoming = page.tracks ?? []
             self.likedTracks = Self.appendUnique(self.likedTracks, items: incoming)
             self.likedHasMore = page.more == true && !incoming.isEmpty
+            self.seedKnownLikedTracks(incoming)
             await checkLikes(for: incoming)
         }
     }
@@ -2002,8 +2066,10 @@ public final class AppModel: ObservableObject {
             attempt.acceptLogin()
             accountRevision[sourceID, default: 0] &+= 1
             src.flushStorage()
+            persistTVBackupSnapshot()
             loginAttempt = nil
             if webSignInOwner === attempt { clearWebSignIn() }
+            activeExternalAuthURL = nil
             isSigningIn = false
             activeSignInPrompt = nil
             isSignInSheetPresented = false
@@ -2033,6 +2099,7 @@ public final class AppModel: ObservableObject {
         isSignInSheetPresented = false
         isSigningIn = false
         activeSignInPrompt = nil
+        activeExternalAuthURL = nil
         signInError = nil
         clearWebSignIn()
     }
@@ -2116,6 +2183,7 @@ public final class AppModel: ObservableObject {
         cachedPluginReleases.removeValue(forKey: pid)
         pluginCheckStates[pid] = .upToDate
         reloadPlugins()
+        persistTVBackupSnapshot()
         if switchActive {
             switchSource(to: pid)
         } else if activeSourceID == pid {
@@ -2587,7 +2655,7 @@ public final class AppModel: ObservableObject {
     // MARK: - 播客实时语音识别字幕（对应 internal/app/ui_captions.go）
 
     public func requestSpeechPermissionAndRefreshCaptions() async {
-        #if canImport(Speech)
+        #if canImport(Speech) && !os(tvOS)
         guard Bundle.main.object(forInfoDictionaryKey: "NSSpeechRecognitionUsageDescription") != nil else {
             await refreshCaptionsForCurrentTrack()
             return
@@ -2619,7 +2687,7 @@ public final class AppModel: ObservableObject {
             return
         }
 
-        #if canImport(Speech)
+        #if canImport(Speech) && !os(tvOS)
         guard Bundle.main.object(forInfoDictionaryKey: "NSSpeechRecognitionUsageDescription") != nil else {
             liveCaptionsStatus = I18n.t("Speech recognition not authorized")
             return
@@ -2698,7 +2766,7 @@ public final class AppModel: ObservableObject {
         #endif
     }
 
-    #if canImport(Speech)
+    #if canImport(Speech) && !os(tvOS)
     private static func buildCaptionLines(from segments: [SFTranscriptionSegment]) -> [LyricLine] {
         guard !segments.isEmpty else { return [] }
         var lines: [LyricLine] = []
@@ -2782,8 +2850,16 @@ public final class AppModel: ObservableObject {
             handleExternalFileURL(url)
             return
         }
+        if let topShelfRoute = TVTopShelfRoute.parse(url: url) {
+            handleTopShelfRoute(topShelfRoute)
+            return
+        }
         guard let scheme = url.scheme?.lowercased(),
               (scheme == "mygo-music" || scheme == "mygo-music-dev") else { return }
+        if let tvEndpoint = TVCompanionSyncService.extractCompanionEndpoint(from: url.absoluteString) {
+            pendingTVSyncTargetURL = tvEndpoint
+            return
+        }
         let host = url.host ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard host == "install-plugin",
               let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
@@ -2794,6 +2870,435 @@ public final class AppModel: ObservableObject {
         Task {
             await waitUntilStartupReady()
             await installPluginFromGitHub(repoInput: repo)
+        }
+    }
+
+    /// 响应 Apple TV 主屏幕 Top Shelf 卡片点击 / 播放键直达动作
+    public func handleTopShelfRoute(_ route: TVTopShelfRoute) {
+        pendingTVTopShelfRoute = route
+        Task {
+            await waitUntilStartupReady()
+            switch route {
+            case .playTrack(let sourceID, let trackID, let trackName):
+                if let sourceID, !sourceID.isEmpty, sourceID != activeSourceID, source(forID: sourceID) != nil {
+                    switchSource(to: sourceID)
+                    try? await Task.sleep(nanoseconds: 350_000_000)
+                }
+                let pool = topShelfCandidateTracks()
+                if let idx = pool.firstIndex(where: { $0.id == trackID }) {
+                    player.playTrack(pool, at: idx)
+                    presentNowPlaying()
+                    return
+                }
+                if sourceID == nil || sourceID == LocalMusicSource.sourceID,
+                   let localTrack = localSource.track(forFileURL: URL(fileURLWithPath: trackID)) {
+                    player.playTrack([localTrack], at: 0)
+                    presentNowPlaying()
+                    return
+                }
+                if let trackName, !trackName.isEmpty {
+                    searchQuery = trackName
+                    searchKind = .tracks
+                    await performSearch()
+                    if let tracks = searchResult.tracks, !tracks.isEmpty {
+                        player.playTrack(tracks, at: 0)
+                        presentNowPlaying()
+                    }
+                }
+            case .dailyMix(let autoplay):
+                let dailyTracks = homeBrowse?.sections?.first(where: { !($0.tracks ?? []).isEmpty })?.tracks
+                    ?? (recentTracks.isEmpty ? likedTracks : recentTracks)
+                if autoplay, !dailyTracks.isEmpty {
+                    let startIdx = dailyTracks.firstIndex(where: { $0.unavailable != true }) ?? 0
+                    player.playTrack(dailyTracks, at: startIdx)
+                    presentNowPlaying()
+                }
+            case .resumePlayback:
+                if player.currentTrack != nil {
+                    if !player.isPlaying { player.resume() }
+                    presentNowPlaying()
+                } else {
+                    let pool = topShelfCandidateTracks()
+                    if !pool.isEmpty {
+                        player.playTrack(pool, at: 0)
+                        presentNowPlaying()
+                    }
+                }
+            case .openPlaylist(let sourceID, let playlistID, _):
+                if let sourceID, !sourceID.isEmpty, sourceID != activeSourceID, source(forID: sourceID) != nil {
+                    switchSource(to: sourceID)
+                    try? await Task.sleep(nanoseconds: 350_000_000)
+                }
+                if let full = try? await activeSource.playlist(id: playlistID),
+                   let tracks = full.tracks, !tracks.isEmpty {
+                    player.playTrack(tracks, at: 0)
+                    presentNowPlaying()
+                }
+            case .openAlbum(let sourceID, let albumID, _):
+                if let sourceID, !sourceID.isEmpty, sourceID != activeSourceID, source(forID: sourceID) != nil {
+                    switchSource(to: sourceID)
+                    try? await Task.sleep(nanoseconds: 350_000_000)
+                }
+                if let page = try? await activeSource.album(id: albumID),
+                   let tracks = page.tracks, !tracks.isEmpty {
+                    player.playTrack(tracks, at: 0)
+                    presentNowPlaying()
+                }
+            case .openLibrary, .openTab:
+                break
+            }
+        }
+    }
+
+    private func topShelfCandidateTracks() -> [Track] {
+        var out: [Track] = []
+        var seen = Set<String>()
+        let appendUnique: ([Track]) -> Void = { list in
+            for t in list where seen.insert(t.compositeKey).inserted {
+                out.append(t)
+            }
+        }
+        if let cur = player.currentTrack { appendUnique([cur]) }
+        appendUnique(player.queue)
+        if let sections = homeBrowse?.sections {
+            for sec in sections {
+                if let tracks = sec.tracks { appendUnique(tracks) }
+            }
+        }
+        appendUnique(recentTracks)
+        appendUnique(likedTracks)
+        return out
+    }
+
+    /// 将当前音源的实时推荐曲库、最近播放、歌单专辑与用户 Top Shelf 个性化设置发布至 Apple TV 共享快照
+    public func publishTVTopShelfSnapshot(overrideDirectory: URL? = nil) {
+        #if !os(tvOS)
+        guard overrideDirectory != nil else { return }
+        #endif
+        guard TVTopShelfSnapshotStore.sharedTopShelfDirectory(overrideDirectory: overrideDirectory) != nil else {
+            return
+        }
+
+        let sourceID = activeSourceID
+        let sourceName = activeSource.info().name
+        let selectedStyle = settings.tvTopShelfStyle
+        let selectedFeed = settings.tvTopShelfContentFeed
+        let selectedWallpaper = settings.tvTopShelfWallpaper
+
+        var sections: [TVTopShelfSectionSnapshot] = []
+        var coverURLsToFetch: [(fileName: String, rawURL: String)] = []
+        var heroURLsToCompose: [(heroFileName: String, rawURL: String)] = []
+        var wideWallpaperTarget: (fileName: String, rawURL: String)? = nil
+
+        func registerCover(_ raw: String?) -> String? {
+            guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+                return nil
+            }
+            let fileName = TVTopShelfSnapshotStore.coverFileName(for: trimmed)
+            if !coverURLsToFetch.contains(where: { $0.fileName == fileName }) {
+                coverURLsToFetch.append((fileName, trimmed))
+            }
+            return fileName
+        }
+
+        func registerHero(_ raw: String?) -> String? {
+            guard selectedStyle == .carousel,
+                  heroURLsToCompose.count < 8,
+                  let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+                return nil
+            }
+            let heroName = TVTopShelfSnapshotStore.heroFileName(for: trimmed)
+            if !heroURLsToCompose.contains(where: { $0.heroFileName == heroName }) {
+                heroURLsToCompose.append((heroName, trimmed))
+            }
+            _ = registerCover(trimmed)
+            return heroName
+        }
+
+        // 构建各类候选曲库分区，严格遵循用户在设置中规定的展示内容
+        func buildContinueSection(limit: Int) -> TVTopShelfSectionSnapshot? {
+            var continueTracks: [Track] = []
+            if let cur = player.currentTrack {
+                continueTracks.append(cur)
+            }
+            for t in recentTracks where !continueTracks.contains(where: { $0.compositeKey == t.compositeKey }) {
+                continueTracks.append(t)
+                if continueTracks.count >= limit { break }
+            }
+            guard !continueTracks.isEmpty else { return nil }
+            let curKey = player.currentTrack?.compositeKey
+            let curDur = max(1.0, player.duration > 0 ? player.duration : (player.currentTrack?.durationSeconds ?? 1.0))
+            let curProgress = min(1.0, max(0.0, player.position / curDur))
+            let sectionTitle = I18n.t("Continue Listening")
+            let items = continueTracks.map { tr -> TVTopShelfEntrySnapshot in
+                let rawCover = tr.album.imageUrl
+                let route = TVTopShelfRoute.playTrack(sourceID: tr.source ?? sourceID, trackID: tr.id, trackName: tr.name)
+                let urlStr = route.toURL()?.absoluteString
+                let sub = tr.album.name.isEmpty ? tr.artistNames : "\(tr.artistNames) · \(tr.album.name)"
+                return TVTopShelfEntrySnapshot(
+                    id: "recent:\(tr.compositeKey)",
+                    title: tr.name,
+                    subtitle: sub,
+                    contextTitle: "\(sectionTitle) · \(sourceName)",
+                    kind: .track,
+                    coverFileName: registerCover(rawCover),
+                    heroImageFileName: registerHero(rawCover),
+                    remoteCoverURL: rawCover,
+                    durationSeconds: tr.durationSeconds > 0 ? tr.durationSeconds : nil,
+                    playbackProgress: (tr.compositeKey == curKey && curProgress > 0.01) ? curProgress : nil,
+                    playURL: urlStr,
+                    displayURL: urlStr
+                )
+            }
+            return TVTopShelfSectionSnapshot(id: "continue", title: sectionTitle, items: items)
+        }
+
+        func buildDailySection(limit: Int) -> TVTopShelfSectionSnapshot? {
+            guard let dailySec = homeBrowse?.sections?.first(where: { !($0.tracks ?? []).isEmpty }),
+                  let tracks = dailySec.tracks, !tracks.isEmpty else {
+                return nil
+            }
+            let playable = tracks.filter { $0.unavailable != true }
+            let list = playable.isEmpty ? tracks : playable
+            let sectionTitle = dailySec.title ?? I18n.t("Daily Picks")
+            let items = list.prefix(limit).map { tr -> TVTopShelfEntrySnapshot in
+                let rawCover = tr.album.imageUrl
+                let route = TVTopShelfRoute.playTrack(sourceID: tr.source ?? sourceID, trackID: tr.id, trackName: tr.name)
+                let urlStr = route.toURL()?.absoluteString
+                let sub = tr.album.name.isEmpty ? tr.artistNames : "\(tr.artistNames) · \(tr.album.name)"
+                return TVTopShelfEntrySnapshot(
+                    id: "daily:\(tr.compositeKey)",
+                    title: tr.name,
+                    subtitle: sub,
+                    contextTitle: "\(sectionTitle) · \(sourceName)",
+                    kind: .track,
+                    coverFileName: registerCover(rawCover),
+                    heroImageFileName: registerHero(rawCover),
+                    remoteCoverURL: rawCover,
+                    durationSeconds: tr.durationSeconds > 0 ? tr.durationSeconds : nil,
+                    playbackProgress: nil,
+                    playURL: urlStr,
+                    displayURL: urlStr
+                )
+            }
+            return TVTopShelfSectionSnapshot(id: "daily", title: sectionTitle, items: items)
+        }
+
+        func buildLikedSection(limit: Int) -> TVTopShelfSectionSnapshot? {
+            let playable = likedTracks.filter { $0.unavailable != true }
+            let list = playable.isEmpty ? likedTracks : playable
+            guard !list.isEmpty else { return nil }
+            let sectionTitle = I18n.t("Liked Songs")
+            let items = list.prefix(limit).map { tr -> TVTopShelfEntrySnapshot in
+                let rawCover = tr.album.imageUrl
+                let route = TVTopShelfRoute.playTrack(sourceID: tr.source ?? sourceID, trackID: tr.id, trackName: tr.name)
+                let urlStr = route.toURL()?.absoluteString
+                let sub = tr.album.name.isEmpty ? tr.artistNames : "\(tr.artistNames) · \(tr.album.name)"
+                return TVTopShelfEntrySnapshot(
+                    id: "liked:\(tr.compositeKey)",
+                    title: tr.name,
+                    subtitle: sub,
+                    contextTitle: "\(sectionTitle) · \(sourceName)",
+                    kind: .track,
+                    coverFileName: registerCover(rawCover),
+                    heroImageFileName: registerHero(rawCover),
+                    remoteCoverURL: rawCover,
+                    durationSeconds: tr.durationSeconds > 0 ? tr.durationSeconds : nil,
+                    playbackProgress: nil,
+                    playURL: urlStr,
+                    displayURL: urlStr
+                )
+            }
+            return TVTopShelfSectionSnapshot(id: "liked", title: sectionTitle, items: items)
+        }
+
+        func buildAlbumsAndPlaylistsSections(separate: Bool) -> [TVTopShelfSectionSnapshot] {
+            let homePlaylists = homeBrowse?.sections?.compactMap(\.playlists).flatMap({ $0 }) ?? []
+            let homeAlbums = homeBrowse?.sections?.compactMap(\.albums).flatMap({ $0 }) ?? []
+            let playlistPool = homePlaylists.isEmpty ? (myPlaylists + savedPlaylists) : homePlaylists
+            let albumPool = homeAlbums.isEmpty ? savedAlbums : homeAlbums
+
+            let albumItems: [TVTopShelfEntrySnapshot] = albumPool.prefix(separate ? 10 : 6).map { al in
+                let route = TVTopShelfRoute.openAlbum(sourceID: sourceID, albumID: al.id, name: al.name)
+                let urlStr = route.toURL()?.absoluteString
+                return TVTopShelfEntrySnapshot(
+                    id: "al:\(al.id)",
+                    title: al.name,
+                    subtitle: al.artistNames,
+                    contextTitle: "\(I18n.t("Albums")) · \(sourceName)",
+                    kind: .album,
+                    coverFileName: registerCover(al.imageUrl),
+                    heroImageFileName: registerHero(al.imageUrl),
+                    remoteCoverURL: al.imageUrl,
+                    playURL: urlStr,
+                    displayURL: urlStr
+                )
+            }
+            let playlistItems: [TVTopShelfEntrySnapshot] = playlistPool.prefix(separate ? 10 : 6).map { pl in
+                let route = TVTopShelfRoute.openPlaylist(sourceID: sourceID, playlistID: pl.id, name: pl.name)
+                let urlStr = route.toURL()?.absoluteString
+                return TVTopShelfEntrySnapshot(
+                    id: "pl:\(pl.id)",
+                    title: pl.name,
+                    subtitle: pl.owner,
+                    contextTitle: "\(I18n.t("Playlists")) · \(sourceName)",
+                    kind: .playlist,
+                    coverFileName: registerCover(pl.imageUrl),
+                    heroImageFileName: registerHero(pl.imageUrl),
+                    remoteCoverURL: pl.imageUrl,
+                    playURL: urlStr,
+                    displayURL: urlStr
+                )
+            }
+
+            if separate {
+                var out: [TVTopShelfSectionSnapshot] = []
+                if !albumItems.isEmpty {
+                    out.append(TVTopShelfSectionSnapshot(id: "albums", title: I18n.t("Albums"), items: albumItems))
+                }
+                if !playlistItems.isEmpty {
+                    out.append(TVTopShelfSectionSnapshot(id: "playlists", title: I18n.t("Playlists"), items: playlistItems))
+                }
+                return out
+            } else {
+                let merged = albumItems + playlistItems
+                return merged.isEmpty
+                    ? []
+                    : [TVTopShelfSectionSnapshot(id: "collections", title: I18n.t("Top Shelf Feed Albums & Playlists"), items: merged)]
+            }
+        }
+
+        // 若处于「当前播放流光壁纸」模式，选取当前播放曲目（或最近/日推首曲）高清封面合成超宽壁纸
+        var customWallName: String? = nil
+        if selectedStyle == .wallpaper && selectedWallpaper == .nowPlayingArtwork {
+            let candidateCover = player.currentTrack?.album.imageUrl
+                ?? recentTracks.first?.album.imageUrl
+                ?? likedTracks.first?.album.imageUrl
+                ?? homeBrowse?.sections?.compactMap({ $0.tracks?.first?.album.imageUrl ?? $0.albums?.first?.imageUrl }).first
+            if let trimmed = candidateCover?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {
+                let wName = TVTopShelfSnapshotStore.wallpaperFileName(for: trimmed)
+                customWallName = wName
+                wideWallpaperTarget = (wName, trimmed)
+                _ = registerCover(trimmed)
+            }
+        }
+
+        if selectedStyle != .wallpaper {
+            switch selectedFeed {
+            case .smartMix:
+                if let daily = buildDailySection(limit: 8) { sections.append(daily) }
+                sections.append(contentsOf: buildAlbumsAndPlaylistsSections(separate: false))
+                if let cont = buildContinueSection(limit: 8) { sections.append(cont) }
+            case .dailyPicks:
+                if let daily = buildDailySection(limit: 12) { sections.append(daily) }
+            case .albumsAndPlaylists:
+                sections.append(contentsOf: buildAlbumsAndPlaylistsSections(separate: true))
+            case .likedSongs:
+                if let liked = buildLikedSection(limit: 12) { sections.append(liked) }
+            case .recentlyPlayed:
+                if let cont = buildContinueSection(limit: 12) { sections.append(cont) }
+            }
+
+            // 智能兜底：若所选分类当前暂无曲目（如新号未听过歌），自动尝试填充任意可用曲库避免空架
+            if sections.isEmpty {
+                if let daily = buildDailySection(limit: 8) { sections.append(daily) }
+                if let liked = buildLikedSection(limit: 8) { sections.append(liked) }
+                if let cont = buildContinueSection(limit: 8) { sections.append(cont) }
+                sections.append(contentsOf: buildAlbumsAndPlaylistsSections(separate: false))
+            }
+        }
+
+        let snapshot = TVTopShelfSnapshot(
+            sourceID: sourceID,
+            sourceName: sourceName,
+            style: selectedStyle,
+            contentFeed: selectedFeed,
+            wallpaper: selectedWallpaper,
+            customWallpaperFileName: customWallName,
+            sections: sections
+        )
+
+        if overrideDirectory != nil {
+            _ = TVTopShelfSnapshotStore.saveSnapshot(
+                snapshot,
+                coverDataByFileName: [:],
+                overrideDirectory: overrideDirectory,
+                notifySystem: false
+            )
+            return
+        }
+
+        // 异步下载封面（自动带上插件防盗链请求头）并按需实时合成 16:9 电影流光海报或 3.22:1 当前播放超宽壁纸
+        let pendingCovers = coverURLsToFetch
+        let pendingHeroes = heroURLsToCompose
+        let pendingWide = wideWallpaperTarget
+        let headersMap: [String: [String: String]] = Dictionary(uniqueKeysWithValues: pendingCovers.compactMap { item in
+            guard let url = URL(string: item.rawURL) else { return nil }
+            return (item.fileName, imageHeaders(for: url))
+        })
+        let existingCoversDir = TVTopShelfSnapshotStore.sharedTopShelfDirectory()?.appendingPathComponent(
+            TVTopShelfSnapshotStore.coversSubdirName,
+            isDirectory: true
+        )
+
+        Task.detached(priority: .utility) {
+            let fm = FileManager.default
+            var rawByURL: [String: Data] = [:]
+            var dataMap: [String: Data] = [:]
+
+            for item in pendingCovers {
+                if let dir = existingCoversDir,
+                   let cached = try? Data(contentsOf: dir.appendingPathComponent(item.fileName)),
+                   !cached.isEmpty {
+                    rawByURL[item.rawURL] = cached
+                    continue
+                }
+                guard let url = URL(string: item.rawURL) else { continue }
+                if url.isFileURL {
+                    if let d = try? Data(contentsOf: url), !d.isEmpty {
+                        rawByURL[item.rawURL] = d
+                        dataMap[item.fileName] = d
+                    }
+                } else {
+                    var req = URLRequest(url: url)
+                    req.timeoutInterval = 8
+                    for (k, v) in headersMap[item.fileName] ?? [:] {
+                        req.setValue(v, forHTTPHeaderField: k)
+                    }
+                    if let (d, resp) = try? await URLSession.shared.data(for: req),
+                       let http = resp as? HTTPURLResponse,
+                       (200...299).contains(http.statusCode),
+                       !d.isEmpty {
+                        rawByURL[item.rawURL] = d
+                        dataMap[item.fileName] = d
+                    }
+                }
+            }
+
+            // 合成 16:9 电影全屏轮播流光海报
+            for hero in pendingHeroes {
+                if let dir = existingCoversDir, fm.fileExists(atPath: dir.appendingPathComponent(hero.heroFileName).path) {
+                    continue
+                }
+                if let raw = rawByURL[hero.rawURL],
+                   let composed = TVTopShelfArtworkComposer.composeCarouselHero(from: raw) {
+                    dataMap[hero.heroFileName] = composed
+                }
+            }
+
+            // 合成 3.22:1 当前播放专辑超宽流光黑胶壁纸
+            if let wide = pendingWide {
+                let alreadyExists = existingCoversDir.map {
+                    fm.fileExists(atPath: $0.appendingPathComponent(wide.fileName).path)
+                } ?? false
+                if !alreadyExists,
+                   let raw = rawByURL[wide.rawURL],
+                   let composed = TVTopShelfArtworkComposer.composeNowPlayingWideWallpaper(from: raw) {
+                    dataMap[wide.fileName] = composed
+                }
+            }
+
+            _ = TVTopShelfSnapshotStore.saveSnapshot(snapshot, coverDataByFileName: dataMap)
         }
     }
 
@@ -2918,6 +3423,44 @@ public final class AppModel: ObservableObject {
         if let data = try? JSONEncoder().encode(settings) {
             try? data.write(to: file, options: .atomic)
         }
+        persistTVBackupSnapshot()
+    }
+
+    /// 将当前关键配置与插件登录态镜像备份至 tvOS UserDefaults 灾备区（iOS/macOS 上为空操作）
+    public func persistTVBackupSnapshot() {
+        #if os(tvOS)
+        let root = baseDataDir
+        let plugins = pluginsDir
+        let pData = pluginDataDir
+        sessionWrites.async {
+            _ = TVStateBackupStore.shared.saveSnapshot(
+                baseDataDir: root,
+                pluginsDir: plugins,
+                pluginDataDir: pData
+            )
+        }
+        #endif
+    }
+
+    /// 通过原始字节导入音频或 .lrc 歌词文件到本地曲库（供 tvOS 手机伴侣服务上传使用）
+    public func importLocalAudioData(_ data: Data, fileName: String) throws -> URL {
+        let baseName = URL(fileURLWithPath: fileName).lastPathComponent
+        guard !baseName.isEmpty, baseName != ".", baseName != ".." else {
+            throw SourceError.message("Invalid file name")
+        }
+        let ext = URL(fileURLWithPath: baseName).pathExtension.lowercased()
+        let allowedExts: Set<String> = ["mp3", "flac", "m4a", "aac", "wav", "ogg", "lrc"]
+        guard allowedExts.contains(ext) else {
+            throw SourceError.message("Unsupported audio or lyric format: .\(ext)")
+        }
+        let musicDir = baseDataDir
+            .appendingPathComponent("local", isDirectory: true)
+            .appendingPathComponent("MusicFiles", isDirectory: true)
+        try FileManager.default.createDirectory(at: musicDir, withIntermediateDirectories: true)
+        let dest = musicDir.appendingPathComponent(baseName)
+        try data.write(to: dest, options: .atomic)
+        _ = localSource.scheduleRescan(priority: .userInitiated)
+        return dest
     }
 
     private func savePlaybackSession() {

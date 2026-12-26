@@ -52,12 +52,17 @@ public struct SearchView: View {
                             }
                         if !app.searchQuery.isEmpty {
                             Button {
+                                MyGoHaptics.impact(.soft)
                                 app.searchQuery = ""
                             } label: {
                                 Image(systemName: "xmark.circle.fill")
                                     .foregroundStyle(.secondary)
+                                    .padding(6)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .padding(-6)
+                            .accessibilityLabel(I18n.t("Clear"))
                         }
                         if isSearchFieldFocused {
                             Button {

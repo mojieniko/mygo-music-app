@@ -2504,25 +2504,21 @@ private struct NowPlayingBottomControlsView: View {
 
     @ViewBuilder
     private func qualityBadgeButton() -> some View {
+        let srcName = app.activeSource.info().name
+        let pathInfo = player.currentAudioSignalPath(sourceDisplayName: srcName)
         let st = player.currentStream
         let resolvedURL = st.flatMap { URL(string: $0.url) }
         let fallbackCodec = st.map { PlayerEngine.resolvedCodecLabel(streamType: $0.type, url: resolvedURL) } ?? ""
-        let activeCodec = player.activeSignalCodec
-        // 严格对应「音源与解码 -> 音频容器」（如 FLAC / MP3 / WAV (PCM) / AAC / M4A）
-        let qualityTitle: String = {
-            if activeCodec != "Audio" && !activeCodec.isEmpty {
-                return activeCodec
-            }
-            if !fallbackCodec.isEmpty && fallbackCodec != "Audio" {
-                return fallbackCodec
-            }
-            let effectiveQuality = AppModel.resolveEffectiveStreamingQuality(
-                isCellular: app.isOnCellularNetwork,
-                wifiQuality: app.settings.wifiQuality,
-                cellularQuality: app.settings.cellularQuality
-            )
-            return I18n.t(effectiveQuality.labelKey)
-        }()
+        let effectiveQuality = AppModel.resolveEffectiveStreamingQuality(
+            isCellular: app.isOnCellularNetwork,
+            wifiQuality: app.settings.wifiQuality,
+            cellularQuality: app.settings.cellularQuality
+        )
+        let descriptor = IOSAudioQualityBadgePresentation.describe(
+            signalPath: pathInfo,
+            fallbackCodec: fallbackCodec,
+            fallbackQualityTitle: I18n.t(effectiveQuality.labelKey)
+        )
         let fgColor: Color = Color.white.opacity(0.78)
         let bgColor: Color = Color.white.opacity(0.13)
 
@@ -2531,9 +2527,15 @@ private struct NowPlayingBottomControlsView: View {
             showSignalPathSheet = true
         } label: {
             HStack(spacing: 4.5) {
-                AppleMusicLosslessGlyphView(color: fgColor)
-                    .frame(width: 16.5, height: 10.0)
-                Text(qualityTitle)
+                if descriptor.showsLosslessGlyph {
+                    AppleMusicLosslessGlyphView(color: fgColor)
+                        .frame(width: 16.5, height: 10.0)
+                } else {
+                    Image(systemName: "waveform")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(fgColor)
+                }
+                Text(descriptor.title)
                     .font(.custom("PingFangSC-Semibold", size: 11.0))
                     .foregroundStyle(fgColor)
             }
@@ -2543,9 +2545,62 @@ private struct NowPlayingBottomControlsView: View {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
                     .fill(bgColor)
             )
+            .frame(minHeight: 28)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(I18n.t("Audio Signal Path"))
+    }
+}
+
+/// iOS 播放页音质徽标语义描述（与 Apple Music / tvOS 严格对齐：仅无损与 Hi-Res 流展示无损波浪标）
+public struct IOSAudioQualityBadgeDescriptor: Equatable, Sendable {
+    public let title: String
+    public let showsLosslessGlyph: Bool
+    public let isHiResLossless: Bool
+
+    public init(title: String, showsLosslessGlyph: Bool, isHiResLossless: Bool) {
+        self.title = title
+        self.showsLosslessGlyph = showsLosslessGlyph
+        self.isHiResLossless = isHiResLossless
+    }
+}
+
+public enum IOSAudioQualityBadgePresentation {
+    public static func describe(
+        signalPath: AudioSignalPathInfo,
+        fallbackCodec: String,
+        fallbackQualityTitle: String
+    ) -> IOSAudioQualityBadgeDescriptor {
+        let resolvedCodec: String = {
+            if !signalPath.codecFormat.isEmpty && signalPath.codecFormat != "Audio" {
+                return signalPath.codecFormat
+            }
+            if !fallbackCodec.isEmpty && fallbackCodec != "Audio" {
+                return fallbackCodec
+            }
+            return ""
+        }()
+
+        if signalPath.isHiResLossless {
+            return IOSAudioQualityBadgeDescriptor(
+                title: I18n.t("Hi-Res Lossless"),
+                showsLosslessGlyph: true,
+                isHiResLossless: true
+            )
+        }
+        if signalPath.isLossless {
+            return IOSAudioQualityBadgeDescriptor(
+                title: resolvedCodec.isEmpty ? I18n.t("Lossless") : resolvedCodec,
+                showsLosslessGlyph: true,
+                isHiResLossless: false
+            )
+        }
+        return IOSAudioQualityBadgeDescriptor(
+            title: resolvedCodec.isEmpty ? fallbackQualityTitle : resolvedCodec,
+            showsLosslessGlyph: false,
+            isHiResLossless: false
+        )
     }
 }
 
@@ -5081,7 +5136,9 @@ private struct AudioSignalPathSheetView: View {
                             }
                         }
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(info.isLossless ? I18n.t("Bit-Perfect Lossless") : I18n.t("Standard Audio"))
+                            Text(info.isHiResLossless
+                                 ? I18n.t("Hi-Res Lossless")
+                                 : (info.isLossless ? I18n.t("Bit-Perfect Lossless") : I18n.t("Standard Audio")))
                                 .font(.system(size: 15, weight: .bold))
                                 .foregroundStyle(.white)
                             Text("\(track.name) · \(track.artistNames)")

@@ -28,6 +28,7 @@ public struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @State private var showInstallSheet = false
     @State private var showPluginImporter = false
+    @State private var showTVSyncSheet = false
     @State private var githubRepoInput = ""
     @State private var repoLinkTarget: RepoLinkTarget? = nil
     @State private var repoLinkInput = ""
@@ -72,6 +73,40 @@ public struct SettingsView: View {
                     #if os(iOS) && !targetEnvironment(macCatalyst)
                     AppIconPickerRow()
                     #endif
+                }
+
+                // 1.5 Apple TV 手机伴侣一键同步
+                SwiftUI.Section("Apple TV") {
+                    Button {
+                        showTVSyncSheet = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(MyGoTheme.accent.opacity(0.16))
+                                    .frame(width: 32, height: 32)
+                                Image(systemName: "appletv.fill")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(MyGoTheme.accent)
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(I18n.t("Sync to Apple TV"))
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(.primary)
+                                Text(I18n.t("Sync to Apple TV Subtitle"))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "qrcode.viewfinder")
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .sheet(isPresented: $showTVSyncSheet) {
+                        IOSTVSyncSheet()
+                            .environmentObject(app)
+                    }
                 }
 
                 // 2. 播放与音质
@@ -4930,6 +4965,15 @@ public struct MainView: View {
             AddToPlaylistSheetView(track: targetTrack)
                 .environmentObject(app)
                 .environment(\.mygoImageHeadersProvider, headersProvider)
+        }
+        .sheet(isPresented: Binding(
+            get: { app.pendingTVSyncTargetURL != nil },
+            set: { presented in
+                if !presented { app.pendingTVSyncTargetURL = nil }
+            }
+        )) {
+            IOSTVSyncSheet(initialEndpointURL: app.pendingTVSyncTargetURL)
+                .environmentObject(app)
         }
         .onOpenURL { url in
             #if DEBUG

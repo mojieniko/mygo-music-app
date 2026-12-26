@@ -394,6 +394,93 @@ public enum LyricsEngine {
         return (String(text[..<endIdx]), String(text[endIdx...]))
     }
 
+    /// 供多行逐字流式布局使用的原子词元拆分：
+    /// - 保留英文/拉丁单词完整不被劈断；
+    /// - 将多字 CJK 词组细分为单字原子词元，并在原词精确 `[start, end]` 内按字符权重线性切分时间，
+    ///   确保折成多行时每个词元绝不自跨两行，彻底避免上下两行同时被点亮。
+    public static func displayWords(for line: LyricLine) -> [LyricWord] {
+        let baseWords: [LyricWord] = line.words.isEmpty
+            ? spreadWords(text: line.text, start: line.at, end: line.end)
+            : line.words
+
+        var result: [LyricWord] = []
+        result.reserveCapacity(baseWords.count * 2)
+
+        for word in baseWords {
+            let parts = splitWordTrailingWhitespace(word.text)
+            let core = parts.core
+            guard !core.isEmpty else {
+                if !parts.trailing.isEmpty {
+                    result.append(word)
+                }
+                continue
+            }
+
+            let containsCJK = core.unicodeScalars.contains(where: isCJK)
+            if !containsCJK || core.count <= 1 {
+                result.append(word)
+                continue
+            }
+
+            // 将含多个 CJK 字符的词组拆为“单个 CJK 字”或“连续非 CJK 单词/数字”原子单元
+            var segments: [String] = []
+            var asciiBuffer = ""
+            let flushBuffer = {
+                if !asciiBuffer.isEmpty {
+                    segments.append(asciiBuffer)
+                    asciiBuffer = ""
+                }
+            }
+            for ch in core {
+                let scalars = ch.unicodeScalars
+                let isWhitespace = scalars.allSatisfy { CharacterSet.whitespacesAndNewlines.contains($0) }
+                let charIsCJK = scalars.contains(where: isCJK)
+                if isWhitespace {
+                    if !asciiBuffer.isEmpty {
+                        asciiBuffer.append(ch)
+                        flushBuffer()
+                    } else if !segments.isEmpty {
+                        segments[segments.count - 1].append(ch)
+                    }
+                } else if charIsCJK {
+                    flushBuffer()
+                    segments.append(String(ch))
+                } else {
+                    asciiBuffer.append(ch)
+                }
+            }
+            flushBuffer()
+
+            if !parts.trailing.isEmpty, !segments.isEmpty {
+                segments[segments.count - 1].append(parts.trailing)
+            }
+
+            guard segments.count > 1 else {
+                result.append(word)
+                continue
+            }
+
+            let weights = segments.map { seg -> Double in
+                let trimmed = seg.trimmingCharacters(in: .whitespacesAndNewlines)
+                return Double(max(1, trimmed.count))
+            }
+            let totalWeight = max(1.0, weights.reduce(0.0, +))
+            let span = max(0.0, word.end - word.start)
+            var cursor = word.start
+            for (idx, seg) in segments.enumerated() {
+                let segEnd: TimeInterval
+                if idx == segments.count - 1 {
+                    segEnd = max(cursor, word.end)
+                } else {
+                    segEnd = cursor + span * (weights[idx] / totalWeight)
+                }
+                result.append(LyricWord(text: seg, start: cursor, end: segEnd))
+                cursor = segEnd
+            }
+        }
+        return result
+    }
+
     /// 计算单个歌词词条在指定播放时刻的流体扫光、轻抬呼吸与柔和辉光参数
     public static func wordMotion(
         for word: LyricWord,

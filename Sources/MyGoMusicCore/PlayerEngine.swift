@@ -26,6 +26,24 @@ public struct AudioSignalPathInfo: Equatable, Sendable {
     public let transitionMode: String
     public let outputDeviceName: String
     public let outputPortType: String
+
+    /// 是否达到 Apple Music 高解析度无损标准（无损容器且采样率 > 48 kHz 或位深 >= 24-bit）
+    public var isHiResLossless: Bool {
+        isLossless && (sampleRateHz > 48_000 || bitDepth >= 24)
+    }
+
+    /// 音频信号路径精简规格串（例如 "24-bit / 96 kHz" 或 "16-bit / 44.1 kHz"）
+    public var sampleSpecLabel: String {
+        guard sampleRateHz > 0 else { return "" }
+        let khz = Double(sampleRateHz) / 1000.0
+        let khzText = abs(khz.rounded() - khz) < 0.05
+            ? String(format: "%.0f kHz", khz)
+            : String(format: "%.1f kHz", khz)
+        if bitDepth > 0 {
+            return "\(bitDepth)-bit / \(khzText)"
+        }
+        return khzText
+    }
 }
 
 /// 全曲高精度硬件 FFT 频谱时间轴（对照桌面 internal/player/stream.go spectrum）
@@ -3386,7 +3404,7 @@ public final class PlayerEngine: ObservableObject {
 
     /// 统一配置长音频后台播放类别（声明 `.longFormAudio` 路由策略以激活灵动岛与 AirPlay 独立音轨，播客自动启用 `.spokenAudio`）
     nonisolated public static func configurePlaybackAudioSessionCategory(isSpokenAudio: Bool = false) {
-        #if os(iOS)
+        #if os(iOS) || os(tvOS)
         let session = AVAudioSession.sharedInstance()
         let targetMode: AVAudioSession.Mode = isSpokenAudio ? .spokenAudio : .default
         if session.category == .playback && session.mode == targetMode && session.routeSharingPolicy == .longFormAudio {
@@ -3413,7 +3431,7 @@ public final class PlayerEngine: ObservableObject {
     }
 
     private func ensureAudioSessionActive(isSpokenAudio: Bool = false) {
-        #if os(iOS)
+        #if os(iOS) || os(tvOS)
         Self.configurePlaybackAudioSessionCategory(isSpokenAudio: isSpokenAudio)
         do {
             try AVAudioSession.sharedInstance().setActive(true)
@@ -3428,7 +3446,7 @@ public final class PlayerEngine: ObservableObject {
 
     /// 监听系统音频打断（来电/Siri）、耳机拔出路由变化、媒体服务重置以及前后台切出瞬时校准
     private func registerSystemLifecycleObservers() {
-        #if os(iOS)
+        #if os(iOS) || os(tvOS)
         let session = AVAudioSession.sharedInstance()
         let interruptionToken = NotificationCenter.default.addObserver(
             forName: AVAudioSession.interruptionNotification,
@@ -3548,7 +3566,7 @@ public final class PlayerEngine: ObservableObject {
         }
     }
 
-    #if os(iOS)
+    #if os(iOS) || os(tvOS)
     private func handleAudioSessionInterruption(typeRaw: UInt?, optionsRaw: UInt?) {
         guard let typeRaw, let type = AVAudioSession.InterruptionType(rawValue: typeRaw) else { return }
         switch type {
@@ -3599,22 +3617,24 @@ public final class PlayerEngine: ObservableObject {
         reasonRawValue: UInt,
         previousOutputPortTypes: [String]
     ) -> Bool {
-        #if os(iOS)
+        #if os(iOS) || os(tvOS)
         guard reasonRawValue == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue else {
             return false
         }
         if previousOutputPortTypes.isEmpty {
             return true
         }
-        let externalPorts: Set<String> = [
+        var externalPorts: Set<String> = [
             AVAudioSession.Port.headphones.rawValue,
             AVAudioSession.Port.bluetoothA2DP.rawValue,
             AVAudioSession.Port.bluetoothHFP.rawValue,
             AVAudioSession.Port.bluetoothLE.rawValue,
             AVAudioSession.Port.usbAudio.rawValue,
-            AVAudioSession.Port.carAudio.rawValue,
             AVAudioSession.Port.airPlay.rawValue
         ]
+        #if os(iOS)
+        externalPorts.insert(AVAudioSession.Port.carAudio.rawValue)
+        #endif
         return previousOutputPortTypes.contains { externalPorts.contains($0) }
         #else
         return reasonRawValue == 2 && !previousOutputPortTypes.isEmpty
@@ -3999,7 +4019,7 @@ public final class PlayerEngine: ObservableObject {
 
     /// 返回当前音频输出通道的实时硬件输出延迟（已钳位至 0.0...0.35s，兼容蓝牙耳机与外放）
     public func currentAudioOutputLatency() -> TimeInterval {
-        #if os(iOS)
+        #if os(iOS) || os(tvOS)
         let raw = AVAudioSession.sharedInstance().outputLatency
         guard raw.isFinite else { return 0.0 }
         return min(0.35, max(0.0, raw))
@@ -4154,22 +4174,55 @@ public final class PlayerEngine: ObservableObject {
     /// 汇总当前在播音轨完整音频信号路径快照（音源解码、输出路由）
     public func currentAudioSignalPath(sourceDisplayName: String) -> AudioSignalPathInfo {
         let st = currentStream
-        let isLossless = (st?.quality == "lossless")
-            || (activeSignalCodec == "FLAC")
-            || (activeSignalCodec.contains("WAV"))
+        let resolvedURL = st.flatMap { URL(string: $0.url) }
+        let fallbackCodec = st.map { Self.resolvedCodecLabel(streamType: $0.type, url: resolvedURL) } ?? ""
+        let effectiveCodec: String = {
+            if !activeSignalCodec.isEmpty && activeSignalCodec != "Audio" {
+                return activeSignalCodec
+            }
+            if !fallbackCodec.isEmpty && fallbackCodec != "Audio" {
+                return fallbackCodec
+            }
+            return activeSignalCodec
+        }()
+        let upperCodec = effectiveCodec.uppercased()
+        let rawTypeUpper = (st?.type ?? "").uppercased()
+        let isLossless = (st?.quality?.lowercased() == "lossless")
+            || upperCodec.contains("FLAC")
+            || upperCodec.contains("ALAC")
+            || upperCodec.contains("WAV")
+            || upperCodec.contains("APE")
+            || upperCodec.contains("LOSSLESS")
+            || rawTypeUpper.contains("FLAC")
+            || rawTypeUpper.contains("ALAC")
+            || rawTypeUpper.contains("WAV")
+            || rawTypeUpper.contains("LOSSLESS")
+        let isHiRes = isLossless && (activeSignalSampleRateHz > 48_000 || activeSignalBitDepth >= 24)
         let tierKey: String
-        switch st?.quality?.lowercased() {
-        case "lossless": tierKey = "Lossless"
-        case "standard": tierKey = "Standard"
-        default: tierKey = isLossless ? "Lossless" : "High"
+        if isHiRes {
+            tierKey = "Hi-Res Lossless"
+        } else if isLossless {
+            tierKey = "Lossless"
+        } else {
+            switch st?.quality?.lowercased() {
+            case "standard": tierKey = "Standard"
+            default: tierKey = "High"
+            }
         }
 
         let transitionMode = gaplessPlaybackEnabled ? I18n.t("Gapless Playback") : I18n.t("Off")
 
-        #if os(iOS)
+        #if os(iOS) || os(tvOS)
         let output = AVAudioSession.sharedInstance().currentRoute.outputs.first
-        let deviceName = output?.portName ?? "iPhone Speaker"
-        let portType = output?.portType.rawValue ?? "BuiltInSpeaker"
+        #if os(tvOS)
+        let fallbackDevice = "Apple TV Audio Output"
+        let fallbackPort = "HDMI"
+        #else
+        let fallbackDevice = "iPhone Speaker"
+        let fallbackPort = "BuiltInSpeaker"
+        #endif
+        let deviceName = output?.portName ?? fallbackDevice
+        let portType = output?.portType.rawValue ?? fallbackPort
         #else
         let deviceName = "System Audio Output"
         let portType = "CoreAudio"
@@ -4178,7 +4231,7 @@ public final class PlayerEngine: ObservableObject {
         return AudioSignalPathInfo(
             sourceName: sourceDisplayName,
             deliveryMode: I18n.t(activeSignalDeliveryMode),
-            codecFormat: activeSignalCodec,
+            codecFormat: effectiveCodec,
             qualityTier: I18n.t(tierKey),
             isLossless: isLossless,
             sampleRateHz: activeSignalSampleRateHz,

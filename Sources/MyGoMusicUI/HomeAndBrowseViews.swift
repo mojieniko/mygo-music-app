@@ -895,6 +895,8 @@ private struct CollapsedToolbarPlayButtons: View {
                     .foregroundStyle(.white)
                     .frame(width: 28, height: 28)
                     .background(MyGoTheme.accent, in: Circle())
+                    .frame(minWidth: 36, minHeight: 36)
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(I18n.t("Play"))
@@ -908,6 +910,8 @@ private struct CollapsedToolbarPlayButtons: View {
                     .foregroundStyle(.primary)
                     .frame(width: 28, height: 28)
                     .mygoCircleSurface()
+                    .frame(minWidth: 36, minHeight: 36)
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(I18n.t("Shuffle"))
@@ -1172,6 +1176,8 @@ public struct AlbumDetailView: View {
                             .foregroundStyle(isSaved ? MyGoTheme.accent : .primary)
                             .frame(width: 30, height: 30)
                             .mygoCircleSurface()
+                            .frame(minWidth: 36, minHeight: 36)
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(I18n.t(isSaved ? "Saved" : "Save Album"))
@@ -1358,8 +1364,11 @@ public struct ArtistDetailView: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
                         .mygoPillSurface()
+                        .frame(minHeight: 40)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(I18n.t(isFollowing ? "Following" : "Follow"))
                 }
             }
         }
@@ -1660,8 +1669,11 @@ public struct PlaylistDetailView: View {
                             .foregroundStyle(isSaved ? MyGoTheme.accent : .primary)
                             .frame(width: 30, height: 30)
                             .mygoCircleSurface()
+                            .frame(minWidth: 36, minHeight: 36)
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(I18n.t(isSaved ? "Saved" : "Save Playlist"))
                 }
                 if !tracks.isEmpty {
                     DetailDownloadAndSelectButtons(

@@ -1,9 +1,14 @@
 package com.mojieniko.mygomusic.tv.ui.detail
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,25 +30,16 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.draw.shadow
-import com.mojieniko.mygomusic.tv.ui.components.TVEmptyStateCard
-import com.mojieniko.mygomusic.tv.ui.components.TVMetadataLinkPill
-import com.mojieniko.mygomusic.tv.ui.components.TVNowPlayingMiniPill
-import com.mojieniko.mygomusic.tv.ui.components.TVTrackActionDialog
-import com.mojieniko.mygomusic.tv.ui.components.rememberArtworkBackdropData
-import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,20 +47,35 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -88,16 +99,41 @@ import com.mojieniko.mygomusic.tv.core.model.ShowPage
 import com.mojieniko.mygomusic.tv.core.model.Track
 import com.mojieniko.mygomusic.tv.core.state.AppState
 import com.mojieniko.mygomusic.tv.ui.components.TVActionPillButton
+import com.mojieniko.mygomusic.tv.ui.components.TVAmbientBackdrop
 import com.mojieniko.mygomusic.tv.ui.components.TVArtworkImage
+import com.mojieniko.mygomusic.tv.ui.components.TVEmptyStateCard
+import com.mojieniko.mygomusic.tv.ui.components.TVMetadataLinkPill
+import com.mojieniko.mygomusic.tv.ui.components.TVNowPlayingMiniPill
 import com.mojieniko.mygomusic.tv.ui.components.TVPosterCard
 import com.mojieniko.mygomusic.tv.ui.components.TVSectionHeader
+import com.mojieniko.mygomusic.tv.ui.components.TVTrackActionDialog
 import com.mojieniko.mygomusic.tv.ui.components.TVTrackRow
+import com.mojieniko.mygomusic.tv.ui.components.rememberArtworkBackdropData
 import com.mojieniko.mygomusic.tv.ui.home.BrowseSectionBlock
 import com.mojieniko.mygomusic.tv.ui.home.TVRoute
 import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+private val StageBaseDark = Color(0xFF0B0C11)
+
+private val BrightStudioColorFilter: ColorFilter by lazy {
+    val scale = 0.94f
+    val bias = -8f
+    ColorFilter.colorMatrix(
+        ColorMatrix(
+            floatArrayOf(
+                scale, 0f, 0f, 0f, bias,
+                0f, scale, 0f, 0f, bias,
+                0f, 0f, scale, 0f, bias,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+    )
+}
 
 /**
- * 歌手详情页：1:1 对齐 Apple tvOS 四形态自适应影院头图 + 三段左边缘色无缝融景。
+ * 歌手详情页：1:1 对标 Apple tvOS `TVArtistDetailView` + `TVArtistHeroBannerView`（方案 A：无左上角关闭按钮）。
  */
 @Composable
 fun ArtistDetailScreen(
@@ -126,7 +162,7 @@ fun ArtistDetailScreen(
     val isPlaying by appState.player.isPlaying.collectAsState()
     val accent = TVDesign.accentColor(settings.accentPreset)
     val playAllFocus = remember { FocusRequester() }
-    val closeFocus = remember { FocusRequester() }
+    val latestReleaseFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val targetSource = remember(sourceId) { appState.sourceForId(sourceId) ?: appState.activeSource }
 
@@ -158,195 +194,465 @@ fun ArtistDetailScreen(
     val displayArtist = page?.artist ?: artist
     val tracks = page?.tracks.orEmpty()
     val albums = page?.albums.orEmpty()
+    val fallbackHeroUrl = albums.firstOrNull()?.imageUrl ?: tracks.firstOrNull()?.album?.imageUrl
+    val ambientArtworkUrl = displayArtist.imageUrl ?: fallbackHeroUrl
+    val (_, blurredHeroBmp) = rememberArtworkBackdropData(ambientArtworkUrl)
     val visibleTracks = if (showAllTracks) tracks else tracks.take(6)
+
     val layoutMode = TVArtistHeroAnalysis.resolveLayoutMode(
         hasArtistPortrait = portraitBitmap != null,
         artistAspectRatio = analysis?.aspectRatio,
         albumArtworkCount = albums.size
     )
-    val portraitAlign = remember(analysis?.focusY) {
-        val fy = analysis?.focusY ?: 0.28f
-        BiasAlignment(0f, ((fy - 0.5f) * 2f).coerceIn(-0.6f, 0.35f))
+    val portraitAlign = remember(analysis?.focusY, analysis?.aspectRatio) {
+        val ratio = analysis?.aspectRatio ?: 1f
+        val fy = analysis?.focusY ?: 0.26f
+        if (ratio in 0.90f..1.15f) Alignment.Center
+        else BiasAlignment(0f, ((fy - 0.5f) * 2f).coerceIn(-0.6f, 0.35f))
     }
-    LaunchedEffect(isLoading, tracks.isNotEmpty()) {
+
+    LaunchedEffect(isLoading, tracks.isNotEmpty(), albums.isNotEmpty()) {
         if (!isLoading) {
             runCatching {
-                if (tracks.isNotEmpty()) playAllFocus.requestFocus() else closeFocus.requestFocus()
+                when {
+                    tracks.isNotEmpty() -> playAllFocus.requestFocus()
+                    albums.isNotEmpty() -> latestReleaseFocus.requestFocus()
+                }
             }
         }
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = TVDesign.BottomInset),
-        verticalArrangement = Arrangement.spacedBy(22.dp)
-    ) {
-        item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(290.dp)
-            ) {
-                // 三段左边缘色无缝延展桥
-                val edgeTop = analysis?.leftEdgeTopRGB?.let { Color(it.safeR.toFloat(), it.safeG.toFloat(), it.safeB.toFloat()) } ?: accent.copy(alpha = 0.28f)
-                val edgeMid = analysis?.leftEdgeMidRGB?.let { Color(it.safeR.toFloat(), it.safeG.toFloat(), it.safeB.toFloat()) } ?: Color.Transparent
-                val edgeBot = analysis?.leftEdgeBottomRGB?.let { Color(it.safeR.toFloat(), it.safeG.toFloat(), it.safeB.toFloat()) } ?: Color.Transparent
+    Box(modifier = Modifier.fillMaxSize()) {
+        // 整页专属动态氛围底幕（随当前歌手换色）
+        TVAmbientBackdrop(
+            artworkUrl = ambientArtworkUrl,
+            accentPreset = settings.accentPreset,
+            intensity = 0.94f
+        )
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = TVDesign.BottomInset),
+            verticalArrangement = Arrangement.spacedBy(24.dp)
+        ) {
+            item {
+                val edgeTop = analysis?.leftEdgeTopRGB?.let { Color(it.safeR.toFloat(), it.safeG.toFloat(), it.safeB.toFloat()) } ?: accent.copy(alpha = 0.45f)
+                val edgeMid = analysis?.leftEdgeMidRGB?.let { Color(it.safeR.toFloat(), it.safeG.toFloat(), it.safeB.toFloat()) } ?: accent.copy(alpha = 0.36f)
+                val edgeBot = analysis?.leftEdgeBottomRGB?.let { Color(it.safeR.toFloat(), it.safeG.toFloat(), it.safeB.toFloat()) } ?: StageBaseDark
                 val isBright = analysis?.isBrightStudioPortrait == true
                 val isDark = analysis?.isDarkStudioPortrait == true
+                val isLowSat = analysis?.isLowSaturationPortrait == true
+                val blurredImage = remember(blurredHeroBmp) { blurredHeroBmp?.takeIf { !it.isRecycled }?.asImageBitmap() }
 
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(Brush.verticalGradient(listOf(edgeTop.copy(alpha = 0.72f), edgeMid.copy(alpha = 0.55f), edgeBot.copy(alpha = 0.15f), Color.Transparent)))
-                )
+                        .fillMaxWidth()
+                        .height(308.dp)
+                        .background(StageBaseDark)
+                ) {
+                    // 1. 同源模糊底幕
+                    if (blurredImage != null) {
+                        Image(
+                            bitmap = blurredImage,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            filterQuality = FilterQuality.High,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .scale(1.22f)
+                                .alpha(if (isBright) 0.24f else 0.44f)
+                        )
+                    }
 
-                if (!isLoading || portraitBitmap != null) {
-                    when (layoutMode) {
-                        TVArtistHeroLayoutMode.CINEMATIC_WIDE -> {
-                            portraitBitmap?.let { bmp ->
-                                Image(
-                                    bitmap = bmp.asImageBitmap(),
-                                    contentDescription = displayArtist.name,
-                                    contentScale = ContentScale.Crop,
-                                    alignment = portraitAlign,
-                                    modifier = Modifier.fillMaxSize()
+                    // 2. 三段左边缘色无缝延展桥（DstIn 水平渐进透明）
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                            .drawWithContent {
+                                drawContent()
+                                drawRect(
+                                    brush = Brush.horizontalGradient(
+                                        0.00f to Color.Black.copy(alpha = 0.18f),
+                                        0.36f to Color.Black.copy(alpha = 0.56f),
+                                        0.68f to Color.Black.copy(alpha = 0.96f),
+                                        1.00f to Color.Black.copy(alpha = 0.75f)
+                                    ),
+                                    blendMode = BlendMode.DstIn
                                 )
                             }
+                            .background(Brush.verticalGradient(listOf(edgeTop, edgeMid, edgeBot)))
+                            .alpha(if (isBright) 0.52f else 0.78f)
+                    )
+
+                    // 3. 低饱和黑白棚拍左上轻混专辑/主题微光；彩色图右中柔光
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        if (isLowSat) {
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    listOf(accent.copy(alpha = 0.22f), Color.Transparent),
+                                    center = Offset(size.width * 0.20f, size.height * 0.22f),
+                                    radius = size.minDimension * 1.15f
+                                ),
+                                radius = size.minDimension * 1.15f,
+                                center = Offset(size.width * 0.20f, size.height * 0.22f)
+                            )
+                        } else {
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    listOf(accent.copy(alpha = 0.24f), Color.Transparent),
+                                    center = Offset(size.width * 0.56f, size.height * 0.38f),
+                                    radius = size.minDimension * 1.2f
+                                ),
+                                radius = size.minDimension * 1.2f,
+                                center = Offset(size.width * 0.56f, size.height * 0.38f)
+                            )
                         }
-                        TVArtistHeroLayoutMode.EDITORIAL_PORTRAIT -> {
-                            portraitBitmap?.let { bmp ->
-                                val ratio = (analysis?.aspectRatio ?: 1f).coerceIn(0.75f, 1.45f)
-                                val portraitWidth = (290f * ratio).dp.coerceAtMost(440.dp)
-                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
-                                    if (isDark) {
+                    }
+
+                    // 4. 左侧文字阅读保护深色渐隐
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    0.00f to StageBaseDark.copy(alpha = 0.84f),
+                                    0.30f to StageBaseDark.copy(alpha = 0.56f),
+                                    0.56f to StageBaseDark.copy(alpha = 0.20f),
+                                    0.78f to Color.Transparent
+                                )
+                            )
+                    )
+
+                    // 5. 四形态右翼/全幅主角层
+                    if (!isLoading || portraitBitmap != null) {
+                        when (layoutMode) {
+                            TVArtistHeroLayoutMode.CINEMATIC_WIDE -> {
+                                portraitBitmap?.let { bmp ->
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                                            .drawWithContent {
+                                                drawContent()
+                                                drawRect(
+                                                    brush = Brush.verticalGradient(
+                                                        0.00f to Color.Black,
+                                                        0.72f to Color.Black,
+                                                        0.90f to Color.Black.copy(alpha = 0.48f),
+                                                        1.00f to Color.Transparent
+                                                    ),
+                                                    blendMode = BlendMode.DstIn
+                                                )
+                                            }
+                                    ) {
+                                        Image(
+                                            bitmap = bmp.asImageBitmap(),
+                                            contentDescription = displayArtist.name,
+                                            contentScale = ContentScale.Crop,
+                                            alignment = portraitAlign,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(
+                                                    Brush.horizontalGradient(
+                                                        0.00f to Color.Black.copy(alpha = 0.72f),
+                                                        0.36f to Color.Black.copy(alpha = 0.42f),
+                                                        0.68f to Color.Black.copy(alpha = 0.08f),
+                                                        1.00f to Color.Transparent
+                                                    )
+                                                )
+                                        )
+                                    }
+                                }
+                            }
+
+                            TVArtistHeroLayoutMode.EDITORIAL_PORTRAIT -> {
+                                portraitBitmap?.let { bmp ->
+                                    val ratio = (analysis?.aspectRatio ?: 1f).coerceIn(0.75f, 1.45f)
+                                    val portraitWidth = (308f * ratio).dp.coerceAtMost(440.dp)
+                                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+                                        if (isDark) {
+                                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                                val c = Offset(size.width * 0.84f, size.height * 0.44f)
+                                                drawCircle(
+                                                    brush = Brush.radialGradient(
+                                                        listOf(Color.White.copy(alpha = 0.22f), accent.copy(alpha = 0.30f), Color.Transparent),
+                                                        center = c,
+                                                        radius = 220.dp.toPx()
+                                                    ),
+                                                    radius = 220.dp.toPx(),
+                                                    center = c,
+                                                    blendMode = BlendMode.Screen
+                                                )
+                                            }
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .width(portraitWidth)
+                                                .fillMaxHeight()
+                                                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                                                .drawWithContent {
+                                                    drawContent()
+                                                    // 水平非线性 S 曲线融景透明遮罩
+                                                    val hStops = if (isBright) {
+                                                        arrayOf(
+                                                            0.00f to Color.Transparent,
+                                                            0.08f to Color.Black.copy(alpha = 0.08f),
+                                                            0.18f to Color.Black.copy(alpha = 0.34f),
+                                                            0.28f to Color.Black.copy(alpha = 0.76f),
+                                                            0.36f to Color.Black,
+                                                            0.88f to Color.Black,
+                                                            1.00f to Color.Black.copy(alpha = 0.72f)
+                                                        )
+                                                    } else {
+                                                        arrayOf(
+                                                            0.00f to Color.Transparent,
+                                                            0.06f to Color.Black.copy(alpha = 0.10f),
+                                                            0.14f to Color.Black.copy(alpha = 0.38f),
+                                                            0.22f to Color.Black.copy(alpha = 0.78f),
+                                                            0.29f to Color.Black,
+                                                            0.91f to Color.Black,
+                                                            1.00f to Color.Black.copy(alpha = 0.84f)
+                                                        )
+                                                    }
+                                                    drawRect(
+                                                        brush = Brush.horizontalGradient(colorStops = hStops),
+                                                        blendMode = BlendMode.DstIn
+                                                    )
+                                                    // 垂直底部融景透明遮罩（彻底消除底边硬切线）
+                                                    drawRect(
+                                                        brush = Brush.verticalGradient(
+                                                            0.00f to Color.Black,
+                                                            0.72f to Color.Black,
+                                                            0.87f to Color.Black.copy(alpha = 0.56f),
+                                                            0.96f to Color.Black.copy(alpha = 0.14f),
+                                                            1.00f to Color.Transparent
+                                                        ),
+                                                        blendMode = BlendMode.DstIn
+                                                    )
+                                                }
+                                        ) {
+                                            Image(
+                                                bitmap = bmp.asImageBitmap(),
+                                                contentDescription = displayArtist.name,
+                                                contentScale = ContentScale.Crop,
+                                                alignment = portraitAlign,
+                                                colorFilter = if (isBright) BrightStudioColorFilter else null,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                            if (isBright) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .background(
+                                                            Brush.verticalGradient(
+                                                                0.00f to Color.Black.copy(alpha = 0.14f),
+                                                                0.18f to Color.Transparent
+                                                            )
+                                                        )
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .background(
+                                                            Brush.horizontalGradient(
+                                                                0.84f to Color.Transparent,
+                                                                1.00f to Color.Black.copy(alpha = 0.18f)
+                                                            )
+                                                        )
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            TVArtistHeroLayoutMode.VINYL_COLLAGE -> {
+                                val covers = albums.take(3).mapNotNull { it.imageUrl }
+                                Box(
+                                    modifier = Modifier.fillMaxSize().padding(end = 40.dp, bottom = 10.dp),
+                                    contentAlignment = Alignment.CenterEnd
+                                ) {
+                                    Box(modifier = Modifier.width(360.dp).height(220.dp), contentAlignment = Alignment.Center) {
                                         Canvas(modifier = Modifier.fillMaxSize()) {
                                             drawCircle(
                                                 brush = Brush.radialGradient(
-                                                    listOf(Color.White.copy(alpha = 0.22f), accent.copy(alpha = 0.26f), Color.Transparent),
-                                                    center = Offset(size.width * 0.84f, size.height * 0.44f),
-                                                    radius = 220.dp.toPx()
+                                                    listOf(accent.copy(alpha = 0.42f), Color.Transparent),
+                                                    center = center,
+                                                    radius = size.minDimension * 0.8f
                                                 ),
-                                                radius = 220.dp.toPx(),
-                                                center = Offset(size.width * 0.84f, size.height * 0.44f)
+                                                radius = size.minDimension * 0.8f,
+                                                center = center
+                                            )
+                                        }
+                                        if (covers.size >= 2) {
+                                            TVArtworkImage(
+                                                covers[1],
+                                                size = 124.dp,
+                                                cornerRadius = 12.dp,
+                                                modifier = Modifier
+                                                    .offset(x = (-88).dp, y = 10.dp)
+                                                    .rotate(-8f)
+                                                    .alpha(0.76f)
+                                                    .shadow(16.dp, RoundedCornerShape(12.dp))
+                                            )
+                                        }
+                                        if (covers.size >= 3) {
+                                            TVArtworkImage(
+                                                covers[2],
+                                                size = 118.dp,
+                                                cornerRadius = 12.dp,
+                                                modifier = Modifier
+                                                    .offset(x = 92.dp, y = 12.dp)
+                                                    .rotate(9f)
+                                                    .alpha(0.70f)
+                                                    .shadow(14.dp, RoundedCornerShape(12.dp))
+                                            )
+                                        }
+                                        // 半抽出精密金属光泽黑胶唱盘
+                                        Canvas(
+                                            modifier = Modifier
+                                                .size(150.dp)
+                                                .offset(x = 56.dp, y = 2.dp)
+                                                .shadow(18.dp, CircleShape)
+                                        ) {
+                                            drawCircle(
+                                                brush = Brush.sweepGradient(
+                                                    listOf(
+                                                        Color(0xFF141414),
+                                                        Color(0xFF383838),
+                                                        Color(0xFF121212),
+                                                        Color(0xFF303030),
+                                                        Color(0xFF141414)
+                                                    )
+                                                )
+                                            )
+                                            drawCircle(Color.White.copy(alpha = 0.14f), style = Stroke(1.2.dp.toPx()))
+                                            listOf(0.84f, 0.71f, 0.58f).forEach { r ->
+                                                drawCircle(
+                                                    Color.White.copy(alpha = 0.08f),
+                                                    radius = size.minDimension * r * 0.5f,
+                                                    style = Stroke(0.8.dp.toPx())
+                                                )
+                                            }
+                                            drawCircle(accent.copy(alpha = 0.88f), radius = size.minDimension * 0.16f)
+                                            drawCircle(Color.Black.copy(alpha = 0.85f), radius = size.minDimension * 0.03f)
+                                        }
+                                        covers.firstOrNull()?.let { lead ->
+                                            TVArtworkImage(
+                                                lead,
+                                                size = 164.dp,
+                                                cornerRadius = 14.dp,
+                                                modifier = Modifier
+                                                    .shadow(24.dp, RoundedCornerShape(14.dp))
+                                                    .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(14.dp))
                                             )
                                         }
                                     }
-                                    Image(
-                                        bitmap = bmp.asImageBitmap(),
-                                        contentDescription = displayArtist.name,
-                                        contentScale = ContentScale.Crop,
-                                        alignment = portraitAlign,
-                                        modifier = Modifier.width(portraitWidth).fillMaxHeight()
-                                    )
-                                    // 水平融景遮罩：丝滑衔接左缘色桥
-                                    Box(
-                                        modifier = Modifier
-                                            .width(portraitWidth)
-                                            .fillMaxHeight()
-                                            .background(
-                                                Brush.horizontalGradient(
-                                                    0.0f to edgeMid,
-                                                    0.26f to edgeMid.copy(alpha = if (isBright) 0.55f else 0.35f),
-                                                    0.45f to Color.Transparent
+                                }
+                            }
+
+                            TVArtistHeroLayoutMode.MONOGRAM_STAGE -> {
+                                val initial = displayArtist.name.trim().firstOrNull()?.uppercase() ?: "♪"
+                                Box(
+                                    modifier = Modifier.fillMaxSize().padding(end = 68.dp, bottom = 10.dp),
+                                    contentAlignment = Alignment.CenterEnd
+                                ) {
+                                    Box(modifier = Modifier.size(230.dp), contentAlignment = Alignment.Center) {
+                                        Canvas(modifier = Modifier.fillMaxSize()) {
+                                            drawCircle(
+                                                brush = Brush.radialGradient(listOf(accent.copy(alpha = 0.30f), Color.Transparent)),
+                                                radius = size.minDimension * 0.50f
+                                            )
+                                            drawCircle(Color.White.copy(alpha = 0.12f), radius = 85.dp.toPx(), style = Stroke(1.2.dp.toPx()))
+                                            drawCircle(Color.White.copy(alpha = 0.07f), radius = 110.dp.toPx(), style = Stroke(1.dp.toPx()))
+                                        }
+                                        Text(
+                                            initial,
+                                            fontSize = 96.sp,
+                                            fontWeight = FontWeight.Black,
+                                            style = TextStyle(
+                                                brush = Brush.linearGradient(
+                                                    listOf(Color.White.copy(alpha = 0.40f), Color.White.copy(alpha = 0.10f))
                                                 )
                                             )
-                                    )
-                                }
-                            }
-                        }
-                        TVArtistHeroLayoutMode.VINYL_COLLAGE -> {
-                            Row(
-                                modifier = Modifier.fillMaxSize().padding(end = 48.dp),
-                                horizontalArrangement = Arrangement.End,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(modifier = Modifier.width(300.dp).height(200.dp), contentAlignment = Alignment.Center) {
-                                    if (albums.size >= 2) {
-                                        TVArtworkImage(albums[1].imageUrl, size = 128.dp, modifier = Modifier.offset(x = (-70).dp).rotate(-8f))
+                                        )
                                     }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(140.dp)
-                                            .offset(x = 56.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(0xFF0E0E11))
-                                    )
-                                    TVArtworkImage(albums.firstOrNull()?.imageUrl, size = 160.dp, cornerRadius = 14.dp)
                                 }
-                            }
-                        }
-                        TVArtistHeroLayoutMode.MONOGRAM_STAGE -> {
-                            val initial = displayArtist.name.trim().firstOrNull()?.uppercase() ?: "♪"
-                            Box(
-                                modifier = Modifier.fillMaxSize().padding(end = 70.dp),
-                                contentAlignment = Alignment.CenterEnd
-                            ) {
-                                Text(
-                                    initial,
-                                    color = Color.White.copy(alpha = 0.20f),
-                                    fontSize = 110.sp,
-                                    fontWeight = FontWeight.Black
-                                )
                             }
                         }
                     }
-                }
 
-                // 左侧阅读保护渐隐 + 底部无缝融景渐隐（不盖死全局流光底幕）
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                0.0f to Color.Black.copy(alpha = 0.56f),
-                                0.42f to Color.Black.copy(alpha = 0.26f),
-                                0.72f to Color.Transparent
+                    // 6. 全幅底部柔和非线性融景渐隐
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0.00f to Color.Transparent,
+                                    0.62f to Color.Transparent,
+                                    0.86f to StageBaseDark.copy(alpha = 0.44f),
+                                    1.00f to StageBaseDark.copy(alpha = 0.90f)
+                                )
                             )
-                        )
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to Color.Transparent,
-                                0.55f to Color.Transparent,
-                                1.0f to Color.Black.copy(alpha = 0.22f)
-                            )
-                        )
-                )
-
-                // 左上角返回 + 左侧歌手信息与操作按钮
-                Column(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .padding(horizontal = TVDesign.HorizontalInset, vertical = 18.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    TVActionPillButton(
-                        title = I18n.t("Close"),
-                        icon = Icons.Rounded.ArrowBack,
-                        prominent = false,
-                        accent = accent,
-                        modifier = Modifier.focusRequester(closeFocus),
-                        onClick = onBack
                     )
 
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // 7. 左侧杂志级排印与主控按钮（方案 A：无左上角关闭按钮）
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth(0.62f)
+                            .padding(horizontal = TVDesign.HorizontalInset, vertical = 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .border(0.8.dp, Color.White.copy(alpha = 0.20f), CircleShape)
+                                .padding(horizontal = 11.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                I18n.t("Artist"),
+                                color = Color.White.copy(alpha = 0.94f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.6.sp
+                            )
+                            val srcName = targetSource.info().name
+                            if (srcName.isNotBlank()) {
+                                Box(modifier = Modifier.size(3.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.48f)))
+                                Text(srcName, color = Color.White.copy(alpha = 0.74f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+
                         Text(
                             displayArtist.name,
                             color = Color.White,
-                            fontSize = 36.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 2
+                            fontSize = 40.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = (-0.6).sp,
+                            maxLines = 2,
+                            lineHeight = 46.sp,
+                            style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, 3f), 14f))
                         )
+
                         val stats = buildList {
-                            if (tracks.isNotEmpty()) add(I18n.songs(tracks.size))
+                            if (tracks.isNotEmpty()) {
+                                val songText = if (hasMoreTracks) "${tracks.size}+ 首" else I18n.songs(tracks.size)
+                                add(songText)
+                            }
                             if (albums.isNotEmpty()) add(I18n.albums(albums.size))
                         }.joinToString(" · ")
                         if (stats.isNotEmpty()) {
-                            Text(stats, color = Color.White.copy(alpha = 0.78f), fontSize = 13.sp)
+                            Text(stats, color = Color.White.copy(alpha = 0.84f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
+
                         if (tracks.isNotEmpty() || (targetSource.can("followArtist") && displayArtist.id.isNotBlank())) {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp)) {
                                 if (tracks.isNotEmpty()) {
@@ -368,7 +674,7 @@ fun ArtistDetailScreen(
                                 if (targetSource.can("followArtist") && displayArtist.id.isNotBlank()) {
                                     TVActionPillButton(
                                         title = if (isFollowing) "已关注" else "关注",
-                                        icon = if (isFollowing) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                        icon = if (isFollowing) Icons.Rounded.Check else Icons.Rounded.Add,
                                         prominent = false,
                                         accent = accent
                                     ) {
@@ -380,84 +686,105 @@ fun ArtistDetailScreen(
                             }
                         }
                     }
-                }
-            }
-        }
 
-        if (isLoading && tracks.isEmpty()) {
-            item {
-                Box(modifier = Modifier.fillMaxWidth().padding(30.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = accent)
-                }
-            }
-        }
-
-        // 最新发行 / 主打专辑 Spotlight 高光卡片
-        albums.firstOrNull()?.let { latestAlbum ->
-            item {
-                ArtistLatestReleaseCard(latestAlbum, accent) {
-                    onNavigate(TVRoute.AlbumDetail(latestAlbum, sourceId))
-                }
-            }
-        }
-
-        if (tracks.isNotEmpty()) {
-            item {
-                TVSectionHeader(
-                    title = I18n.t("Top Songs"),
-                    actionTitle = if (tracks.size > 6) {
-                        if (showAllTracks) I18n.t("Show Less") else I18n.t("See All")
-                    } else null,
-                    onAction = { showAllTracks = !showAllTracks }
-                )
-            }
-            item {
-                Column(
-                    modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    visibleTracks.chunked(2).forEachIndexed { rIdx, pair ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            pair.forEachIndexed { cIdx, tr ->
-                                val idx = rIdx * 2 + cIdx
-                                Box(modifier = Modifier.weight(1f)) {
-                                    TVTrackRow(
-                                        track = tr,
-                                        index = idx,
-                                        isCurrent = tr.compositeKey == currentTrack?.compositeKey,
-                                        isPlaying = isPlaying,
-                                        isLiked = likedMap[tr.compositeKey] == true,
-                                        accent = accent,
-                                        onLongClick = { menuTarget = idx }
-                                    ) {
-                                        appState.player.playQueue(tracks, idx)
-                                        onOpenNowPlaying()
-                                    }
-                                }
-                            }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    // 8. 右上角迷你正在播放胶囊
+                    currentTrack?.let { cur ->
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(horizontal = TVDesign.HorizontalInset, vertical = 18.dp)
+                        ) {
+                            TVNowPlayingMiniPill(cur, isPlaying, accent, onClick = onOpenNowPlaying)
                         }
                     }
-                    if (showAllTracks && hasMoreTracks) {
-                        Box(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
-                            TVActionPillButton(
-                                title = if (isLoadingMore) I18n.t("Loading…") else I18n.t("Load More"),
-                                prominent = false,
-                                accent = accent
-                            ) {
-                                if (!isLoadingMore) {
-                                    scope.launch {
-                                        isLoadingMore = true
-                                        val (more, stillMore) = appState.loadMoreArtistTracks(displayArtist.name, sourceId, searchOffset)
-                                        val seen = tracks.map { it.compositeKey }.toHashSet()
-                                        val appended = more.filter { seen.add(it.compositeKey) }
-                                        if (appended.isNotEmpty()) {
-                                            page = page?.copy(tracks = tracks + appended)
-                                            appState.checkLikes(appended)
+                }
+            }
+
+            if (isLoading && tracks.isEmpty() && albums.isEmpty()) {
+                item {
+                    Row(
+                        modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset, vertical = 18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(color = accent, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Text(I18n.t("Loading…"), color = Color.White.copy(alpha = 0.68f), fontSize = 13.sp)
+                    }
+                }
+            }
+
+            // 最新发行 / 主打专辑 Spotlight 高光卡片
+            albums.firstOrNull()?.let { latestAlbum ->
+                item {
+                    ArtistLatestReleaseCard(
+                        album = latestAlbum,
+                        accent = accent,
+                        modifier = if (tracks.isEmpty()) Modifier.focusRequester(latestReleaseFocus) else Modifier
+                    ) {
+                        onNavigate(TVRoute.AlbumDetail(latestAlbum, sourceId))
+                    }
+                }
+            }
+
+            if (tracks.isNotEmpty()) {
+                item {
+                    val countSuffix = if (hasMoreTracks) "${tracks.size}+" else "${tracks.size}"
+                    TVSectionHeader(
+                        title = "${I18n.t("Top Songs")} · $countSuffix",
+                        actionTitle = if (tracks.size > 6) {
+                            if (showAllTracks) I18n.t("Show Less") else I18n.t("See All")
+                        } else null,
+                        onAction = { showAllTracks = !showAllTracks }
+                    )
+                }
+                item {
+                    Column(
+                        modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        visibleTracks.chunked(2).forEachIndexed { rIdx, pair ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                pair.forEachIndexed { cIdx, tr ->
+                                    val idx = rIdx * 2 + cIdx
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        TVTrackRow(
+                                            track = tr,
+                                            index = idx,
+                                            isCurrent = tr.compositeKey == currentTrack?.compositeKey,
+                                            isPlaying = isPlaying,
+                                            isLiked = likedMap[tr.compositeKey] == true,
+                                            accent = accent,
+                                            onLongClick = { menuTarget = idx }
+                                        ) {
+                                            appState.player.playQueue(tracks, idx)
+                                            onOpenNowPlaying()
                                         }
-                                        searchOffset += more.size
-                                        hasMoreTracks = stillMore && more.isNotEmpty()
-                                        isLoadingMore = false
+                                    }
+                                }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                        if (showAllTracks && hasMoreTracks) {
+                            Box(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+                                TVActionPillButton(
+                                    title = if (isLoadingMore) I18n.t("Loading…") else I18n.t("Load More"),
+                                    prominent = false,
+                                    accent = accent
+                                ) {
+                                    if (!isLoadingMore) {
+                                        scope.launch {
+                                            isLoadingMore = true
+                                            val (more, stillMore) = appState.loadMoreArtistTracks(displayArtist.name, sourceId, searchOffset)
+                                            val seen = tracks.map { it.compositeKey }.toHashSet()
+                                            val appended = more.filter { seen.add(it.compositeKey) }
+                                            if (appended.isNotEmpty()) {
+                                                page = page?.copy(tracks = tracks + appended)
+                                                appState.checkLikes(appended)
+                                            }
+                                            searchOffset += more.size
+                                            hasMoreTracks = stillMore && more.isNotEmpty()
+                                            isLoadingMore = false
+                                        }
                                     }
                                 }
                             }
@@ -465,18 +792,18 @@ fun ArtistDetailScreen(
                     }
                 }
             }
-        }
 
-        if (albums.isNotEmpty()) {
-            item { TVSectionHeader(I18n.t("Albums")) }
-            item {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
-                ) {
-                    items(albums) { alb ->
-                        TVPosterCard(alb.name, alb.released, alb.imageUrl) {
-                            onNavigate(TVRoute.AlbumDetail(alb, sourceId))
+            if (albums.isNotEmpty()) {
+                item { TVSectionHeader(I18n.t("Albums"), subtitle = I18n.albums(albums.size)) }
+                item {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
+                    ) {
+                        items(albums) { alb ->
+                            TVPosterCard(alb.name, alb.released, alb.imageUrl) {
+                                onNavigate(TVRoute.AlbumDetail(alb, sourceId))
+                            }
                         }
                     }
                 }
@@ -502,13 +829,26 @@ fun ArtistDetailScreen(
 }
 
 @Composable
-private fun ArtistLatestReleaseCard(album: Album, accent: Color, onClick: () -> Unit) {
+private fun ArtistLatestReleaseCard(
+    album: Album,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(16.dp)
+    val scale by animateFloatAsState(
+        if (focused) 1.022f else 1f,
+        spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium),
+        label = "spotlightScale"
+    )
+    val shape = RoundedCornerShape(18.dp)
+
     Row(
-        modifier = Modifier
+        modifier = modifier
             .padding(horizontal = TVDesign.HorizontalInset)
             .fillMaxWidth()
+            .scale(scale)
+            .shadow(if (focused) 18.dp else 8.dp, shape)
             .clip(shape)
             .background(if (focused) Color.White else TVDesign.GlassCapsuleFill)
             .border(
@@ -516,6 +856,7 @@ private fun ArtistLatestReleaseCard(album: Album, accent: Color, onClick: () -> 
                 color = if (focused) Color.Transparent else Color.White.copy(alpha = 0.14f),
                 shape = shape
             )
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -523,37 +864,49 @@ private fun ArtistLatestReleaseCard(album: Album, accent: Color, onClick: () -> 
             )
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
+        horizontalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        TVArtworkImage(album.imageUrl, size = 76.dp, cornerRadius = 10.dp)
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        TVArtworkImage(
+            album.imageUrl,
+            size = 82.dp,
+            cornerRadius = 12.dp,
+            modifier = Modifier.shadow(10.dp, RoundedCornerShape(12.dp))
+        )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(
                 "最新发行",
-                color = if (focused) accent else accent,
+                color = if (focused) Color.White else accent,
                 fontSize = 11.sp,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (focused) accent else accent.copy(alpha = 0.18f))
+                    .padding(horizontal = 10.dp, vertical = 3.dp)
             )
             Text(
                 album.name,
                 color = if (focused) Color.Black else Color.White,
-                fontSize = 18.sp,
+                fontSize = 19.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (!album.released.isNullOrBlank()) {
+            val sub = listOfNotNull(album.released?.takeIf { it.isNotBlank() }, album.artistNames.takeIf { it.isNotBlank() }).joinToString(" · ")
+            if (sub.isNotEmpty()) {
                 Text(
-                    album.released,
-                    color = if (focused) Color.Black.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.60f),
-                    fontSize = 12.sp
+                    sub,
+                    color = if (focused) Color.Black.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.64f),
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
-        androidx.compose.material3.Icon(
+        Icon(
             Icons.Rounded.ChevronRight,
             contentDescription = null,
-            tint = if (focused) Color.Black.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.45f),
-            modifier = Modifier.size(22.dp)
+            tint = if (focused) Color.Black.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.45f),
+            modifier = Modifier.size(22.dp).padding(end = 2.dp)
         )
     }
 }
@@ -582,17 +935,21 @@ fun AlbumDetailScreen(
     }
     val display = page?.album ?: album
     val tracks = page?.tracks.orEmpty()
-    val firstArtist = display.artists?.firstOrNull()
+    // 智能歌手兜底：album.artists -> 首曲歌手 -> album.artistNames
+    val primaryArtist = display.artists?.firstOrNull { it.id.isNotBlank() || it.name.isNotBlank() }
+        ?: tracks.firstOrNull()?.resolvedArtistsForNavigation?.firstOrNull()
+        ?: display.artistNames.takeIf { it.isNotBlank() }?.let { Artist(id = "", name = it) }
+
     SimpleCollectionDetail(
         tag = I18n.t("Album"),
         title = display.name,
         subtitle = listOfNotNull(
-            display.artistNames.takeIf { it.isNotBlank() },
             display.released?.takeIf { it.isNotBlank() },
             formatCollectionStats(tracks)
         ).joinToString(" · "),
         coverUrl = display.imageUrl ?: tracks.firstOrNull()?.album?.imageUrl,
         tracks = tracks,
+        sectionTitle = I18n.t("Songs"),
         isLoading = isLoading,
         showTrackArtwork = false,
         canSave = src.can("saveAlbum") && page != null,
@@ -600,8 +957,8 @@ fun AlbumDetailScreen(
         onToggleSave = {
             scope.launch { isSaved = appState.toggleSaveAlbum(sourceId, display, isSaved) }
         },
-        headerArtistLink = firstArtist?.takeIf { it.id.isNotBlank() || it.name.isNotBlank() }?.let { ar ->
-            ar.name to { onNavigate(TVRoute.ArtistDetail(ar, sourceId)) }
+        headerArtistLink = primaryArtist?.takeIf { it.name.isNotBlank() }?.let { ar ->
+            (display.artistNames.ifBlank { ar.name }) to { onNavigate(TVRoute.ArtistDetail(ar, sourceId)) }
         },
         appState = appState,
         onBack = onBack,
@@ -636,11 +993,12 @@ fun PlaylistDetailScreen(
         title = display.name,
         subtitle = listOfNotNull(
             display.owner?.takeIf { it.isNotBlank() },
-            formatCollectionStats(tracks),
-            display.description?.takeIf { it.isNotBlank() }
+            formatCollectionStats(tracks)
         ).joinToString(" · "),
+        description = display.description,
         coverUrl = display.imageUrl ?: tracks.firstOrNull()?.album?.imageUrl,
         tracks = tracks,
+        sectionTitle = I18n.t("Songs"),
         isLoading = isLoading,
         canSave = appState.activeSource.can("savePlaylist") && loaded != null,
         isSaved = isSaved,
@@ -673,8 +1031,10 @@ fun ShowDetailScreen(
         tag = I18n.t("Podcasts"),
         title = display.name,
         subtitle = listOfNotNull(display.publisher?.takeIf { it.isNotBlank() }, formatCollectionStats(episodes)).joinToString(" · "),
+        description = display.description,
         coverUrl = display.imageUrl,
         tracks = episodes,
+        sectionTitle = "节目",
         isLoading = isLoading,
         appState = appState,
         onBack = onBack,
@@ -698,6 +1058,7 @@ fun SectionTracksScreen(
         subtitle = listOfNotNull(subtitle?.takeIf { it.isNotBlank() }, formatCollectionStats(tracks)).joinToString(" · "),
         coverUrl = tracks.firstOrNull()?.album?.imageUrl,
         tracks = tracks,
+        sectionTitle = I18n.t("Songs"),
         appState = appState,
         onBack = onBack,
         onOpenNowPlaying = onOpenNowPlaying
@@ -711,7 +1072,7 @@ private fun formatCollectionStats(tracks: List<Track>): String? {
 }
 
 /**
- * 首页「发现」二级浏览页（排行榜 / 歌单广场 / 分类频道等）。
+ * 首页「发现」二级浏览页（方案 A：无左上角关闭按钮）。
  */
 @Composable
 fun BrowsePageDetailScreen(
@@ -727,54 +1088,86 @@ fun BrowsePageDetailScreen(
     val settings by appState.settings.collectAsState()
     val currentTrack by appState.player.currentTrack.collectAsState()
     val isPlaying by appState.player.isPlaying.collectAsState()
+    val likedMap by appState.likedMap.collectAsState()
     val accent = TVDesign.accentColor(settings.accentPreset)
-    val closeFocus = remember { FocusRequester() }
+    val playAllFocus = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    var menuTrack by remember { mutableStateOf<Pair<List<Track>, Int>?>(null) }
 
     LaunchedEffect(pageId) {
         isLoading = true
         browse = appState.loadBrowsePage(pageId)
         isLoading = false
-        runCatching { closeFocus.requestFocus() }
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(TVDesign.SectionSpacing)
-    ) {
-        item {
-            Row(
-                modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                TVActionPillButton(
-                    title = I18n.t("Close"),
-                    icon = Icons.Rounded.ArrowBack,
-                    prominent = false,
-                    accent = accent,
-                    modifier = Modifier.focusRequester(closeFocus),
-                    onClick = onBack
-                )
-                Text(
-                    fallbackTitle,
-                    color = Color.White,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        if (isLoading) {
+    val sections = browse?.sections.orEmpty().filterNot { it.isEmpty }
+    val singleTracks = sections.singleOrNull()?.let { sec ->
+        val onlyTracks = sec.links.isNullOrEmpty() && sec.playlists.isNullOrEmpty() &&
+            sec.albums.isNullOrEmpty() && sec.artists.isNullOrEmpty() && sec.shows.isNullOrEmpty()
+        if (onlyTracks) sec.tracks?.takeIf { it.isNotEmpty() } else null
+    }
+    LaunchedEffect(singleTracks?.isNotEmpty()) {
+        if (!singleTracks.isNullOrEmpty()) runCatching { playAllFocus.requestFocus() }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        TVAmbientBackdrop(
+            artworkUrl = browse?.imageUrl ?: singleTracks?.firstOrNull()?.album?.imageUrl ?: currentTrack?.album?.imageUrl,
+            accentPreset = settings.accentPreset,
+            intensity = 0.88f
+        )
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 24.dp, bottom = TVDesign.BottomInset),
+            verticalArrangement = Arrangement.spacedBy(TVDesign.SectionSpacing)
+        ) {
             item {
-                Box(modifier = Modifier.fillMaxWidth().padding(36.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = accent)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = TVDesign.HorizontalInset),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text(
+                        browse?.title?.takeIf { it.isNotBlank() } ?: fallbackTitle,
+                        color = Color.White,
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (!singleTracks.isNullOrEmpty()) {
+                        TVActionPillButton(
+                            title = I18n.t("Play All"),
+                            icon = Icons.Rounded.PlayArrow,
+                            prominent = true,
+                            accent = accent,
+                            modifier = Modifier.focusRequester(playAllFocus)
+                        ) {
+                            appState.player.playQueue(singleTracks, 0)
+                            onOpenNowPlaying()
+                        }
+                        TVActionPillButton(I18n.t("Shuffle"), Icons.Rounded.Shuffle, prominent = false, accent = accent) {
+                            appState.player.playShuffled(singleTracks)
+                            onOpenNowPlaying()
+                        }
+                    } else {
+                        currentTrack?.let { cur ->
+                            TVNowPlayingMiniPill(cur, isPlaying, accent, onClick = onOpenNowPlaying)
+                        }
+                    }
                 }
             }
-        } else {
-            val sections = browse?.sections.orEmpty().filterNot { it.isEmpty }
-            if (sections.isEmpty()) {
+            if (isLoading) {
+                item {
+                    Box(modifier = Modifier.fillMaxWidth().padding(36.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = accent)
+                    }
+                }
+            } else if (sections.isEmpty()) {
                 item {
                     Text(
                         I18n.t("Nothing here yet"),
@@ -791,6 +1184,8 @@ fun BrowsePageDetailScreen(
                             currentTrackKey = currentTrack?.compositeKey,
                             isPlaying = isPlaying,
                             accent = accent,
+                            likedKeys = likedMap,
+                            onTrackLongClick = { list, i -> menuTrack = list to i },
                             onPlayTracks = { list, i ->
                                 appState.player.playQueue(list, i)
                                 onOpenNowPlaying()
@@ -802,6 +1197,23 @@ fun BrowsePageDetailScreen(
             }
         }
     }
+
+    menuTrack?.let { (list, idx) ->
+        list.getOrNull(idx)?.let { tr ->
+            TVTrackActionDialog(
+                track = tr,
+                isLiked = likedMap[tr.compositeKey] == true,
+                accent = accent,
+                onPlay = { appState.player.playQueue(list, idx); onOpenNowPlaying() },
+                onPlayNext = { appState.player.playNext(tr); appState.showToast(I18n.t("Playing next")) },
+                onEnqueue = { appState.player.enqueue(tr); appState.showToast(I18n.t("Added to Up Next")) },
+                onToggleLike = { scope.launch { appState.toggleLike(tr) } },
+                onOpenAlbum = tr.album.id.takeIf { it.isNotBlank() }?.let { { onNavigate(TVRoute.AlbumDetail(tr.album, tr.source)) } },
+                onOpenArtist = tr.resolvedArtistsForNavigation.firstOrNull()?.let { ar -> { onNavigate(TVRoute.ArtistDetail(ar, tr.source)) } },
+                onDismiss = { menuTrack = null }
+            )
+        }
+    }
 }
 
 @Composable
@@ -809,8 +1221,10 @@ private fun SimpleCollectionDetail(
     tag: String,
     title: String,
     subtitle: String,
+    description: String? = null,
     coverUrl: String?,
     tracks: List<Track>,
+    sectionTitle: String = I18n.t("Songs"),
     appState: AppState,
     isLoading: Boolean = false,
     showTrackArtwork: Boolean = true,
@@ -830,146 +1244,172 @@ private fun SimpleCollectionDetail(
     val (domRgb, _) = rememberArtworkBackdropData(coverUrl)
     val coverGlow = remember(domRgb, accent) { TVDesign.brightenedStageAccent(domRgb, accent) }
     val playAllFocus = remember { FocusRequester() }
-    val closeFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     var menuTarget by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(tracks.isNotEmpty()) {
-        runCatching {
-            if (tracks.isNotEmpty()) playAllFocus.requestFocus() else closeFocus.requestFocus()
+        if (tracks.isNotEmpty()) {
+            runCatching { playAllFocus.requestFocus() }
         }
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TVActionPillButton(
-                    title = I18n.t("Close"),
-                    icon = Icons.Rounded.ArrowBack,
-                    prominent = false,
-                    accent = accent,
-                    modifier = Modifier.focusRequester(closeFocus),
-                    onClick = onBack
-                )
-                currentTrack?.let { cur ->
-                    TVNowPlayingMiniPill(cur, isPlaying, accent, onClick = onOpenNowPlaying)
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(28.dp)
-            ) {
-                Box(modifier = Modifier.size(TVDesign.DetailCoverSize + 24.dp), contentAlignment = Alignment.Center) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        drawCircle(
-                            brush = Brush.radialGradient(listOf(coverGlow.copy(alpha = 0.28f), Color.Transparent)),
-                            radius = size.minDimension * 0.52f
-                        )
+    Box(modifier = Modifier.fillMaxSize()) {
+        // 整页专属专辑/歌单封面氛围底幕
+        TVAmbientBackdrop(
+            artworkUrl = coverUrl,
+            accentPreset = settings.accentPreset,
+            intensity = 0.94f
+        )
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            item {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    // 右上角迷你正在播放入口（方案 A：无左上角关闭按钮）
+                    currentTrack?.let { cur ->
+                        Box(modifier = Modifier.align(Alignment.TopEnd)) {
+                            TVNowPlayingMiniPill(cur, isPlaying, accent, onClick = onOpenNowPlaying)
+                        }
                     }
-                    TVArtworkImage(
-                        coverUrl,
-                        size = TVDesign.DetailCoverSize,
-                        cornerRadius = 16.dp,
+
+                    Row(
                         modifier = Modifier
-                            .shadow(22.dp, RoundedCornerShape(16.dp))
-                            .border(0.8.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
-                    )
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
-                    Text(
-                        tag,
-                        color = accent,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(accent.copy(alpha = 0.16f))
-                            .padding(horizontal = 10.dp, vertical = 3.dp)
-                    )
-                    Text(title, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (headerArtistLink != null) {
-                        TVMetadataLinkPill(
-                            title = headerArtistLink.first,
-                            icon = Icons.Rounded.Person,
-                            tint = coverGlow,
-                            compact = true,
-                            onClick = headerArtistLink.second
-                        )
-                    }
-                    if (subtitle.isNotBlank()) {
-                        Text(subtitle, color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, maxLines = 2)
-                    }
-                    if (tracks.isNotEmpty() || (canSave && onToggleSave != null)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (tracks.isNotEmpty()) {
-                                TVActionPillButton(
-                                    title = I18n.t("Play All"),
-                                    icon = Icons.Rounded.PlayArrow,
-                                    prominent = true,
-                                    accent = accent,
-                                    modifier = Modifier.focusRequester(playAllFocus)
-                                ) {
-                                    appState.player.playQueue(tracks, 0)
-                                    onOpenNowPlaying()
-                                }
-                                TVActionPillButton(I18n.t("Shuffle"), Icons.Rounded.Shuffle, prominent = false, accent = accent) {
-                                    appState.player.playShuffled(tracks)
-                                    onOpenNowPlaying()
-                                }
-                            }
-                            if (canSave && onToggleSave != null) {
-                                TVActionPillButton(
-                                    title = if (isSaved) I18n.t("Saved") else I18n.t("Save"),
-                                    icon = if (isSaved) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                    prominent = false,
-                                    accent = accent,
-                                    onClick = onToggleSave
+                            .fillMaxWidth()
+                            .padding(top = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(32.dp)
+                    ) {
+                        Box(modifier = Modifier.size(236.dp), contentAlignment = Alignment.Center) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                drawCircle(
+                                    brush = Brush.radialGradient(listOf(coverGlow.copy(alpha = 0.34f), Color.Transparent)),
+                                    radius = size.minDimension * 0.54f
                                 )
+                            }
+                            TVArtworkImage(
+                                coverUrl,
+                                size = 212.dp,
+                                cornerRadius = 16.dp,
+                                modifier = Modifier
+                                    .shadow(26.dp, RoundedCornerShape(16.dp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
+                            )
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
+                            Text(
+                                tag,
+                                color = accent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.6.sp,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(accent.copy(alpha = 0.16f))
+                                    .padding(horizontal = 11.dp, vertical = 4.dp)
+                            )
+                            Text(
+                                title,
+                                color = Color.White,
+                                fontSize = 30.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                lineHeight = 36.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (headerArtistLink != null) {
+                                TVMetadataLinkPill(
+                                    title = headerArtistLink.first,
+                                    icon = Icons.Rounded.Person,
+                                    tint = coverGlow,
+                                    compact = false,
+                                    onClick = headerArtistLink.second
+                                )
+                            }
+                            if (subtitle.isNotBlank()) {
+                                Text(subtitle, color = Color.White.copy(alpha = 0.68f), fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                            }
+                            if (!description.isNullOrBlank()) {
+                                Text(description, color = Color.White.copy(alpha = 0.58f), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (tracks.isNotEmpty() || (canSave && onToggleSave != null)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp)) {
+                                    if (tracks.isNotEmpty()) {
+                                        TVActionPillButton(
+                                            title = I18n.t("Play All"),
+                                            icon = Icons.Rounded.PlayArrow,
+                                            prominent = true,
+                                            accent = accent,
+                                            modifier = Modifier.focusRequester(playAllFocus)
+                                        ) {
+                                            appState.player.playQueue(tracks, 0)
+                                            onOpenNowPlaying()
+                                        }
+                                        TVActionPillButton(I18n.t("Shuffle"), Icons.Rounded.Shuffle, prominent = false, accent = accent) {
+                                            appState.player.playShuffled(tracks)
+                                            onOpenNowPlaying()
+                                        }
+                                    }
+                                    if (canSave && onToggleSave != null) {
+                                        TVActionPillButton(
+                                            title = if (isSaved) I18n.t("Saved") else I18n.t("Save"),
+                                            icon = if (isSaved) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                            prominent = false,
+                                            accent = accent,
+                                            onClick = onToggleSave
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
+                Spacer(Modifier.height(14.dp))
             }
-            Spacer(Modifier.height(14.dp))
-        }
-        if (isLoading && tracks.isEmpty()) {
-            item {
-                Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = accent)
+
+            if (isLoading && tracks.isEmpty()) {
+                item {
+                    Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = accent)
+                    }
                 }
-            }
-        } else if (tracks.isEmpty()) {
-            item {
-                TVEmptyStateCard(
-                    icon = Icons.Rounded.PlayArrow,
-                    title = I18n.t("Nothing here yet"),
-                    subtitle = "当前列表暂时没有可播放曲目",
-                    accent = accent
-                )
-            }
-        } else {
-            itemsIndexed(tracks) { idx, tr ->
-                TVTrackRow(
-                    track = tr,
-                    index = idx,
-                    showArtwork = showTrackArtwork,
-                    isCurrent = tr.compositeKey == currentTrack?.compositeKey,
-                    isPlaying = isPlaying,
-                    isLiked = likedMap[tr.compositeKey] == true,
-                    accent = accent,
-                    onLongClick = { menuTarget = idx }
-                ) {
-                    appState.player.playQueue(tracks, idx)
-                    onOpenNowPlaying()
+            } else if (tracks.isEmpty()) {
+                item {
+                    TVEmptyStateCard(
+                        icon = Icons.Rounded.PlayArrow,
+                        title = I18n.t("Nothing here yet"),
+                        subtitle = "当前列表暂时没有可播放曲目",
+                        accent = accent
+                    )
+                }
+            } else {
+                item {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    ) {
+                        Text(sectionTitle, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                        Text("· ${tracks.size}", color = Color.White.copy(alpha = 0.52f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+                itemsIndexed(tracks) { idx, tr ->
+                    TVTrackRow(
+                        track = tr,
+                        index = idx,
+                        showArtwork = showTrackArtwork,
+                        isCurrent = tr.compositeKey == currentTrack?.compositeKey,
+                        isPlaying = isPlaying,
+                        isLiked = likedMap[tr.compositeKey] == true,
+                        accent = accent,
+                        onLongClick = { menuTarget = idx }
+                    ) {
+                        appState.player.playQueue(tracks, idx)
+                        onOpenNowPlaying()
+                    }
                 }
             }
         }

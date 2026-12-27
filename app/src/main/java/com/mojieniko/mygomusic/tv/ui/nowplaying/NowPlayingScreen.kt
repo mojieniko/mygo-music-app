@@ -501,8 +501,13 @@ private fun SplitAnchorPane(
     Row(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = TVDesign.HorizontalInset, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(36.dp)
+            .padding(
+                start = TVDesign.HorizontalInset,
+                end = TVDesign.HorizontalInset - 10.dp,
+                top = 8.dp,
+                bottom = 8.dp
+            ),
+        horizontalArrangement = Arrangement.spacedBy(26.dp)
     ) {
         Column(
             modifier = Modifier.width(228.dp).fillMaxHeight(),
@@ -543,26 +548,25 @@ private fun SplitAnchorPane(
                     val artistLabel = track.artistNames.ifBlank {
                         appState.sourceForId(track.source)?.info()?.name ?: appState.activeSource.info().name
                     }
-                    if (firstArtist != null) {
-                        TVMetadataLinkPill(
-                            title = artistLabel,
-                            tint = Color.White.copy(alpha = 0.80f),
-                            compact = true,
-                            modifier = Modifier.weight(1f, fill = false)
-                        ) {
-                            onNavigate(TVRoute.ArtistDetail(firstArtist, track.source))
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (firstArtist != null) {
+                            TVMetadataLinkPill(
+                                title = artistLabel,
+                                tint = Color.White.copy(alpha = 0.80f),
+                                compact = true
+                            ) {
+                                onNavigate(TVRoute.ArtistDetail(firstArtist, track.source))
+                            }
+                        } else {
+                            Text(
+                                artistLabel,
+                                color = Color.White.copy(alpha = 0.68f),
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                    } else {
-                        Text(
-                            artistLabel,
-                            color = Color.White.copy(alpha = 0.68f),
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
                     }
-                    Spacer(Modifier.weight(1f))
                     CircleIconBtn(if (isLiked) TVIcons.HeartFill else TVIcons.Heart, isLiked, accent, 30.dp) {
                         scope.launch { appState.toggleLike(track) }
                     }
@@ -1060,9 +1064,13 @@ private fun QueuePane(appState: AppState, accent: Color, onNavigate: (TVRoute) -
     var showClearConfirm by remember { mutableStateOf(false) }
     var menuTarget by remember { mutableStateOf<Pair<Int, Track>?>(null) }
 
-    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("${I18n.t("Up Next")} · ${queue.size}", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("${I18n.t("Up Next")} · ${queue.size}", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             if (queue.size > 1) {
                 TVActionPillButton(I18n.t("Clear Queue"), prominent = false, accent = accent) {
                     showClearConfirm = true
@@ -1071,8 +1079,8 @@ private fun QueuePane(appState: AppState, accent: Color, onNavigate: (TVRoute) -
         }
         LazyColumn(
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(bottom = 36.dp),
-            modifier = Modifier.fillMaxSize().fadingVerticalEdges(0.04f, 0.14f)
+            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 32.dp),
+            modifier = Modifier.weight(1f).fillMaxWidth().fadingVerticalEdges(0.02f, 0.08f)
         ) {
             itemsIndexed(queue) { idx, tr ->
                 TVTrackRow(
@@ -1133,19 +1141,30 @@ private fun CommentsPane(appState: AppState, accent: Color) {
     val hasMore by appState.commentsHasMore.collectAsState()
     val scope = rememberCoroutineScope()
 
-    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("${I18n.t("Comments")}${if (total > 0) " · $total" else ""}", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            "${I18n.t("Comments")}${if (total > 0) " · $total" else ""}",
+            color = Color.White,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+        )
         if (loading && comments.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = Color.White)
             }
         } else if (comments.isEmpty()) {
-            Text(I18n.t("No comments yet"), color = Color.White.copy(alpha = 0.5f), fontSize = 14.sp)
+            Text(
+                I18n.t("No comments yet"),
+                color = Color.White.copy(alpha = 0.5f),
+                fontSize = 14.sp,
+                modifier = Modifier.padding(horizontal = 10.dp)
+            )
         } else {
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 36.dp),
-                modifier = Modifier.fillMaxSize().fadingVerticalEdges(0.04f, 0.14f)
+                contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 32.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth().fadingVerticalEdges(0.02f, 0.08f)
             ) {
                 itemsIndexed(comments) { _, c ->
                     var focused by remember { mutableStateOf(false) }

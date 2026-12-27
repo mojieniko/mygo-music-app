@@ -1,6 +1,7 @@
 package com.mojieniko.mygomusic.tv.ui.home
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,13 +33,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -390,7 +394,8 @@ private fun DailyHeroCard(
     val tracks = section.tracks.orEmpty()
     val covers = remember(tracks) { DailyFeatureCardMath.featuredCoverURLs(tracks, 3) }
     val primaryUrl = covers.firstOrNull()
-    val (rgb, _) = rememberArtworkBackdropData(primaryUrl)
+    val (rgb, blurredBitmap) = rememberArtworkBackdropData(primaryUrl)
+    val blurredImage = remember(blurredBitmap) { blurredBitmap?.takeIf { !it.isRecycled }?.asImageBitmap() }
     val (targetDeep, targetRich, targetGlow) = remember(rgb) {
         val (d, r, g) = BackdropFogMath.dailyCardColors(rgb)
         Triple(
@@ -408,27 +413,49 @@ private fun DailyHeroCard(
         modifier = Modifier
             .padding(horizontal = TVDesign.HorizontalInset)
             .fillMaxWidth()
-            .heightIn(min = 168.dp)
+            .height(172.dp)
             .shadow(18.dp, shape)
             .clip(shape)
             .background(Brush.linearGradient(listOf(deep, rich, deep.copy(alpha = 0.94f))))
             .border(0.8.dp, Color.White.copy(alpha = 0.16f), shape)
     ) {
-        // 黑胶同心涟漪与氛围光晕
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val center = Offset(size.width - 110.dp.toPx(), size.height * 0.5f)
+        if (blurredImage != null) {
+            Image(
+                bitmap = blurredImage,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.High,
+                modifier = Modifier
+                    .matchParentSize()
+                    .alpha(0.22f)
+            )
+        }
+        // 左侧压暗 + 黑胶中心柔和主题光晕与同心涟漪
+        Canvas(modifier = Modifier.matchParentSize()) {
+            if (size.width <= 0f || size.height <= 0f) return@Canvas
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    0f to deep.copy(alpha = 0.84f),
+                    0.60f to deep.copy(alpha = 0f)
+                )
+            )
+            val center = Offset(size.width - 102.dp.toPx(), size.height * 0.5f)
             drawCircle(
-                brush = Brush.radialGradient(listOf(glow.copy(alpha = 0.34f), Color.Transparent), center, 150.dp.toPx()),
-                radius = 150.dp.toPx(),
+                brush = Brush.radialGradient(
+                    colors = listOf(glow.copy(alpha = 0.34f), glow.copy(alpha = 0f)),
+                    center = center,
+                    radius = 140.dp.toPx()
+                ),
+                radius = 140.dp.toPx(),
                 center = center
             )
             var r = 64.dp.toPx()
             repeat(6) { idx ->
                 drawCircle(
-                    color = Color.White.copy(alpha = (0.09f - idx * 0.012f).coerceAtLeast(0.01f)),
+                    color = Color.White.copy(alpha = (0.065f - idx * 0.01f).coerceAtLeast(0.008f)),
                     radius = r,
                     center = center,
-                    style = Stroke(width = 1.dp.toPx())
+                    style = Stroke(width = 0.9.dp.toPx())
                 )
                 r += 16.dp.toPx()
             }

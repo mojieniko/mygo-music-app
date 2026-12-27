@@ -6,6 +6,26 @@ package com.mojieniko.mygomusic.tv.core.plugin
 object WebApiPolyfill {
     val SCRIPT: String = """
         (function() {
+            function __fmtLog(args) {
+                const parts = [];
+                for (let i = 0; i < args.length; i++) {
+                    const v = args[i];
+                    if (v === undefined) parts.push('undefined');
+                    else if (v === null) parts.push('null');
+                    else if (typeof v === 'object') { try { parts.push(JSON.stringify(v)); } catch (_) { parts.push(String(v)); } }
+                    else parts.push(String(v));
+                }
+                return parts.join(' ');
+            }
+            if (typeof globalThis.console === 'undefined') {
+                globalThis.console = {
+                    log() { if (typeof __nativeLog === 'function') __nativeLog('debug', __fmtLog(arguments)); },
+                    info() { if (typeof __nativeLog === 'function') __nativeLog('debug', __fmtLog(arguments)); },
+                    debug() { if (typeof __nativeLog === 'function') __nativeLog('debug', __fmtLog(arguments)); },
+                    warn() { if (typeof __nativeLog === 'function') __nativeLog('warn', __fmtLog(arguments)); },
+                    error() { if (typeof __nativeLog === 'function') __nativeLog('error', __fmtLog(arguments)); }
+                };
+            }
             const __timers = new Map();
             let __timerId = 1;
             globalThis.__fireTimer = function(id) {

@@ -38,8 +38,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -48,6 +49,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -104,6 +106,7 @@ class QuickJSPluginSource(
         Thread(r, "mygo-qjs-${pluginDir.name}").apply { isDaemon = true }
     }
     private val jsDispatcher = jsExecutor.asCoroutineDispatcher()
+    private val jsScope = CoroutineScope(SupervisorJob() + jsDispatcher)
     private val timerExecutor = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "mygo-qjs-timer-${pluginDir.name}").apply { isDaemon = true }
     }
@@ -297,7 +300,7 @@ class QuickJSPluginSource(
     }
 
     fun resetRuntime() {
-        jsExecutor.execute {
+        jsScope.launch {
             timers.values.forEach { it.cancel(false) }
             timers.clear()
             activeCalls.values.forEach { it.cancel() }
@@ -315,6 +318,8 @@ class QuickJSPluginSource(
         timers.clear()
         activeCalls.values.forEach { it.cancel() }
         activeCalls.clear()
+        ioScope.cancel()
+        jsScope.cancel()
         runCatching { quickJs?.close() }
         quickJs = null
         timerExecutor.shutdownNow()
@@ -387,6 +392,16 @@ class QuickJSPluginSource(
             activeCalls.remove(reqId)?.cancel()
             null
         }
+        qjs.bindFn("__nativeLog") { args ->
+            val lvl = args.getOrNull(0)?.toString().orEmpty()
+            val msg = args.getOrNull(1)?.toString().orEmpty()
+            when (lvl) {
+                "error" -> android.util.Log.e("MyGoJS", "[${manifest.id}] $msg")
+                "warn" -> android.util.Log.w("MyGoJS", "[${manifest.id}] $msg")
+                else -> android.util.Log.d("MyGoJS", "[${manifest.id}] $msg")
+            }
+            null
+        }
         qjs.bindFn("__nativeFetch") { args ->
             val reqId = args.getOrNull(0)?.toString().orEmpty()
             val urlStr = args.getOrNull(1)?.toString().orEmpty()
@@ -398,11 +413,9 @@ class QuickJSPluginSource(
 
     private fun fireTimer(id: Int) {
         if (disposed) return
-        jsExecutor.execute {
-            val active = quickJs ?: return@execute
-            runBlocking(jsDispatcher) {
-                runCatching { active.evaluate<Any?>("globalThis.__fireTimer($id)") }
-            }
+        jsScope.launch {
+            val active = quickJs ?: return@launch
+            runCatching { active.evaluate<Any?>("globalThis.__fireTimer($id)") }
         }
     }
 
@@ -425,11 +438,11 @@ class QuickJSPluginSource(
             }
 
             val opts = runCatching { json.parseToJsonElement(optsJson).jsonObject }.getOrNull()
-            val method = opts?.get("method")?.jsonPrimitive?.content?.uppercase() ?: "GET"
-            val redirectMode = opts?.get("redirect")?.jsonPrimitive?.content?.lowercase() ?: "follow"
+            val method = opts?.get("method")?.jsonPrimitive?.contentOrNull?.uppercase() ?: "GET"
+            val redirectMode = opts?.get("redirect")?.jsonPrimitive?.contentOrNull?.lowercase() ?: "follow"
             val headerEntries = opts?.get("headerEntries")?.jsonArray.orEmpty()
-            val bodyB64 = opts?.get("bodyBase64")?.jsonPrimitive?.content
-            val bodyStr = opts?.get("body")?.jsonPrimitive?.content
+            val bodyB64 = opts?.get("bodyBase64")?.jsonPrimitive?.contentOrNull
+            val bodyStr = opts?.get("body")?.jsonPrimitive?.contentOrNull
 
             val reqBuilder = Request.Builder().url(urlString)
                 .header("User-Agent", "mygo-music/0.1")
@@ -520,11 +533,10 @@ class QuickJSPluginSource(
         if (disposed) return
         val escapedId = json.encodeToString(reqId)
         val escapedBody = json.encodeToString(jsonStr)
-        jsExecutor.execute {
-            val active = quickJs ?: return@execute
-            runBlocking(jsDispatcher) {
-                runCatching { active.evaluate<Any?>("globalThis.__resolveFetch($escapedId, $escapedBody)") }
-            }
+        jsScope.launch {
+            val active = quickJs ?: return@launch
+            runCatching { active.evaluate<Any?>("globalThis.__resolveFetch($escapedId, $escapedBody)") }
+                .onFailure { android.util.Log.e("MyGoJS", "[${manifest.id}] resolveFetch failed", it) }
         }
     }
 
@@ -532,11 +544,10 @@ class QuickJSPluginSource(
         if (disposed) return
         val escapedId = json.encodeToString(reqId)
         val escapedMsg = json.encodeToString(message)
-        jsExecutor.execute {
-            val active = quickJs ?: return@execute
-            runBlocking(jsDispatcher) {
-                runCatching { active.evaluate<Any?>("globalThis.__rejectFetch($escapedId, $escapedMsg)") }
-            }
+        jsScope.launch {
+            val active = quickJs ?: return@launch
+            runCatching { active.evaluate<Any?>("globalThis.__rejectFetch($escapedId, $escapedMsg)") }
+                .onFailure { android.util.Log.e("MyGoJS", "[${manifest.id}] rejectFetch failed", it) }
         }
     }
 
@@ -592,9 +603,12 @@ class QuickJSPluginSource(
         }
         qjs.bindFn("__hostSignInPrompt") { args ->
             val raw = args.getOrNull(0)?.toString().orEmpty()
+            android.util.Log.d("MyGoJS", "[${manifest.id}] signInPrompt: $raw")
             runCatching {
                 val p = json.decodeFromString<SignInPrompt>(raw)
                 onSignInPrompt?.invoke(p)
+            }.onFailure {
+                android.util.Log.e("MyGoJS", "[${manifest.id}] signInPrompt decode failed", it)
             }
             null
         }
@@ -616,10 +630,10 @@ class QuickJSPluginSource(
                 }
                 try {
                     val obj = json.parseToJsonElement(optsJson).jsonObject
-                    val urlStr = obj["url"]?.jsonPrimitive?.content.orEmpty()
-                    val cookiesOf = obj["cookiesOf"]?.jsonPrimitive?.content.orEmpty()
-                    val until = obj["until"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()
-                    val ua = obj["userAgent"]?.jsonPrimitive?.content
+                    val urlStr = obj["url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val cookiesOf = obj["cookiesOf"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val until = obj["until"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+                    val ua = obj["userAgent"]?.jsonPrimitive?.contentOrNull
                     val cHost = URI(cookiesOf).host?.lowercase().orEmpty()
                     if (!(manifest.permissions ?: PluginPermissions()).reaches(cHost)) {
                         rejectHostPromise(reqId, "webSignIn cookiesOf $cHost is not allowed")
@@ -648,13 +662,13 @@ class QuickJSPluginSource(
             ioScope.launch {
                 try {
                     val obj = json.parseToJsonElement(optsJson).jsonObject
-                    val port = obj["port"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
+                    val port = obj["port"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
                     require(port >= 1024) { "waitForRedirect requires port >= 1024" }
-                    val expectedPath = obj["path"]?.jsonPrimitive?.content?.let {
+                    val expectedPath = obj["path"]?.jsonPrimitive?.contentOrNull?.let {
                         if (it.startsWith("/")) it else "/$it"
                     } ?: "/"
-                    val pageText = obj["page"]?.jsonPrimitive?.content ?: "You're signed in. You can close this page."
-                    val timeoutMs = (obj["timeout"]?.jsonPrimitive?.content?.toLongOrNull() ?: 300_000L).coerceIn(5_000L, 600_000L)
+                    val pageText = obj["page"]?.jsonPrimitive?.contentOrNull ?: "You're signed in. You can close this page."
+                    val timeoutMs = (obj["timeout"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 300_000L).coerceIn(5_000L, 600_000L)
                     val queryMap = listenForLocalRedirect(port, expectedPath, pageText, timeoutMs)
                     resolveHostPromise(reqId, json.encodeToString(queryMap))
                 } catch (e: Exception) {
@@ -724,24 +738,22 @@ class QuickJSPluginSource(
     }
 
     private fun resolveHostPromise(id: String, jsonStr: String) {
+        if (disposed) return
         val escId = json.encodeToString(id)
         val escJson = json.encodeToString(jsonStr)
-        jsExecutor.execute {
-            val active = quickJs ?: return@execute
-            runBlocking(jsDispatcher) {
-                runCatching { active.evaluate<Any?>("globalThis.__resolveHost($escId, $escJson)") }
-            }
+        jsScope.launch {
+            val active = quickJs ?: return@launch
+            runCatching { active.evaluate<Any?>("globalThis.__resolveHost($escId, $escJson)") }
         }
     }
 
     private fun rejectHostPromise(id: String, msg: String) {
+        if (disposed) return
         val escId = json.encodeToString(id)
         val escMsg = json.encodeToString(msg)
-        jsExecutor.execute {
-            val active = quickJs ?: return@execute
-            runBlocking(jsDispatcher) {
-                runCatching { active.evaluate<Any?>("globalThis.__rejectHost($escId, $escMsg)") }
-            }
+        jsScope.launch {
+            val active = quickJs ?: return@launch
+            runCatching { active.evaluate<Any?>("globalThis.__rejectHost($escId, $escMsg)") }
         }
     }
 
@@ -801,47 +813,45 @@ class QuickJSPluginSource(
         val callId = "c_${System.nanoTime()}"
         try {
             return withTimeout(timeoutMs) {
-                jsExecutor.execute {
+                withContext(jsDispatcher) {
                     if (disposed) {
-                        resultDeferred.completeExceptionally(SourceError.Message("Plugin disposed"))
-                        return@execute
+                        throw SourceError.Message("Plugin disposed")
                     }
-                    runBlocking(jsDispatcher) {
-                        try {
-                            val qjs = ensureQuickJs()
-                            qjs.bindFn("__finish_$callId") { res ->
-                                val ok = res.getOrNull(0) as? Boolean ?: false
-                                val payload = res.getOrNull(1)?.toString()
-                                if (ok) {
-                                    resultDeferred.complete(if (payload == "__NULL__") null else payload)
-                                } else {
-                                    resultDeferred.completeExceptionally(parseJsError(payload.orEmpty()))
-                                }
-                                null
+                    try {
+                        val qjs = ensureQuickJs()
+                        qjs.bindFn("__finish_$callId") { res ->
+                            val ok = res.getOrNull(0) as? Boolean ?: false
+                            val payload = res.getOrNull(1)?.toString()
+                            if (ok) {
+                                resultDeferred.complete(if (payload == "__NULL__") null else payload)
+                            } else {
+                                resultDeferred.completeExceptionally(parseJsError(payload.orEmpty()))
                             }
-                            val callExpr = """
-                                (function() {
-                                    try {
-                                        const fn = globalThis.__exports[${json.encodeToString(fnName)}];
-                                        if (typeof fn !== 'function') { __finish_$callId(false, JSON.stringify({ code: 'unsupported', message: '$fnName' })); return; }
-                                        const r = fn(${argLiteral});
-                                        if (r && typeof r.then === 'function') {
-                                            r.then(
-                                                v => __finish_$callId(true, v === undefined || v === null ? '__NULL__' : JSON.stringify(v)),
-                                                e => __finish_$callId(false, JSON.stringify({ code: e && e.code, message: e && e.message ? e.message : String(e) }))
-                                            );
-                                        } else {
-                                            __finish_$callId(true, r === undefined || r === null ? '__NULL__' : JSON.stringify(r));
-                                        }
-                                    } catch (e) {
-                                        __finish_$callId(false, JSON.stringify({ code: e && e.code, message: e && e.message ? e.message : String(e) }));
-                                    }
-                                })();
-                            """.trimIndent()
-                            qjs.evaluate<Any?>(callExpr)
-                        } catch (e: Throwable) {
-                            resultDeferred.completeExceptionally(SourceError.Message(e.message ?: "QuickJS error"))
+                            null
                         }
+                        val callExpr = """
+                            (function() {
+                                try {
+                                    const fn = globalThis.__exports[${json.encodeToString(fnName)}];
+                                    if (typeof fn !== 'function') { __finish_$callId(false, JSON.stringify({ code: 'unsupported', message: '$fnName' })); return; }
+                                    const r = fn(${argLiteral});
+                                    if (r && typeof r.then === 'function') {
+                                        r.then(
+                                            v => __finish_$callId(true, v === undefined || v === null ? '__NULL__' : JSON.stringify(v)),
+                                            e => __finish_$callId(false, JSON.stringify({ code: e && e.code, message: e && e.message ? e.message : String(e) }))
+                                        );
+                                    } else {
+                                        __finish_$callId(true, r === undefined || r === null ? '__NULL__' : JSON.stringify(r));
+                                    }
+                                } catch (e) {
+                                    __finish_$callId(false, JSON.stringify({ code: e && e.code, message: e && e.message ? e.message : String(e) }));
+                                }
+                            })();
+                        """.trimIndent()
+                        qjs.evaluate<Any?>(callExpr)
+                    } catch (e: Throwable) {
+                        android.util.Log.e("MyGoJS", "[${manifest.id}] callJsJson($fnName) failed", e)
+                        resultDeferred.completeExceptionally(SourceError.Message(e.message ?: "QuickJS error"))
                     }
                 }
                 resultDeferred.await()
@@ -854,8 +864,8 @@ class QuickJSPluginSource(
 
     private fun parseJsError(rawJson: String): SourceError = try {
         val obj = json.parseToJsonElement(rawJson).jsonObject
-        val code = obj["code"]?.jsonPrimitive?.content
-        val msg = obj["message"]?.jsonPrimitive?.content ?: rawJson
+        val code = obj["code"]?.jsonPrimitive?.contentOrNull
+        val msg = obj["message"]?.jsonPrimitive?.contentOrNull ?: rawJson
         when (code) {
             "signIn" -> SourceError.SignIn(msg)
             "setup" -> SourceError.Setup(msg)

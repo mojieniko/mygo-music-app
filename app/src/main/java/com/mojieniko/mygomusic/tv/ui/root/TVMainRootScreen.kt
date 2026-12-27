@@ -212,7 +212,7 @@ fun TVMainRootScreen(
     }
 
     // 扫码登录弹窗
-    if ((isSigningIn || signInPrompt != null) && webSignIn == null) {
+    if ((isSigningIn || signInPrompt != null || !signInError.isNullOrBlank()) && webSignIn == null) {
         Dialog(onDismissRequest = { appState.dismissSignIn() }) {
             Row(
                 modifier = Modifier

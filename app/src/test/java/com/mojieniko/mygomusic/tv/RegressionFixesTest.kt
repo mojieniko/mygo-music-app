@@ -1,10 +1,12 @@
 package com.mojieniko.mygomusic.tv
 
 import com.mojieniko.mygomusic.tv.core.model.AppLanguage
+import com.mojieniko.mygomusic.tv.core.model.AudioSignalPathInfo
 import com.mojieniko.mygomusic.tv.core.model.I18n
 import com.mojieniko.mygomusic.tv.core.plugin.QuickJSPluginSource
 import com.mojieniko.mygomusic.tv.core.state.AppState
 import com.mojieniko.mygomusic.tv.ui.components.decodeQRCodeDataUri
+import com.mojieniko.mygomusic.tv.ui.components.formatAudioBadgeLabel
 import com.mojieniko.mygomusic.tv.ui.components.isDirectQRImageUrl
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -95,5 +97,35 @@ class RegressionFixesTest {
         """.trimIndent()
         assertTrue(QuickJSPluginSource.detectNativeQRSignInSupport(bilibiliStyle))
         assertFalse(QuickJSPluginSource.detectNativeQRSignInSupport(youtubeStyle))
+    }
+
+    @Test
+    fun formatAudioBadgeLabelOmitsNumbersInCompactMode() {
+        I18n.setLanguage(AppLanguage.CHINESE)
+        val flac = AudioSignalPathInfo(
+            sourceName = "酷狗",
+            deliveryMode = "HTTP",
+            codecFormat = "FLAC",
+            qualityTier = "无损",
+            isLossless = true,
+            sampleRateHz = 44_100,
+            bitDepth = 16,
+            transitionMode = "无缝播放",
+            outputDeviceName = "HDMI",
+            outputPortType = "HDMI"
+        )
+        assertEquals("无损 · FLAC", formatAudioBadgeLabel(flac, compact = true))
+        assertEquals("无损 · FLAC · 16-bit / 44.1 kHz", formatAudioBadgeLabel(flac, compact = false))
+
+        val wav = flac.copy(codecFormat = "WAV (PCM)")
+        assertEquals("无损 · WAV", formatAudioBadgeLabel(wav, compact = true))
+
+        val hiRes = flac.copy(sampleRateHz = 96_000, bitDepth = 24)
+        assertEquals("高解析度无损", formatAudioBadgeLabel(hiRes, compact = true))
+        assertEquals("高解析度无损 · 24-bit / 96 kHz", formatAudioBadgeLabel(hiRes, compact = false))
+
+        val aac = flac.copy(codecFormat = "AAC / M4A", isLossless = false, sampleRateHz = 44_100, bitDepth = 0)
+        assertEquals("AAC", formatAudioBadgeLabel(aac, compact = true))
+        assertEquals("AAC / M4A", formatAudioBadgeLabel(aac, compact = false))
     }
 }

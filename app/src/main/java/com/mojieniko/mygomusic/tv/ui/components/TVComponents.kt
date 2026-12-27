@@ -1012,10 +1012,43 @@ fun TVLosslessGlyph(color: Color, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * 格式化音质徽标文案：`compact = true` 时省略采样率/位深数字（如 `无损 · FLAC`），
+ * 便于嵌入窄分栏进度条左右时间正中。
+ */
+fun formatAudioBadgeLabel(signalPath: AudioSignalPathInfo, compact: Boolean): String {
+    val rawCodec = signalPath.codecFormat.trim().takeIf { it.isNotBlank() && !it.equals("Audio", ignoreCase = true) }
+    val shortCodec = rawCodec?.substringBefore(' ')?.substringBefore('/')?.trim()?.takeIf { it.isNotEmpty() }
+    return when {
+        signalPath.isHiResLossless -> {
+            if (compact) I18n.t("Hi-Res Lossless")
+            else signalPath.sampleSpecLabel.takeIf { it.isNotEmpty() }
+                ?.let { "${I18n.t("Hi-Res Lossless")} · $it" }
+                ?: I18n.t("Hi-Res Lossless")
+        }
+        signalPath.isLossless -> {
+            if (compact) {
+                if (shortCodec != null) "${I18n.t("Lossless")} · $shortCodec" else I18n.t("Lossless")
+            } else {
+                listOfNotNull(
+                    I18n.t("Lossless"),
+                    rawCodec,
+                    signalPath.sampleSpecLabel.takeIf { it.isNotEmpty() }
+                ).joinToString(" · ")
+            }
+        }
+        else -> {
+            if (compact) shortCodec ?: signalPath.qualityTier
+            else rawCodec ?: signalPath.qualityTier
+        }
+    }
+}
+
 @Composable
 fun TVAudioFormatBadge(
     signalPath: AudioSignalPathInfo,
     stream: StreamInfo?,
+    compact: Boolean = false,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -1031,21 +1064,8 @@ fun TVAudioFormatBadge(
         signalPath.isHiResLossless -> TVDesign.LosslessGold.copy(alpha = 0.18f)
         else -> Color.White.copy(alpha = if (signalPath.isLossless) 0.14f else 0.1f)
     }
-    val label = remember(signalPath, stream) {
-        when {
-            signalPath.isHiResLossless -> {
-                val spec = signalPath.sampleSpecLabel
-                if (spec.isNotEmpty()) "${I18n.t("Hi-Res Lossless")} · $spec" else I18n.t("Hi-Res Lossless")
-            }
-            signalPath.isLossless -> {
-                val spec = signalPath.sampleSpecLabel
-                val c = signalPath.codecFormat
-                listOf(I18n.t("Lossless"), c.takeIf { it.isNotBlank() && it != "Audio" }, spec.takeIf { it.isNotBlank() })
-                    .filterNotNull()
-                    .joinToString(" · ")
-            }
-            else -> signalPath.codecFormat.ifBlank { signalPath.qualityTier }
-        }
+    val label = remember(signalPath, stream, compact) {
+        formatAudioBadgeLabel(signalPath, compact)
     }
 
     Row(
@@ -1064,16 +1084,36 @@ fun TVAudioFormatBadge(
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(
+                horizontal = if (compact) 8.dp else 10.dp,
+                vertical = if (compact) 3.dp else 4.dp
+            ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 5.dp)
     ) {
         if (signalPath.isLossless) {
-            TVLosslessGlyph(color = tint, modifier = Modifier.size(width = 16.dp, height = 9.dp))
+            TVLosslessGlyph(
+                color = tint,
+                modifier = Modifier.size(
+                    width = if (compact) 14.dp else 16.dp,
+                    height = if (compact) 8.dp else 9.dp
+                )
+            )
         } else {
-            Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = tint, modifier = Modifier.size(12.dp))
+            Icon(
+                Icons.Rounded.GraphicEq,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(if (compact) 11.dp else 12.dp)
+            )
         }
-        Text(label, color = tint, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(
+            label,
+            color = tint,
+            fontSize = if (compact) 9.5.sp else 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
     }
 }
 

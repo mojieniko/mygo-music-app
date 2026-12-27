@@ -659,23 +659,13 @@ private fun InteractiveProgressBar(
                 )
             }
         }
-        if (compact) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(TVDesign.formatDuration(pos), color = Color.White.copy(alpha = 0.65f), fontSize = 10.sp)
-                Text("-${TVDesign.formatDuration((dur - pos).coerceAtLeast(0.0))}", color = Color.White.copy(alpha = 0.65f), fontSize = 10.sp)
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(TVDesign.formatDuration(pos), color = Color.White.copy(alpha = if (focused) 1f else 0.66f), fontSize = if (compact) 10.sp else 11.sp)
+                Text("-${TVDesign.formatDuration((dur - pos).coerceAtLeast(0.0))}", color = Color.White.copy(alpha = if (focused) 1f else 0.66f), fontSize = if (compact) 10.sp else 11.sp)
             }
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                TVAudioFormatBadge(signalPath, stream, onClick = onShowSignal)
-            }
-        } else {
-            Box(modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(TVDesign.formatDuration(pos), color = Color.White.copy(alpha = if (focused) 1f else 0.66f), fontSize = 11.sp)
-                    Text("-${TVDesign.formatDuration((dur - pos).coerceAtLeast(0.0))}", color = Color.White.copy(alpha = if (focused) 1f else 0.66f), fontSize = 11.sp)
-                }
-                Box(modifier = Modifier.align(Alignment.Center)) {
-                    TVAudioFormatBadge(signalPath, stream, onClick = onShowSignal)
-                }
+            Box(modifier = Modifier.align(Alignment.Center)) {
+                TVAudioFormatBadge(signalPath, stream, compact = compact, onClick = onShowSignal)
             }
         }
     }

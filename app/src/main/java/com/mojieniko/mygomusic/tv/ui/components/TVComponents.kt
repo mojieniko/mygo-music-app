@@ -1269,7 +1269,7 @@ fun TVNowPlayingMiniPill(
     Row(
         modifier = Modifier
             .scale(scale)
-            .shadow(if (focused) 12.dp else 4.dp, CircleShape)
+            .shadow(if (focused) 12.dp else 0.dp, CircleShape)
             .clip(CircleShape)
             .background(if (focused) Color.White else TVDesign.GlassCapsuleFill)
             .border(

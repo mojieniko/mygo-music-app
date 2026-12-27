@@ -769,7 +769,7 @@ fun ArtistDetailScreen(
             }
 
             // 最新发行 / 主打专辑 Spotlight 高光卡片
-            albums.firstOrNull()?.let { latestAlbum ->
+            (albums.firstOrNull { it.id.isNotBlank() } ?: albums.firstOrNull())?.let { latestAlbum ->
                 item {
                     ArtistLatestReleaseCard(
                         album = latestAlbum,
@@ -903,9 +903,9 @@ private fun ArtistLatestReleaseCard(
             .padding(horizontal = TVDesign.HorizontalInset)
             .fillMaxWidth()
             .scale(scale)
-            .shadow(if (focused) 18.dp else 8.dp, shape)
+            .shadow(if (focused) 18.dp else 0.dp, shape)
             .clip(shape)
-            .background(if (focused) Color.White else TVDesign.GlassCapsuleFill)
+            .background(if (focused) Color.White else Color.White.copy(alpha = 0.08f))
             .border(
                 width = if (focused) 0.dp else 1.dp,
                 color = if (focused) Color.Transparent else Color.White.copy(alpha = 0.14f),

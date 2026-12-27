@@ -1,8 +1,14 @@
 package com.mojieniko.mygomusic.tv.ui.theme
 
+import androidx.compose.material3.Typography
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.mojieniko.mygomusic.tv.R
 import com.mojieniko.mygomusic.tv.core.lyrics.BackdropRGBColor
 import com.mojieniko.mygomusic.tv.core.model.AccentColorPreset
 import kotlin.math.max
@@ -23,6 +29,47 @@ object TVDesign {
         )
     )
     val LosslessGold = Color(0xFFFAD980)
+
+    /**
+     * 内置 MiSans 三字重无衬线字体（免费可商用，全设备统一苹方级清晰细腻观感）。
+     * 使用 by lazy 防止纯 JVM 单元测试触发 Android R.font 初始化异常。
+     */
+    val AppFontFamily: FontFamily by lazy {
+        FontFamily(
+            Font(R.font.misans_regular, FontWeight.Light),
+            Font(R.font.misans_regular, FontWeight.Normal),
+            Font(R.font.misans_regular, FontWeight.Medium),
+            Font(R.font.misans_semibold, FontWeight.SemiBold),
+            Font(R.font.misans_bold, FontWeight.Bold),
+            Font(R.font.misans_bold, FontWeight.ExtraBold),
+            Font(R.font.misans_bold, FontWeight.Black)
+        )
+    }
+
+    val TabularTextStyle: TextStyle by lazy {
+        TextStyle(fontFamily = AppFontFamily, fontFeatureSettings = "tnum")
+    }
+
+    val AppTypography: Typography by lazy {
+        val base = Typography()
+        Typography(
+            displayLarge = base.displayLarge.copy(fontFamily = AppFontFamily),
+            displayMedium = base.displayMedium.copy(fontFamily = AppFontFamily),
+            displaySmall = base.displaySmall.copy(fontFamily = AppFontFamily),
+            headlineLarge = base.headlineLarge.copy(fontFamily = AppFontFamily),
+            headlineMedium = base.headlineMedium.copy(fontFamily = AppFontFamily),
+            headlineSmall = base.headlineSmall.copy(fontFamily = AppFontFamily),
+            titleLarge = base.titleLarge.copy(fontFamily = AppFontFamily),
+            titleMedium = base.titleMedium.copy(fontFamily = AppFontFamily),
+            titleSmall = base.titleSmall.copy(fontFamily = AppFontFamily),
+            bodyLarge = base.bodyLarge.copy(fontFamily = AppFontFamily),
+            bodyMedium = base.bodyMedium.copy(fontFamily = AppFontFamily),
+            bodySmall = base.bodySmall.copy(fontFamily = AppFontFamily),
+            labelLarge = base.labelLarge.copy(fontFamily = AppFontFamily),
+            labelMedium = base.labelMedium.copy(fontFamily = AppFontFamily),
+            labelSmall = base.labelSmall.copy(fontFamily = AppFontFamily)
+        )
+    }
 
     val HorizontalInset = 40.dp
     val TopInset = 20.dp

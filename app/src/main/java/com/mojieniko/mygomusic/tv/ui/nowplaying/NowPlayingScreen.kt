@@ -529,9 +529,10 @@ private fun SplitAnchorPane(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
+            val anchorWidth = 202.dp
             TVArtworkImage(
                 track.album.imageUrl,
-                size = 202.dp,
+                size = anchorWidth,
                 cornerRadius = 16.dp,
                 modifier = Modifier
                     .scale(coverScale)
@@ -539,32 +540,56 @@ private fun SplitAnchorPane(
                     .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
             )
             Spacer(Modifier.height(14.dp))
-            Row(
-                modifier = Modifier.width(202.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // 严格双基准线对齐（1:1 对标 Apple TV：歌名独占全宽，下一行左歌手胶囊与右心形同轴水平居中）
+            Column(
+                modifier = Modifier.width(anchorWidth),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(track.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    track.name,
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     val firstArtist = track.resolvedArtistsForNavigation.firstOrNull()
+                    val artistLabel = track.artistNames.ifBlank {
+                        appState.sourceForId(track.source)?.info()?.name ?: appState.activeSource.info().name
+                    }
                     if (firstArtist != null) {
                         TVMetadataLinkPill(
-                            title = track.artistNames,
-                            tint = Color.White.copy(alpha = 0.78f),
-                            compact = true
+                            title = artistLabel,
+                            tint = Color.White.copy(alpha = 0.80f),
+                            compact = true,
+                            modifier = Modifier.weight(1f, fill = false)
                         ) {
                             onNavigate(TVRoute.ArtistDetail(firstArtist, track.source))
                         }
                     } else {
-                        Text(track.artistNames, color = Color.White.copy(alpha = 0.68f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            artistLabel,
+                            color = Color.White.copy(alpha = 0.68f),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
                     }
-                }
-                CircleIconBtn(if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, isLiked, accent, 32.dp) {
-                    scope.launch { appState.toggleLike(track) }
+                    Spacer(Modifier.weight(1f))
+                    CircleIconBtn(if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, isLiked, accent, 30.dp) {
+                        scope.launch { appState.toggleLike(track) }
+                    }
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Box(modifier = Modifier.width(202.dp)) {
+            Box(modifier = Modifier.width(anchorWidth)) {
                 InteractiveProgressBar(appState, track, accent, onShowSignal, compact = true)
             }
             Spacer(Modifier.height(12.dp))
@@ -604,7 +629,7 @@ private fun InteractiveProgressBar(
     }
     var focused by remember { mutableStateOf(false) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 6.dp)) {
         Box(modifier = Modifier.fillMaxWidth()) {
             androidx.compose.animation.AnimatedVisibility(
                 visible = focused,
@@ -661,8 +686,18 @@ private fun InteractiveProgressBar(
         }
         Box(modifier = Modifier.fillMaxWidth()) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(TVDesign.formatDuration(pos), color = Color.White.copy(alpha = if (focused) 1f else 0.66f), fontSize = if (compact) 10.sp else 11.sp)
-                Text("-${TVDesign.formatDuration((dur - pos).coerceAtLeast(0.0))}", color = Color.White.copy(alpha = if (focused) 1f else 0.66f), fontSize = if (compact) 10.sp else 11.sp)
+                Text(
+                    TVDesign.formatDuration(pos),
+                    color = Color.White.copy(alpha = if (focused) 1f else 0.66f),
+                    fontSize = if (compact) 10.sp else 11.sp,
+                    style = TVDesign.TabularTextStyle
+                )
+                Text(
+                    "-${TVDesign.formatDuration((dur - pos).coerceAtLeast(0.0))}",
+                    color = Color.White.copy(alpha = if (focused) 1f else 0.66f),
+                    fontSize = if (compact) 10.sp else 11.sp,
+                    style = TVDesign.TabularTextStyle
+                )
             }
             Box(modifier = Modifier.align(Alignment.Center)) {
                 TVAudioFormatBadge(signalPath, stream, compact = compact, onClick = onShowSignal)

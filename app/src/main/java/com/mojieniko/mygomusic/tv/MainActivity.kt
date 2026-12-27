@@ -5,7 +5,11 @@ import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import com.mojieniko.mygomusic.tv.ui.root.TVMainRootScreen
+import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
 
 class MainActivity : ComponentActivity() {
     private val myGoApp: MyGoTVApp
@@ -14,17 +18,23 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            TVMainRootScreen(
-                appState = myGoApp.appState,
-                companion = myGoApp.companionServer,
-                onKeepScreenOnChanged = { keepOn ->
-                    if (keepOn) {
-                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    } else {
-                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    }
+            MaterialTheme(typography = TVDesign.AppTypography) {
+                CompositionLocalProvider(
+                    LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = TVDesign.AppFontFamily)
+                ) {
+                    TVMainRootScreen(
+                        appState = myGoApp.appState,
+                        companion = myGoApp.companionServer,
+                        onKeepScreenOnChanged = { keepOn ->
+                            if (keepOn) {
+                                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                            } else {
+                                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                            }
+                        }
+                    )
                 }
-            )
+            }
         }
     }
 

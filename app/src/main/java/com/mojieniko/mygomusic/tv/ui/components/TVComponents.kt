@@ -341,6 +341,7 @@ fun TVMetadataLinkPill(
     icon: ImageVector? = null,
     tint: Color = Color.White.copy(alpha = 0.82f),
     compact: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -353,7 +354,7 @@ fun TVMetadataLinkPill(
     val bg = if (focused) Color.White else Color.White.copy(alpha = 0.08f)
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .scale(scale)
             .shadow(if (focused) 10.dp else 0.dp, CircleShape)
             .clip(CircleShape)
@@ -369,17 +370,17 @@ fun TVMetadataLinkPill(
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = if (compact) 9.dp else 12.dp, vertical = if (compact) 4.dp else 6.dp),
+            .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = if (compact) 3.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 5.dp)
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 5.dp)
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(if (compact) 12.dp else 14.dp))
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(if (compact) 11.dp else 14.dp))
         }
         Text(
             text = title,
             color = fg,
-            fontSize = if (compact) 12.sp else 13.sp,
+            fontSize = if (compact) 10.sp else 13.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -388,7 +389,7 @@ fun TVMetadataLinkPill(
             Icons.Rounded.ChevronRight,
             contentDescription = null,
             tint = fg.copy(alpha = if (focused) 0.82f else 0.50f),
-            modifier = Modifier.size(if (compact) 12.dp else 14.dp)
+            modifier = Modifier.size(if (compact) 11.dp else 14.dp)
         )
     }
 }
@@ -808,7 +809,8 @@ fun TVTrackRow(
                 TVDesign.formatDuration(track.durationSeconds),
                 color = subColor,
                 fontSize = 11.sp,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                style = TVDesign.TabularTextStyle
             )
         }
     }

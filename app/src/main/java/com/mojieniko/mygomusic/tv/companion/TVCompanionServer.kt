@@ -31,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -266,6 +267,24 @@ class TVCompanionServer(
         }
     }
 
+    private suspend inline fun <T> runOnMain(crossinline block: () -> T): T {
+        val mainLooper = runCatching { android.os.Looper.getMainLooper() }.getOrNull()
+        return if (mainLooper != null && android.os.Looper.myLooper() != mainLooper) {
+            withContext(Dispatchers.Main.immediate) { block() }
+        } else {
+            block()
+        }
+    }
+
+    private fun <T> runOnMainBlocking(block: () -> T): T {
+        val mainLooper = runCatching { android.os.Looper.getMainLooper() }.getOrNull()
+        return if (mainLooper != null && android.os.Looper.myLooper() != mainLooper) {
+            runBlocking(Dispatchers.Main.immediate) { block() }
+        } else {
+            block()
+        }
+    }
+
     private suspend fun handlePostRoute(
         subPath: String,
         fileNameHeader: String?,
@@ -277,14 +296,14 @@ class TVCompanionServer(
                 "/api/player/control" -> {
                     val obj = json.parseToJsonElement(receiveText()).jsonObject
                     val action = obj["action"]?.jsonPrimitive?.content?.lowercase().orEmpty()
-                    val playing = delegate.controlPlayer(action)
+                    val playing = runOnMain { delegate.controlPlayer(action) }
                     okJson(buildJsonObject { put("ok", true); put("isPlaying", playing) })
                 }
                 "/api/sources/switch" -> {
                     val obj = json.parseToJsonElement(receiveText()).jsonObject
                     val sid = obj["sourceId"]?.jsonPrimitive?.content.orEmpty()
                     if (sid.isEmpty()) return errJson(HttpStatusCode.BadRequest, "Missing sourceId")
-                    delegate.switchSource(sid)
+                    runOnMain { delegate.switchSource(sid) }
                     _lastEventMessage.value = "已通过手机伴侣切换音源：$sid"
                     okJson(buildJsonObject { put("ok", true); put("activeSourceId", sid) })
                 }
@@ -292,7 +311,7 @@ class TVCompanionServer(
                     val obj = json.parseToJsonElement(receiveText()).jsonObject
                     val pid = obj["pluginId"]?.jsonPrimitive?.content.orEmpty()
                     val enabled = obj["enabled"]?.jsonPrimitive?.booleanOrNull ?: return errJson(HttpStatusCode.BadRequest, "Invalid enabled")
-                    delegate.togglePlugin(pid, enabled)
+                    runOnMain { delegate.togglePlugin(pid, enabled) }
                     _lastEventMessage.value = if (enabled) "已启用插件：$pid" else "已禁用插件：$pid"
                     okJson(buildJsonObject { put("ok", true) })
                 }
@@ -333,7 +352,7 @@ class TVCompanionServer(
                 "/api/signin/start" -> {
                     val obj = json.parseToJsonElement(receiveText()).jsonObject
                     val pid = obj["pluginId"]?.jsonPrimitive?.content.orEmpty()
-                    delegate.startSignIn(pid)
+                    runOnMain { delegate.startSignIn(pid) }
                     okJson(buildJsonObject { put("ok", true) })
                 }
                 "/api/signin/web-complete" -> {
@@ -341,13 +360,13 @@ class TVCompanionServer(
                     val cookie = obj["cookie"]?.jsonPrimitive?.content?.trim().orEmpty()
                     if (cookie.isEmpty()) return errJson(HttpStatusCode.BadRequest, "Cookie cannot be empty")
                     val reqId = obj["requestId"]?.jsonPrimitive?.content
-                    delegate.completeWebSignIn(cookie, reqId)
+                    runOnMain { delegate.completeWebSignIn(cookie, reqId) }
                     _lastEventMessage.value = "已通过手机伴侣完成网页 Cookie 登录"
                     okJson(buildJsonObject { put("ok", true) })
                 }
                 "/api/signin/web-cancel" -> {
                     val obj = runCatching { json.parseToJsonElement(receiveText()).jsonObject }.getOrNull()
-                    delegate.cancelWebSignIn(obj?.get("requestId")?.jsonPrimitive?.content)
+                    runOnMain { delegate.cancelWebSignIn(obj?.get("requestId")?.jsonPrimitive?.content) }
                     okJson(buildJsonObject { put("ok", true) })
                 }
                 "/api/signin/redirect-relay" -> {
@@ -379,10 +398,10 @@ class TVCompanionServer(
                         pluginDataDir = delegate.pluginDataDir,
                         sessionFile = delegate.sessionFile,
                         currentSettings = delegate.currentSettings(),
-                        onSettingsUpdated = { delegate.applySettings(it) },
-                        onReloadPlugins = { delegate.reloadPlugins() },
-                        onSwitchSource = { delegate.switchSource(it) },
-                        onRestoreSession = { delegate.restoreSession(it) }
+                        onSettingsUpdated = { s -> runOnMainBlocking { delegate.applySettings(s) } },
+                        onReloadPlugins = { runOnMainBlocking { delegate.reloadPlugins() } },
+                        onSwitchSource = { sid -> runOnMainBlocking { delegate.switchSource(sid) } },
+                        onRestoreSession = { sess -> runOnMainBlocking { delegate.restoreSession(sess) } }
                     )
                     val fromName = report.sourceDeviceName.ifEmpty { "iPhone" }
                     val msg = I18n.tf("Synced %d plugins and %d accounts from %s", report.syncedPluginIDs.size, report.syncedCredentialIDs.size, fromName)

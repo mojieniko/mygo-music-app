@@ -371,7 +371,7 @@ private fun StageFlowLineView(
                         val isRowLast = (colIdx == rowIndices.lastIndex)
                         val hasLatinOrSpace = word.text.any { it.isWhitespace() || (it.code < 0x2E80 && it.isLetterOrDigit()) }
                         val trailing = if (isRowLast) 0f else {
-                            max(if (hasLatinOrSpace) fontSize * 0.22 else 0.0, shape.margin * 0.42).toFloat()
+                            max(if (hasLatinOrSpace) fontSize * 0.28 else 0.0, shape.margin * 0.42).toFloat()
                         }
                         StageWordNode(
                             word = word,
@@ -381,7 +381,8 @@ private fun StageFlowLineView(
                             accent = accent,
                             sparks = sparks,
                             rhythm = rhythm,
-                            trailingDp = trailing
+                            trailingDp = trailing,
+                            horizontalJitterScale = if (hasLatinOrSpace) 0.18f else 0.55f
                         )
                     }
                 }
@@ -647,7 +648,8 @@ private fun StageWordNode(
     accent: Color,
     sparks: Boolean,
     rhythm: AudioRhythmState,
-    trailingDp: Float
+    trailingDp: Float,
+    horizontalJitterScale: Float = 0.55f
 ) {
     val glow = state.glow.toFloat().coerceIn(0f, 1f)
     val glowBlur = (fontSize * (0.28 + 0.14 * rhythm.bass)).toFloat()
@@ -657,7 +659,7 @@ private fun StageWordNode(
         modifier = Modifier
             .padding(end = trailingDp.dp)
             .graphicsLayer {
-                translationX = (state.x * 0.55).dp.toPx()
+                translationX = (state.x * horizontalJitterScale).dp.toPx()
                 translationY = (state.y * 0.55).dp.toPx()
                 scaleX = state.scale.toFloat().coerceIn(0.45f, 1.55f)
                 scaleY = state.scale.toFloat().coerceIn(0.45f, 1.55f)

@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
@@ -303,16 +304,25 @@ object ArtworkLoader {
             if (candidates.isEmpty()) return chain.proceed()
 
             var lastResult: ImageResult? = null
-            for (cand in candidates) {
-                val res = chain.withRequest(original.newBuilder().data(cand).build()).proceed()
+            for ((idx, cand) in candidates.withIndex()) {
+                val res = if (candidates.size > 1 && idx == 0) {
+                    // 首位白名单高清候选设 3.5s 快速超时，回源慢立即降级原图
+                    withTimeoutOrNull(3_500L) {
+                        chain.withRequest(original.newBuilder().data(cand).build()).proceed()
+                    }
+                } else {
+                    chain.withRequest(original.newBuilder().data(cand).build()).proceed()
+                }
                 if (res is SuccessResult) {
-                    try {
-                        sampleAndCacheDominantRGB(rawUrl, res.image.toBitmap())
-                    } catch (_: Throwable) {
+                    if (cachedRGB(rawUrl) == null || cachedBlurredBackdrop(rawUrl) == null) {
+                        try {
+                            sampleAndCacheDominantRGB(rawUrl, res.image.toBitmap())
+                        } catch (_: Throwable) {
+                        }
                     }
                     return res
                 }
-                lastResult = res
+                if (res != null) lastResult = res
             }
             return lastResult ?: chain.proceed()
         }

@@ -265,6 +265,8 @@ class PlayerEngine(
                     }
                 }
                 scope.launch { runCatching { source.played(nextTrack) } }
+            } else {
+                _lyricsLoaded.value = true
             }
         }
 
@@ -306,6 +308,10 @@ class PlayerEngine(
     fun updateGapless(enabled: Boolean) {
         gaplessEnabled = enabled
         if (!enabled) cancelPrefetch()
+    }
+
+    fun invalidatePrefetch() {
+        cancelPrefetch()
     }
 
     private fun cancelPrefetch() {
@@ -413,6 +419,7 @@ class PlayerEngine(
         val pos = (_currentOrderIndex.value + 1).coerceAtMost(ord.size)
         ord.add(pos, insertIdx)
         _order.value = ord
+        persistSession()
     }
 
     fun enqueue(track: Track) {
@@ -421,6 +428,7 @@ class PlayerEngine(
         list.add(track)
         _queue.value = list
         _order.value = _order.value + insertIdx
+        persistSession()
     }
 
     fun removeFromQueue(orderIdx: Int) {
@@ -431,6 +439,7 @@ class PlayerEngine(
         if (orderIdx < _currentOrderIndex.value) _currentOrderIndex.value--
         if (orderIdx < prefetchedOrderIndex) prefetchedOrderIndex--
         _order.value = ord
+        persistSession()
     }
 
     fun clearQueueKeepingCurrent() {
@@ -439,6 +448,7 @@ class PlayerEngine(
         _queue.value = listOf(cur)
         _order.value = listOf(0)
         _currentOrderIndex.value = 0
+        persistSession()
     }
 
     fun togglePlay() {
@@ -567,6 +577,7 @@ class PlayerEngine(
             val source = sourceResolver(track.source)
             if (source == null) {
                 _isLoading.value = false
+                _lyricsLoaded.value = true
                 _errorMessage.value = I18n.t("This song isn't available")
                 return@launch
             }

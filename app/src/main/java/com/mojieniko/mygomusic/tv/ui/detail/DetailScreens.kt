@@ -112,7 +112,9 @@ import com.mojieniko.mygomusic.tv.ui.components.rememberArtworkBackdropData
 import com.mojieniko.mygomusic.tv.ui.home.BrowseSectionBlock
 import com.mojieniko.mygomusic.tv.ui.home.TVRoute
 import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private val StageBaseDark = Color(0xFF0B0C11)
@@ -163,10 +165,22 @@ fun ArtistDetailScreen(
     val accent = TVDesign.accentColor(settings.accentPreset)
     val playAllFocus = remember { FocusRequester() }
     val latestReleaseFocus = remember { FocusRequester() }
+    val emptyActionFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val targetSource = remember(sourceId) { appState.sourceForId(sourceId) ?: appState.activeSource }
 
+    // 先读短期缓存，命中则首帧直接展示无需转圈
     LaunchedEffect(artist.id, artist.name, sourceId) {
+        val cachedPage = appState.cachedArtistPage(artist.id, artist.name, sourceId)
+        if (cachedPage != null) {
+            page = cachedPage
+            isFollowing = cachedPage.artist.following == true
+            hasMoreTracks = cachedPage.tracks.orEmpty().size >= 12 && targetSource.can("search")
+            searchOffset = cachedPage.tracks.orEmpty().size
+            isLoading = false
+            cachedPage.tracks?.takeIf { it.isNotEmpty() }?.let { t -> launch { appState.checkLikes(t) } }
+            return@LaunchedEffect
+        }
         isLoading = true
         val loaded = appState.loadArtistPage(artist.id, artist.name, sourceId)
         page = loaded
@@ -174,19 +188,31 @@ fun ArtistDetailScreen(
         hasMoreTracks = loaded?.tracks.orEmpty().size >= 12 && targetSource.can("search")
         searchOffset = loaded?.tracks.orEmpty().size
         isLoading = false
-        loaded?.tracks?.takeIf { it.isNotEmpty() }?.let { appState.checkLikes(it) }
-        val portraitUrl = loaded?.artist?.imageUrl ?: artist.imageUrl
-        if (!portraitUrl.isNullOrBlank()) {
-            val req = ImageRequest.Builder(context)
-                .data(portraitUrl)
-                .size(1080)
-                .allowHardware(false)
-                .build()
-            val res = runCatching { ArtworkLoader.get(context).execute(req) }.getOrNull()
-            val bmp = (res as? coil3.request.SuccessResult)?.image?.toBitmap()
-            if (bmp != null) {
-                portraitBitmap = bmp
-                analysis = ArtistArtworkAnalyzer.analyze(bmp, portraitUrl)
+        // 喜欢态检查完全异步，绝不阻塞首屏渲染或写真加载
+        loaded?.tracks?.takeIf { it.isNotEmpty() }?.let { t -> launch { appState.checkLikes(t) } }
+    }
+
+    // 独立并行拉取歌手写真图与分阶段视觉分析（第 0ms 启动，不等待接口返回）
+    val resolvedPortraitUrl = page?.artist?.imageUrl ?: artist.imageUrl
+    LaunchedEffect(resolvedPortraitUrl) {
+        val portraitUrl = resolvedPortraitUrl
+        if (portraitUrl.isNullOrBlank()) return@LaunchedEffect
+        val req = ImageRequest.Builder(context)
+            .data(portraitUrl)
+            .size(1080)
+            .allowHardware(false)
+            .build()
+        val res = runCatching { ArtworkLoader.get(context).execute(req) }.getOrNull()
+        val bmp = (res as? coil3.request.SuccessResult)?.image?.toBitmap() ?: return@LaunchedEffect
+        portraitBitmap = bmp
+        val cachedAnalysis = ArtistArtworkAnalyzer.cached(portraitUrl)
+        if (cachedAnalysis != null) {
+            analysis = cachedAnalysis
+        } else {
+            val fast = withContext(Dispatchers.Default) { ArtistArtworkAnalyzer.analyzeColorFast(bmp) }
+            analysis = fast
+            launch {
+                analysis = ArtistArtworkAnalyzer.refineWithFace(bmp, fast, portraitUrl)
             }
         }
     }
@@ -217,6 +243,7 @@ fun ArtistDetailScreen(
                 when {
                     tracks.isNotEmpty() -> playAllFocus.requestFocus()
                     albums.isNotEmpty() -> latestReleaseFocus.requestFocus()
+                    else -> emptyActionFocus.requestFocus()
                 }
             }
         }
@@ -679,7 +706,7 @@ fun ArtistDetailScreen(
                                 }
                                 if (targetSource.can("followArtist") && displayArtist.id.isNotBlank()) {
                                     TVActionPillButton(
-                                        title = if (isFollowing) "已关注" else "关注",
+                                        title = if (isFollowing) I18n.t("Following") else I18n.t("Follow"),
                                         icon = if (isFollowing) Icons.Rounded.Check else Icons.Rounded.Add,
                                         prominent = false,
                                         accent = accent
@@ -715,6 +742,28 @@ fun ArtistDetailScreen(
                     ) {
                         CircularProgressIndicator(color = accent, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                         Text(I18n.t("Loading…"), color = Color.White.copy(alpha = 0.68f), fontSize = 13.sp)
+                    }
+                }
+            } else if (!isLoading && tracks.isEmpty() && albums.isEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = TVDesign.HorizontalInset),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        TVEmptyStateCard(
+                            icon = Icons.Rounded.Person,
+                            title = I18n.t("Nothing here yet"),
+                            subtitle = "未加载到该歌手的歌曲或专辑信息",
+                            accent = accent
+                        )
+                        TVActionPillButton(
+                            title = I18n.t("Close"),
+                            prominent = false,
+                            accent = accent,
+                            modifier = Modifier.focusRequester(emptyActionFocus),
+                            onClick = onBack
+                        )
                     }
                 }
             }
@@ -880,7 +929,7 @@ private fun ArtistLatestReleaseCard(
         )
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(
-                "最新发行",
+                I18n.t("Latest Release"),
                 color = if (focused) Color.White else accent,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -978,6 +1027,7 @@ fun PlaylistDetailScreen(
     playlist: Playlist,
     appState: AppState,
     onBack: () -> Unit,
+    onNavigate: (TVRoute) -> Unit,
     onOpenNowPlaying: () -> Unit
 ) {
     var loaded by remember { mutableStateOf<Playlist?>(null) }
@@ -990,7 +1040,7 @@ fun PlaylistDetailScreen(
         loaded = full
         isSaved = full?.saved ?: appState.savedPlaylists.value.any { it.id == playlist.id }
         isLoading = false
-        full?.tracks?.takeIf { it.isNotEmpty() }?.let { appState.checkLikes(it) }
+        full?.tracks?.takeIf { it.isNotEmpty() }?.let { t -> launch { appState.checkLikes(t) } }
     }
     val display = loaded ?: playlist
     val tracks = display.tracks.orEmpty()
@@ -1013,6 +1063,7 @@ fun PlaylistDetailScreen(
         },
         appState = appState,
         onBack = onBack,
+        onNavigate = onNavigate,
         onOpenNowPlaying = onOpenNowPlaying
     )
 }
@@ -1022,6 +1073,7 @@ fun ShowDetailScreen(
     show: Show,
     appState: AppState,
     onBack: () -> Unit,
+    onNavigate: (TVRoute) -> Unit,
     onOpenNowPlaying: () -> Unit
 ) {
     var page by remember { mutableStateOf<ShowPage?>(null) }
@@ -1044,6 +1096,7 @@ fun ShowDetailScreen(
         isLoading = isLoading,
         appState = appState,
         onBack = onBack,
+        onNavigate = onNavigate,
         onOpenNowPlaying = onOpenNowPlaying
     )
 }
@@ -1056,8 +1109,14 @@ fun SectionTracksScreen(
     tag: String = "",
     appState: AppState,
     onBack: () -> Unit,
+    onNavigate: (TVRoute) -> Unit,
     onOpenNowPlaying: () -> Unit
 ) {
+    LaunchedEffect(tracks) {
+        if (tracks.isNotEmpty()) {
+            appState.checkLikes(tracks)
+        }
+    }
     SimpleCollectionDetail(
         tag = tag.ifBlank { I18n.t("Playlist") },
         title = title,
@@ -1067,6 +1126,7 @@ fun SectionTracksScreen(
         sectionTitle = I18n.t("Songs"),
         appState = appState,
         onBack = onBack,
+        onNavigate = onNavigate,
         onOpenNowPlaying = onOpenNowPlaying
     )
 }
@@ -1102,8 +1162,13 @@ fun BrowsePageDetailScreen(
 
     LaunchedEffect(pageId) {
         isLoading = true
-        browse = appState.loadBrowsePage(pageId)
+        val loaded = appState.loadBrowsePage(pageId)
+        browse = loaded
         isLoading = false
+        val allTracks = loaded?.sections.orEmpty().flatMap { it.tracks.orEmpty() }
+        if (allTracks.isNotEmpty()) {
+            launch { appState.checkLikes(allTracks) }
+        }
     }
 
     val sections = browse?.sections.orEmpty().filterNot { it.isEmpty }
@@ -1250,12 +1315,16 @@ private fun SimpleCollectionDetail(
     val (domRgb, _) = rememberArtworkBackdropData(coverUrl)
     val coverGlow = remember(domRgb, accent) { TVDesign.brightenedStageAccent(domRgb, accent) }
     val playAllFocus = remember { FocusRequester() }
+    val emptyActionFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     var menuTarget by remember { mutableStateOf<Int?>(null) }
 
-    LaunchedEffect(tracks.isNotEmpty()) {
-        if (tracks.isNotEmpty()) {
-            runCatching { playAllFocus.requestFocus() }
+    LaunchedEffect(isLoading, tracks.isNotEmpty()) {
+        if (!isLoading) {
+            runCatching {
+                if (tracks.isNotEmpty()) playAllFocus.requestFocus()
+                else emptyActionFocus.requestFocus()
+            }
         }
     }
 
@@ -1361,7 +1430,7 @@ private fun SimpleCollectionDetail(
                                     }
                                     if (canSave && onToggleSave != null) {
                                         TVActionPillButton(
-                                            title = if (isSaved) I18n.t("Saved") else I18n.t("Save"),
+                                            title = if (isSaved) I18n.t("Saved") else I18n.tc("Save", "library"),
                                             icon = if (isSaved) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                             prominent = false,
                                             accent = accent,
@@ -1384,12 +1453,25 @@ private fun SimpleCollectionDetail(
                 }
             } else if (tracks.isEmpty()) {
                 item {
-                    TVEmptyStateCard(
-                        icon = Icons.Rounded.PlayArrow,
-                        title = I18n.t("Nothing here yet"),
-                        subtitle = "当前列表暂时没有可播放曲目",
-                        accent = accent
-                    )
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        TVEmptyStateCard(
+                            icon = Icons.Rounded.PlayArrow,
+                            title = I18n.t("Nothing here yet"),
+                            subtitle = "当前列表暂时没有可播放曲目",
+                            accent = accent
+                        )
+                        TVActionPillButton(
+                            title = I18n.t("Close"),
+                            prominent = false,
+                            accent = accent,
+                            modifier = Modifier.focusRequester(emptyActionFocus),
+                            onClick = onBack
+                        )
+                    }
                 }
             } else {
                 item {

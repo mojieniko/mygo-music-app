@@ -216,12 +216,14 @@ fun TVMainRootScreen(
                             playlist = topRoute.playlist,
                             appState = appState,
                             onBack = { backStack.removeAt(backStack.lastIndex) },
+                            onNavigate = { backStack.add(it) },
                             onOpenNowPlaying = { backStack.clear(); selectedTab = RootTab.NOW_PLAYING }
                         )
                         is TVRoute.ShowDetail -> ShowDetailScreen(
                             show = topRoute.show,
                             appState = appState,
                             onBack = { backStack.removeAt(backStack.lastIndex) },
+                            onNavigate = { backStack.add(it) },
                             onOpenNowPlaying = { backStack.clear(); selectedTab = RootTab.NOW_PLAYING }
                         )
                         is TVRoute.SectionTracks -> SectionTracksScreen(
@@ -231,6 +233,7 @@ fun TVMainRootScreen(
                             tag = topRoute.tag,
                             appState = appState,
                             onBack = { backStack.removeAt(backStack.lastIndex) },
+                            onNavigate = { backStack.add(it) },
                             onOpenNowPlaying = { backStack.clear(); selectedTab = RootTab.NOW_PLAYING }
                         )
                         is TVRoute.BrowsePage -> BrowsePageDetailScreen(

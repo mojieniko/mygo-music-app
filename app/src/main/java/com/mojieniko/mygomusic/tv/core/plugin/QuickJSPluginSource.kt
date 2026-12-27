@@ -114,6 +114,7 @@ class QuickJSPluginSource(
 
     private val timers = ConcurrentHashMap<Int, ScheduledFuture<*>>()
     private val activeCalls = ConcurrentHashMap<String, Call>()
+    private val pendingCalls = ConcurrentHashMap<String, CompletableDeferred<String?>>()
     private var pendingStorageSave: ScheduledFuture<*>? = null
     private val startNano = System.nanoTime()
 
@@ -300,6 +301,7 @@ class QuickJSPluginSource(
     }
 
     fun resetRuntime() {
+        failPendingCalls("Plugin reset")
         jsScope.launch {
             timers.values.forEach { it.cancel(false) }
             timers.clear()
@@ -313,6 +315,7 @@ class QuickJSPluginSource(
     fun dispose() {
         if (disposed) return
         disposed = true
+        failPendingCalls("Plugin disposed")
         flushStorage()
         timers.values.forEach { it.cancel(false) }
         timers.clear()
@@ -324,6 +327,14 @@ class QuickJSPluginSource(
         quickJs = null
         timerExecutor.shutdownNow()
         jsExecutor.shutdownNow()
+    }
+
+    private fun failPendingCalls(reason: String) {
+        val entries = pendingCalls.entries.toList()
+        pendingCalls.clear()
+        for ((_, def) in entries) {
+            def.completeExceptionally(SourceError.Message(reason))
+        }
     }
 
     private suspend fun ensureQuickJs(): QuickJs {
@@ -407,6 +418,20 @@ class QuickJSPluginSource(
             val urlStr = args.getOrNull(1)?.toString().orEmpty()
             val optsJson = args.getOrNull(2)?.toString().orEmpty()
             performNativeFetch(reqId, urlStr, optsJson)
+            null
+        }
+        qjs.bindFn("__nativeFinishCall") { args ->
+            val callId = args.getOrNull(0)?.toString().orEmpty()
+            val ok = args.getOrNull(1) as? Boolean ?: false
+            val payload = args.getOrNull(2)?.toString()
+            val def = pendingCalls.remove(callId)
+            if (def != null) {
+                if (ok) {
+                    def.complete(if (payload == "__NULL__") null else payload)
+                } else {
+                    def.completeExceptionally(parseJsError(payload.orEmpty()))
+                }
+            }
             null
         }
     }
@@ -811,45 +836,39 @@ class QuickJSPluginSource(
         val argLiteral = args?.let { mapToJsonElement(it).toString() } ?: ""
 
         val callId = "c_${System.nanoTime()}"
+        val escapedCallId = json.encodeToString(callId)
         try {
             return withTimeout(timeoutMs) {
+                pendingCalls[callId] = resultDeferred
                 withContext(jsDispatcher) {
                     if (disposed) {
+                        pendingCalls.remove(callId)
                         throw SourceError.Message("Plugin disposed")
                     }
                     try {
                         val qjs = ensureQuickJs()
-                        qjs.bindFn("__finish_$callId") { res ->
-                            val ok = res.getOrNull(0) as? Boolean ?: false
-                            val payload = res.getOrNull(1)?.toString()
-                            if (ok) {
-                                resultDeferred.complete(if (payload == "__NULL__") null else payload)
-                            } else {
-                                resultDeferred.completeExceptionally(parseJsError(payload.orEmpty()))
-                            }
-                            null
-                        }
                         val callExpr = """
                             (function() {
                                 try {
                                     const fn = globalThis.__exports[${json.encodeToString(fnName)}];
-                                    if (typeof fn !== 'function') { __finish_$callId(false, JSON.stringify({ code: 'unsupported', message: '$fnName' })); return; }
+                                    if (typeof fn !== 'function') { __nativeFinishCall($escapedCallId, false, JSON.stringify({ code: 'unsupported', message: '$fnName' })); return; }
                                     const r = fn(${argLiteral});
                                     if (r && typeof r.then === 'function') {
                                         r.then(
-                                            v => __finish_$callId(true, v === undefined || v === null ? '__NULL__' : JSON.stringify(v)),
-                                            e => __finish_$callId(false, JSON.stringify({ code: e && e.code, message: e && e.message ? e.message : String(e) }))
+                                            v => __nativeFinishCall($escapedCallId, true, v === undefined || v === null ? '__NULL__' : JSON.stringify(v)),
+                                            e => __nativeFinishCall($escapedCallId, false, JSON.stringify({ code: e && e.code, message: e && e.message ? e.message : String(e) }))
                                         );
                                     } else {
-                                        __finish_$callId(true, r === undefined || r === null ? '__NULL__' : JSON.stringify(r));
+                                        __nativeFinishCall($escapedCallId, true, r === undefined || r === null ? '__NULL__' : JSON.stringify(r));
                                     }
                                 } catch (e) {
-                                    __finish_$callId(false, JSON.stringify({ code: e && e.code, message: e && e.message ? e.message : String(e) }));
+                                    __nativeFinishCall($escapedCallId, false, JSON.stringify({ code: e && e.code, message: e && e.message ? e.message : String(e) }));
                                 }
                             })();
                         """.trimIndent()
                         qjs.evaluate<Any?>(callExpr)
                     } catch (e: Throwable) {
+                        pendingCalls.remove(callId)
                         android.util.Log.e("MyGoJS", "[${manifest.id}] callJsJson($fnName) failed", e)
                         resultDeferred.completeExceptionally(SourceError.Message(e.message ?: "QuickJS error"))
                     }
@@ -859,6 +878,8 @@ class QuickJSPluginSource(
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
             if (fnName != "signIn") resetRuntime()
             throw SourceError.Message("Plugin call '$fnName' timed out")
+        } finally {
+            pendingCalls.remove(callId)
         }
     }
 

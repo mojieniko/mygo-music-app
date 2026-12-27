@@ -32,6 +32,7 @@ import com.mojieniko.mygomusic.tv.core.plugin.QuickJSPluginSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -133,6 +134,17 @@ class AppState(
 
     private val _isSearching = MutableStateFlow(false)
     val isSearching: StateFlow<Boolean> = _isSearching.asStateFlow()
+    private var searchJob: Job? = null
+
+    private data class TimedCacheEntry<T>(val value: T, val savedAtMs: Long)
+    private val cacheLock = Any()
+    private val artistPageCache = object : LinkedHashMap<String, TimedCacheEntry<ArtistPage>>(24, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TimedCacheEntry<ArtistPage>>?): Boolean = size > 24
+    }
+    private val albumPageCache = object : LinkedHashMap<String, TimedCacheEntry<AlbumPage>>(24, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TimedCacheEntry<AlbumPage>>?): Boolean = size > 24
+    }
+    private val pageCacheTtlMs = 10 * 60 * 1000L
 
     private val _comments = MutableStateFlow<List<Comment>>(emptyList())
     val comments: StateFlow<List<Comment>> = _comments.asStateFlow()
@@ -154,8 +166,8 @@ class AppState(
     private val _isLoadingCommunity = MutableStateFlow(false)
     val isLoadingCommunity: StateFlow<Boolean> = _isLoadingCommunity.asStateFlow()
 
-    private val _isInstallingPlugin = MutableStateFlow(false)
-    val isInstallingPlugin: StateFlow<Boolean> = _isInstallingPlugin.asStateFlow()
+    private val _installingPluginRepos = MutableStateFlow<Set<String>>(emptySet())
+    val installingPluginRepos: StateFlow<Set<String>> = _installingPluginRepos.asStateFlow()
 
     private val _installError = MutableStateFlow<String?>(null)
     val installError: StateFlow<String?> = _installError.asStateFlow()
@@ -190,6 +202,7 @@ class AppState(
         ArtworkLoader.headersProvider = { url -> imageHeaders(url) }
         reloadPlugins()
         scope.launch {
+            localSource.rescan()
             restoreLastSession()
             refreshActiveSource()
         }
@@ -203,9 +216,13 @@ class AppState(
     override fun currentSettings(): AppSettings = _settings.value
 
     override fun applySettings(settings: AppSettings) {
+        val prev = _settings.value
         _settings.value = settings
         I18n.setLanguage(settings.language)
         player.updateGapless(settings.gaplessPlayback)
+        if (prev.wifiQuality != settings.wifiQuality || prev.quality != settings.quality) {
+            player.invalidatePrefetch()
+        }
         runCatching {
             settingsFile.parentFile?.mkdirs()
             settingsFile.writeText(json.encodeToString(settings), Charsets.UTF_8)
@@ -238,7 +255,33 @@ class AppState(
         return merged
     }
 
+    private fun clearPageCaches() {
+        synchronized(cacheLock) {
+            artistPageCache.clear()
+            albumPageCache.clear()
+        }
+    }
+
+    private fun clearSourceData() {
+        searchJob?.cancel()
+        searchJob = null
+        _homeBrowse.value = null
+        _homeError.value = null
+        _recentTracks.value = emptyList()
+        _likedTracks.value = emptyList()
+        _myPlaylists.value = emptyList()
+        _savedPlaylists.value = emptyList()
+        _savedAlbums.value = emptyList()
+        _stations.value = emptyList()
+        _shows.value = emptyList()
+        _searchResult.value = SearchResult()
+        _searchSuggestions.value = emptyList()
+        _isSearching.value = false
+        clearPageCaches()
+    }
+
     override fun reloadPlugins() {
+        val prevActiveId = _activeSourceId.value
         _pluginSources.value.forEach { it.dispose() }
         val loaded = mutableListOf<QuickJSPluginSource>()
         val origins = LinkedHashMap<String, PluginOrigin>()
@@ -276,6 +319,10 @@ class AppState(
                 ?: LocalMusicSource.SOURCE_ID
             _activeSourceId.value = firstEnabled
         }
+        if (_activeSourceId.value != prevActiveId) {
+            clearSourceData()
+            scope.launch { refreshActiveSource() }
+        }
 
         // 异步刷新各插件账号信息
         scope.launch(Dispatchers.IO) {
@@ -293,8 +340,7 @@ class AppState(
         if (!isSourceEnabled(sourceId)) return false
         _activeSourceId.value = src.info().id
         updateSettings { it.copy(source = src.info().id) }
-        _homeBrowse.value = null
-        _searchResult.value = SearchResult()
+        clearSourceData()
         scope.launch { refreshActiveSource() }
         return true
     }
@@ -326,7 +372,7 @@ class AppState(
             coroutineScope {
                 launch {
                     try {
-                        if (src.can("home")) _homeBrowse.value = src.home()
+                        _homeBrowse.value = if (src.can("home")) src.home() else null
                     } catch (e: Exception) {
                         _homeError.value = e.message ?: I18n.t("Nothing here yet")
                     } finally {
@@ -335,6 +381,8 @@ class AppState(
                 }
                 if (src.can("recent")) launch {
                     _recentTracks.value = runCatching { src.recent() }.getOrDefault(emptyList())
+                } else {
+                    _recentTracks.value = emptyList()
                 }
                 if (src.can("liked")) launch {
                     val liked = runCatching { src.liked(0).tracks.orEmpty() }.getOrDefault(emptyList())
@@ -344,21 +392,33 @@ class AppState(
                         liked.forEach { merged[it.compositeKey] = true }
                         _likedMap.value = merged
                     }
+                } else {
+                    _likedTracks.value = emptyList()
                 }
                 if (src.can("playlists")) launch {
                     _myPlaylists.value = runCatching { src.playlists() }.getOrDefault(emptyList())
+                } else {
+                    _myPlaylists.value = emptyList()
                 }
                 if (src.can("savedPlaylists")) launch {
                     _savedPlaylists.value = runCatching { src.savedPlaylists() }.getOrDefault(emptyList())
+                } else {
+                    _savedPlaylists.value = emptyList()
                 }
                 if (src.can("savedAlbums")) launch {
                     _savedAlbums.value = runCatching { src.savedAlbums(0).albums.orEmpty() }.getOrDefault(emptyList())
+                } else {
+                    _savedAlbums.value = emptyList()
                 }
                 if (src.can("stations")) launch {
                     _stations.value = runCatching { src.stations() }.getOrDefault(emptyList())
+                } else {
+                    _stations.value = emptyList()
                 }
                 if (src.can("shows")) launch {
                     _shows.value = runCatching { src.shows() }.getOrDefault(emptyList())
+                } else {
+                    _shows.value = emptyList()
                 }
             }
         } catch (e: Exception) {
@@ -372,8 +432,38 @@ class AppState(
         return runCatching { activeSource.browse(pageId) }.getOrNull()
     }
 
-    fun setSearchQuery(q: String) { _searchQuery.value = q }
+    fun setSearchQuery(q: String) {
+        _searchQuery.value = q
+        if (q.trim().isEmpty()) {
+            searchJob?.cancel()
+            searchJob = null
+            _searchResult.value = SearchResult()
+            _searchSuggestions.value = emptyList()
+            _isSearching.value = false
+        }
+    }
+
     fun setSearchKind(k: SearchKind) { _searchKind.value = k }
+
+    fun triggerSearch(debounceMs: Long = 0L, withSuggestions: Boolean = false) {
+        searchJob?.cancel()
+        val q = _searchQuery.value.trim()
+        if (q.isEmpty()) {
+            _searchResult.value = SearchResult()
+            _searchSuggestions.value = emptyList()
+            _isSearching.value = false
+            return
+        }
+        val kindSnapshot = _searchKind.value
+        searchJob = scope.launch {
+            if (debounceMs > 0L) delay(debounceMs)
+            if (q != _searchQuery.value.trim()) return@launch
+            if (withSuggestions) {
+                launch { updateSuggestions(q) }
+            }
+            executeSearch(q, kindSnapshot)
+        }
+    }
 
     suspend fun updateSuggestions(q: String) {
         val trimmed = q.trim()
@@ -381,22 +471,36 @@ class AppState(
             _searchSuggestions.value = emptyList()
             return
         }
-        _searchSuggestions.value = runCatching { activeSource.suggest(trimmed) }.getOrDefault(emptyList())
+        val res = runCatching { activeSource.suggest(trimmed) }.getOrDefault(emptyList())
+        if (trimmed == _searchQuery.value.trim()) {
+            _searchSuggestions.value = res
+        }
     }
 
     suspend fun performSearch() {
         val q = _searchQuery.value.trim()
         if (q.isEmpty()) return
+        searchJob?.cancel()
+        executeSearch(q, _searchKind.value)
+    }
+
+    private suspend fun executeSearch(q: String, kind: SearchKind) {
         _isSearching.value = true
         try {
-            val res = activeSource.search(q, _searchKind.value, 0)
-            _searchResult.value = res
-            val hist = (listOf(q) + _settings.value.searchHistory.filterNot { it == q }).take(12)
-            updateSettings { it.copy(searchHistory = hist) }
+            val res = activeSource.search(q, kind, 0)
+            if (q == _searchQuery.value.trim() && kind == _searchKind.value) {
+                _searchResult.value = res
+                val hist = (listOf(q) + _settings.value.searchHistory.filterNot { it == q }).take(12)
+                updateSettings { it.copy(searchHistory = hist) }
+            }
         } catch (_: Exception) {
-            _searchResult.value = SearchResult()
+            if (q == _searchQuery.value.trim() && kind == _searchKind.value) {
+                _searchResult.value = SearchResult()
+            }
         } finally {
-            _isSearching.value = false
+            if (q == _searchQuery.value.trim() && kind == _searchKind.value) {
+                _isSearching.value = false
+            }
         }
     }
 
@@ -575,6 +679,7 @@ class AppState(
             runCatching { src.signOut() }
         }
         _accountsBySource.value = _accountsBySource.value - pluginId
+        clearPageCaches()
         showToast("${src.info().name} 已退出登录")
         if (_activeSourceId.value == pluginId) refreshActiveSource()
     }
@@ -590,20 +695,120 @@ class AppState(
         return true
     }
 
+    fun cachedAlbumPage(albumId: String, sourceId: String?): AlbumPage? {
+        val sid = sourceId?.takeIf { it.isNotBlank() } ?: _activeSourceId.value
+        val key = "$sid|$albumId"
+        val now = System.currentTimeMillis()
+        return synchronized(cacheLock) {
+            val entry = albumPageCache[key] ?: return@synchronized null
+            if (now - entry.savedAtMs > pageCacheTtlMs) {
+                albumPageCache.remove(key)
+                null
+            } else {
+                entry.value
+            }
+        }
+    }
+
     suspend fun loadAlbumPage(albumId: String, sourceId: String?): AlbumPage? {
         val src = sourceForId(sourceId) ?: activeSource
-        return runCatching { src.album(albumId) }.getOrNull()
+        val sid = src.info().id
+        cachedAlbumPage(albumId, sid)?.let { return it }
+        val loaded = runCatching { src.album(albumId) }.getOrNull() ?: return null
+        synchronized(cacheLock) {
+            albumPageCache["$sid|$albumId"] = TimedCacheEntry(loaded, System.currentTimeMillis())
+        }
+        return loaded
+    }
+
+    fun cachedArtistPage(artistId: String, fallbackName: String, sourceId: String?): ArtistPage? {
+        val sid = sourceId?.takeIf { it.isNotBlank() } ?: _activeSourceId.value
+        val key = "$sid|${artistId.trim()}|${fallbackName.trim().lowercase()}"
+        val now = System.currentTimeMillis()
+        return synchronized(cacheLock) {
+            val entry = artistPageCache[key] ?: return@synchronized null
+            if (now - entry.savedAtMs > pageCacheTtlMs) {
+                artistPageCache.remove(key)
+                null
+            } else {
+                entry.value
+            }
+        }
+    }
+
+    private fun cacheArtistPage(sid: String, artistId: String, fallbackName: String, page: ArtistPage) {
+        val key = "$sid|${artistId.trim()}|${fallbackName.trim().lowercase()}"
+        synchronized(cacheLock) {
+            artistPageCache[key] = TimedCacheEntry(page, System.currentTimeMillis())
+        }
     }
 
     suspend fun loadArtistPage(artistId: String, fallbackName: String, sourceId: String?): ArtistPage? {
         val src = sourceForId(sourceId) ?: activeSource
-        if (artistId.isNotEmpty() && src.can("artist")) {
-            runCatching { src.artist(artistId) }.getOrNull()?.let { return it }
+        val sid = src.info().id
+        val trimmedId = artistId.trim()
+        val trimmedName = fallbackName.trim()
+
+        cachedArtistPage(trimmedId, trimmedName, sid)?.let { return it }
+
+        // 1) 直接查 artistId
+        if (trimmedId.isNotEmpty() && src.can("artist")) {
+            runCatching { src.artist(trimmedId) }.getOrNull()?.let { page ->
+                if (!page.tracks.isNullOrEmpty() || !page.albums.isNullOrEmpty() || !page.artist.imageUrl.isNullOrBlank()) {
+                    cacheArtistPage(sid, trimmedId, trimmedName, page)
+                    return page
+                }
+            }
         }
-        if (fallbackName.isNotEmpty() && src.can("search")) {
-            val found = runCatching { src.search(fallbackName, SearchKind.ARTISTS, 0).artists?.firstOrNull() }.getOrNull()
+
+        // 2) 按歌手名搜索最匹配歌手 ID 后再拉取歌手页
+        if (trimmedName.isNotEmpty() && src.can("search") && src.can("artist")) {
+            val found = runCatching { src.search(trimmedName, SearchKind.ARTISTS, 0).artists?.firstOrNull() }.getOrNull()
             if (found != null && found.id.isNotEmpty()) {
-                return runCatching { src.artist(found.id) }.getOrNull()
+                runCatching { src.artist(found.id) }.getOrNull()?.let { page ->
+                    cacheArtistPage(sid, trimmedId, trimmedName, page)
+                    return page
+                }
+            }
+        }
+
+        // 3) 兜底搜索该歌手歌曲聚合
+        if (trimmedName.isNotEmpty() && src.can("search")) {
+            val foundTracks = runCatching { src.search(trimmedName, SearchKind.TRACKS, 0).tracks.orEmpty() }
+                .getOrDefault(emptyList())
+                .filter { tr ->
+                    tr.artists.orEmpty().any { it.name.contains(trimmedName, ignoreCase = true) } ||
+                        tr.artistNames.contains(trimmedName, ignoreCase = true)
+                }
+            if (foundTracks.isNotEmpty()) {
+                val page = ArtistPage(
+                    artist = com.mojieniko.mygomusic.tv.core.model.Artist(
+                        id = trimmedId,
+                        name = trimmedName,
+                        imageUrl = foundTracks.firstOrNull()?.album?.imageUrl
+                    ),
+                    tracks = foundTracks
+                )
+                cacheArtistPage(sid, trimmedId, trimmedName, page)
+                return page
+            }
+        }
+
+        // 4) 终极兜底：当前播放队列匹配曲目
+        if (trimmedName.isNotEmpty() || trimmedId.isNotEmpty()) {
+            val queueMatched = player.queue.value.filter { tr ->
+                (trimmedId.isNotEmpty() && tr.artists.orEmpty().any { it.id == trimmedId }) ||
+                    (trimmedName.isNotEmpty() && tr.artistNames.contains(trimmedName, ignoreCase = true))
+            }
+            if (queueMatched.isNotEmpty()) {
+                return ArtistPage(
+                    artist = com.mojieniko.mygomusic.tv.core.model.Artist(
+                        id = trimmedId,
+                        name = trimmedName,
+                        imageUrl = queueMatched.firstOrNull()?.album?.imageUrl
+                    ),
+                    tracks = queueMatched
+                )
             }
         }
         return null
@@ -618,7 +823,10 @@ class AppState(
     }
 
     override suspend fun installPluginFromGitHub(repo: String): Result<Unit> {
-        _isInstallingPlugin.value = true
+        val repoKey = normalizeRepoKey(repo)
+        if (repoKey.isEmpty()) return Result.failure(IllegalArgumentException("Empty repository"))
+        if (repoKey in _installingPluginRepos.value) return Result.success(Unit)
+        _installingPluginRepos.value = _installingPluginRepos.value + repoKey
         _installError.value = null
         return try {
             PluginInstaller.installFromGitHub(repo, pluginsDir, githubToken = _settings.value.githubToken)
@@ -629,8 +837,14 @@ class AppState(
             _installError.value = e.message
             Result.failure(e)
         } finally {
-            _isInstallingPlugin.value = false
+            _installingPluginRepos.value = _installingPluginRepos.value - repoKey
         }
+    }
+
+    companion object {
+        fun normalizeRepoKey(repo: String): String =
+            runCatching { PluginInstaller.parseRepo(repo).lowercase() }
+                .getOrElse { repo.trim().lowercase() }
     }
 
     override suspend fun importPluginZip(bytes: ByteArray, fileName: String): Result<Unit> {

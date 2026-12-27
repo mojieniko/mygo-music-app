@@ -73,6 +73,46 @@ data class TVArtistHeroAnalysis(
 object ArtistArtworkAnalyzer {
     private val cache = LruCache<String, TVArtistHeroAnalysis>(120)
 
+    fun cached(cacheKey: String): TVArtistHeroAnalysis? {
+        if (cacheKey.isEmpty()) return null
+        return cache.get(cacheKey)
+    }
+
+    /**
+     * 毫秒级（<2ms）左边缘三段色/亮度/饱和度快速采样，不含人脸检测，用于首帧即刻融景。
+     */
+    fun analyzeColorFast(bitmap: Bitmap): TVArtistHeroAnalysis {
+        val ratio = if (bitmap.height > 0) bitmap.width.toFloat() / bitmap.height.toFloat() else 1f
+        val grid = 32
+        val small = Bitmap.createScaledBitmap(bitmap, grid, grid, true)
+        val pixels = IntArray(grid * grid)
+        small.getPixels(pixels, 0, grid, 0, 0, grid, grid)
+        if (small !== bitmap) small.recycle()
+        return analyzePixels(pixels, grid, grid, ratio)
+    }
+
+    /**
+     * 后台异步跑人脸锚点微调并写入缓存。
+     */
+    suspend fun refineWithFace(
+        bitmap: Bitmap,
+        base: TVArtistHeroAnalysis,
+        cacheKey: String
+    ): TVArtistHeroAnalysis {
+        val refined = withContext(Dispatchers.Default) {
+            val faceFocus = detectPrimaryFaceFocus(bitmap)
+            if (faceFocus != null) {
+                base.copy(focusX = faceFocus.first, focusY = faceFocus.second, hasDetectedFace = true)
+            } else {
+                base
+            }
+        }
+        if (cacheKey.isNotEmpty()) {
+            cache.put(cacheKey, refined)
+        }
+        return refined
+    }
+
     suspend fun analyze(bitmap: Bitmap, cacheKey: String): TVArtistHeroAnalysis {
         if (cacheKey.isNotEmpty()) {
             cache.get(cacheKey)?.let { return it }

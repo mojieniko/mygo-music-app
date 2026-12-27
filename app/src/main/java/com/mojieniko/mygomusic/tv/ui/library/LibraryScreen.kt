@@ -109,7 +109,7 @@ fun LibraryScreen(
 
     LaunchedEffect(selected) {
         if (selected == LibraryCategory.LOCAL) {
-            appState.localSource.rescanSync()
+            appState.localSource.rescan()
             localTracks = appState.localSource.recent()
         }
     }

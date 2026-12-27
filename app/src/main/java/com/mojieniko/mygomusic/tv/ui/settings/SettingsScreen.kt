@@ -1,5 +1,6 @@
 package com.mojieniko.mygomusic.tv.ui.settings
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
@@ -348,7 +349,7 @@ private fun InstalledPluginsPane(appState: AppState, accent: Color, onOpenCompan
 @Composable
 private fun PluginStorePane(appState: AppState, accent: Color) {
     val entries by appState.communityPlugins.collectAsState()
-    val installing by appState.isInstallingPlugin.collectAsState()
+    val installingRepos by appState.installingPluginRepos.collectAsState()
     val loading by appState.isLoadingCommunity.collectAsState()
     val installError by appState.installError.collectAsState()
     val origins by appState.pluginOrigins.collectAsState()
@@ -358,6 +359,13 @@ private fun PluginStorePane(appState: AppState, accent: Color) {
     var editingRepo by remember { mutableStateOf(false) }
     var repoFocused by remember { mutableStateOf(false) }
     val repoFocusReq = remember { FocusRequester() }
+    val manualRepoKey = remember(repoInput) { AppState.normalizeRepoKey(repoInput) }
+    val isManualInstalling = manualRepoKey.isNotEmpty() && manualRepoKey in installingRepos
+
+    BackHandler(enabled = editingRepo) {
+        editingRepo = false
+        keyboard?.hide()
+    }
 
     LaunchedEffect(editingRepo) {
         if (editingRepo) {
@@ -430,12 +438,12 @@ private fun PluginStorePane(appState: AppState, accent: Color) {
                         }
                     }
                     TVActionPillButton(
-                        title = if (installing) I18n.t("Installing…") else I18n.t("Install"),
+                        title = if (isManualInstalling) I18n.t("Installing…") else I18n.t("Install"),
                         prominent = true,
                         accent = accent
                     ) {
                         val target = repoInput.trim()
-                        if (target.isNotEmpty()) {
+                        if (target.isNotEmpty() && !isManualInstalling) {
                             editingRepo = false
                             scope.launch {
                                 appState.installPluginFromGitHub(target).onSuccess { repoInput = "" }
@@ -465,6 +473,7 @@ private fun PluginStorePane(appState: AppState, accent: Color) {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         pair.forEach { entry ->
                             val installed = origins.values.any { it.repo.equals(entry.repo, ignoreCase = true) }
+                            val isCardInstalling = AppState.normalizeRepoKey(entry.repo) in installingRepos
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
@@ -488,11 +497,13 @@ private fun PluginStorePane(appState: AppState, accent: Color) {
                                 }
                                 Spacer(Modifier.height(2.dp))
                                 TVActionPillButton(
-                                    title = if (installed) I18n.t("Installed") else if (installing) I18n.t("Installing…") else I18n.t("Install"),
+                                    title = if (installed) I18n.t("Installed") else if (isCardInstalling) I18n.t("Installing…") else I18n.t("Install"),
                                     prominent = !installed,
                                     accent = accent
                                 ) {
-                                    scope.launch { appState.installPluginFromGitHub(entry.repo) }
+                                    if (!isCardInstalling) {
+                                        scope.launch { appState.installPluginFromGitHub(entry.repo) }
+                                    }
                                 }
                             }
                         }

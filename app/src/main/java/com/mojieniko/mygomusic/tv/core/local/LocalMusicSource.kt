@@ -35,7 +35,7 @@ class LocalMusicSource(val dataDir: File) : MusicSource {
     @Volatile
     private var fileMap: Map<String, File> = emptyMap()
 
-    init {
+    suspend fun rescan() = withContext(Dispatchers.IO) {
         rescanSync()
     }
 

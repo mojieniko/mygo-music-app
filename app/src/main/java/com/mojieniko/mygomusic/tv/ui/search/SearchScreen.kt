@@ -119,15 +119,6 @@ fun SearchScreen(
         }
     }
 
-    // 350ms 防抖自动联想与搜索
-    LaunchedEffect(query) {
-        val trimmed = query.trim()
-        if (trimmed.isEmpty()) return@LaunchedEffect
-        delay(350)
-        appState.updateSuggestions(trimmed)
-        appState.performSearch()
-    }
-
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 12.dp, bottom = TVDesign.BottomInset),
@@ -176,7 +167,10 @@ fun SearchScreen(
                         if (isEditing) {
                             BasicTextField(
                                 value = query,
-                                onValueChange = { appState.setSearchQuery(it) },
+                                onValueChange = {
+                                    appState.setSearchQuery(it)
+                                    appState.triggerSearch(debounceMs = 350L, withSuggestions = true)
+                                },
                                 singleLine = true,
                                 textStyle = TextStyle(color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium),
                                 cursorBrush = SolidColor(accent),
@@ -185,7 +179,7 @@ fun SearchScreen(
                                     onSearch = {
                                         isEditing = false
                                         keyboard?.hide()
-                                        scope.launch { appState.performSearch() }
+                                        appState.triggerSearch(debounceMs = 0L, withSuggestions = false)
                                     }
                                 ),
                                 modifier = Modifier
@@ -213,11 +207,13 @@ fun SearchScreen(
                 TVActionPillButton(I18n.t("Search"), Icons.Rounded.Search, prominent = true, accent = accent) {
                     isEditing = false
                     keyboard?.hide()
-                    scope.launch { appState.performSearch() }
+                    appState.triggerSearch(debounceMs = 0L, withSuggestions = false)
                 }
                 if (query.isNotEmpty()) {
                     TVActionPillButton("", Icons.Rounded.Backspace, prominent = false, accent = accent) {
-                        appState.setSearchQuery(query.dropLast(1))
+                        val next = query.dropLast(1)
+                        appState.setSearchQuery(next)
+                        appState.triggerSearch(debounceMs = 350L, withSuggestions = true)
                     }
                     TVActionPillButton("", Icons.Rounded.Clear, prominent = false, accent = accent) {
                         appState.setSearchQuery("")
@@ -259,7 +255,7 @@ fun SearchScreen(
                     }
                 ) { k ->
                     appState.setSearchKind(k)
-                    if (query.isNotBlank()) scope.launch { appState.performSearch() }
+                    if (query.isNotBlank()) appState.triggerSearch(debounceMs = 0L, withSuggestions = false)
                 }
                 currentTrack?.let { cur ->
                     TVNowPlayingMiniPill(cur, isPlaying, accent, onClick = onOpenNowPlaying)
@@ -290,7 +286,7 @@ fun SearchScreen(
                         items(settings.searchHistory) { kw ->
                             TVActionPillButton(kw, Icons.Rounded.History, prominent = false, accent = accent) {
                                 appState.setSearchQuery(kw)
-                                scope.launch { appState.performSearch() }
+                                appState.triggerSearch(debounceMs = 0L, withSuggestions = false)
                             }
                         }
                     }
@@ -315,7 +311,7 @@ fun SearchScreen(
                     items(suggestions.take(8)) { sug ->
                         TVActionPillButton(sug, Icons.Rounded.Search, prominent = false, accent = accent) {
                             appState.setSearchQuery(sug)
-                            scope.launch { appState.performSearch() }
+                            appState.triggerSearch(debounceMs = 0L, withSuggestions = false)
                         }
                     }
                 }
@@ -337,6 +333,7 @@ fun SearchScreen(
                     row1.forEach { ch ->
                         SearchKeyChip(ch, accent) {
                             appState.setSearchQuery(query + ch.lowercase())
+                            appState.triggerSearch(debounceMs = 350L, withSuggestions = true)
                         }
                     }
                 }
@@ -344,13 +341,16 @@ fun SearchScreen(
                     row2.forEach { ch ->
                         SearchKeyChip(ch, accent) {
                             appState.setSearchQuery(query + ch.lowercase())
+                            appState.triggerSearch(debounceMs = 350L, withSuggestions = true)
                         }
                     }
                     SearchKeyChip("␣", accent, wide = true) {
                         appState.setSearchQuery("$query ")
+                        appState.triggerSearch(debounceMs = 350L, withSuggestions = true)
                     }
                     SearchKeyChip("⌫", accent, wide = true) {
                         appState.setSearchQuery(query.dropLast(1))
+                        appState.triggerSearch(debounceMs = 350L, withSuggestions = true)
                     }
                 }
             }

@@ -1,8 +1,10 @@
 package com.mojieniko.mygomusic.tv.ui.root
 
+import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,8 +24,10 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,8 +35,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -45,6 +53,7 @@ import com.mojieniko.mygomusic.tv.ui.components.TVAmbientBackdrop
 import com.mojieniko.mygomusic.tv.ui.components.TVQRCodeView
 import com.mojieniko.mygomusic.tv.ui.detail.AlbumDetailScreen
 import com.mojieniko.mygomusic.tv.ui.detail.ArtistDetailScreen
+import com.mojieniko.mygomusic.tv.ui.detail.BrowsePageDetailScreen
 import com.mojieniko.mygomusic.tv.ui.detail.PlaylistDetailScreen
 import com.mojieniko.mygomusic.tv.ui.detail.SectionTracksScreen
 import com.mojieniko.mygomusic.tv.ui.detail.ShowDetailScreen
@@ -71,9 +80,13 @@ fun TVMainRootScreen(
     companion: TVCompanionServer,
     onKeepScreenOnChanged: (Boolean) -> Unit
 ) {
+    val context = LocalContext.current
     var selectedTab by remember { mutableStateOf(RootTab.HOME) }
     var nowPlayingPane by remember { mutableStateOf(NowPlayingPane.COVER) }
     val backStack = remember { mutableStateListOf<TVRoute>() }
+    var lastBackPressMs by remember { mutableLongStateOf(0L) }
+    val tabFocusRequesters = remember { RootTab.entries.associateWith { FocusRequester() } }
+    var hadDetail by remember { mutableStateOf(false) }
 
     val settings by appState.settings.collectAsState()
     val currentTrack by appState.player.currentTrack.collectAsState()
@@ -89,10 +102,42 @@ fun TVMainRootScreen(
     // 屏幕常亮策略：仅在正在播放且停留在封面/歌词/律动主面时保持常亮
     val keepOn = isPlaying && backStack.isEmpty() && selectedTab == RootTab.NOW_PLAYING &&
         nowPlayingPane in setOf(NowPlayingPane.COVER, NowPlayingPane.LYRICS, NowPlayingPane.STAGE)
-    onKeepScreenOnChanged(keepOn)
+    LaunchedEffect(keepOn) {
+        onKeepScreenOnChanged(keepOn)
+    }
 
-    BackHandler(enabled = backStack.isNotEmpty()) {
-        backStack.removeAt(backStack.lastIndex)
+    // 详情页全部弹出返回顶层时，把焦点稳妥归还到当前顶部 Tab
+    val hasDetail = backStack.isNotEmpty()
+    LaunchedEffect(hasDetail) {
+        if (hadDetail && !hasDetail && !(selectedTab == RootTab.NOW_PLAYING && nowPlayingPane == NowPlayingPane.STAGE)) {
+            runCatching { tabFocusRequesters[selectedTab]?.requestFocus() }
+        }
+        hadDetail = hasDetail
+    }
+
+    // 完整 TV 返回键状态机：详情 -> 上一页；律动 -> 封面；非首页 -> 首页；首页 2 秒内双按退出
+    BackHandler(enabled = true) {
+        when {
+            backStack.isNotEmpty() -> {
+                backStack.removeAt(backStack.lastIndex)
+            }
+            selectedTab == RootTab.NOW_PLAYING && nowPlayingPane == NowPlayingPane.STAGE -> {
+                nowPlayingPane = NowPlayingPane.COVER
+            }
+            selectedTab != RootTab.HOME -> {
+                selectedTab = RootTab.HOME
+                runCatching { tabFocusRequesters[RootTab.HOME]?.requestFocus() }
+            }
+            else -> {
+                val now = System.currentTimeMillis()
+                if (now - lastBackPressMs < 2_000L) {
+                    (context as? Activity)?.finish()
+                } else {
+                    lastBackPressMs = now
+                    appState.showToast("再按一次返回键退出")
+                }
+            }
+        }
     }
 
     val topRoute = backStack.lastOrNull()
@@ -107,15 +152,22 @@ fun TVMainRootScreen(
 
         Column(modifier = Modifier.fillMaxSize()) {
             if (showTopBar) {
-                Row(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color.Black.copy(alpha = 0.55f),
+                                0.78f to Color.Black.copy(alpha = 0.25f),
+                                1.0f to Color.Transparent
+                            )
+                        )
                         .padding(horizontal = TVDesign.HorizontalInset, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
+                    contentAlignment = Alignment.Center
                 ) {
                     Row(
                         modifier = Modifier
+                            .focusGroup()
                             .clip(CircleShape)
                             .background(TVDesign.GlassSurface)
                             .border(1.dp, TVDesign.GlassBorder, CircleShape)
@@ -127,7 +179,8 @@ fun TVMainRootScreen(
                                 title = I18n.t(tab.labelKey),
                                 icon = tab.icon,
                                 prominent = (tab == selectedTab),
-                                accent = accent
+                                accent = accent,
+                                modifier = Modifier.focusRequester(tabFocusRequesters.getValue(tab))
                             ) {
                                 backStack.clear()
                                 selectedTab = tab
@@ -172,8 +225,17 @@ fun TVMainRootScreen(
                             title = topRoute.title,
                             subtitle = topRoute.subtitle,
                             tracks = topRoute.tracks,
+                            tag = topRoute.tag,
                             appState = appState,
                             onBack = { backStack.removeAt(backStack.lastIndex) },
+                            onOpenNowPlaying = { backStack.clear(); selectedTab = RootTab.NOW_PLAYING }
+                        )
+                        is TVRoute.BrowsePage -> BrowsePageDetailScreen(
+                            pageId = topRoute.page,
+                            fallbackTitle = topRoute.title,
+                            appState = appState,
+                            onBack = { backStack.removeAt(backStack.lastIndex) },
+                            onNavigate = { backStack.add(it) },
                             onOpenNowPlaying = { backStack.clear(); selectedTab = RootTab.NOW_PLAYING }
                         )
                     }

@@ -123,22 +123,96 @@ object WebApiPolyfill {
                 };
             }
 
-            globalThis.btoa = function(str) { return __nativeBtoa(String(str === undefined ? '' : str)); };
-            globalThis.atob = function(str) { return __nativeAtob(String(str === undefined ? '' : str)); };
+            const __B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+            const __B64_LUT = new Uint8Array(128);
+            __B64_LUT.fill(255);
+            for (let i = 0; i < __B64_CHARS.length; i++) __B64_LUT[__B64_CHARS.charCodeAt(i)] = i;
+
+            function bytesToB64(bytes) {
+                const u8 = bytes instanceof Uint8Array
+                    ? bytes
+                    : (ArrayBuffer.isView(bytes) ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : new Uint8Array(bytes));
+                const len = u8.length;
+                if (len === 0) return '';
+                let out = '';
+                let i = 0;
+                while (i + 2 < len) {
+                    const n = (u8[i] << 16) | (u8[i + 1] << 8) | u8[i + 2];
+                    out += __B64_CHARS[(n >>> 18) & 63]
+                        + __B64_CHARS[(n >>> 12) & 63]
+                        + __B64_CHARS[(n >>> 6) & 63]
+                        + __B64_CHARS[n & 63];
+                    i += 3;
+                }
+                const rem = len - i;
+                if (rem === 1) {
+                    const n = u8[i] << 16;
+                    out += __B64_CHARS[(n >>> 18) & 63]
+                        + __B64_CHARS[(n >>> 12) & 63]
+                        + '==';
+                } else if (rem === 2) {
+                    const n = (u8[i] << 16) | (u8[i + 1] << 8);
+                    out += __B64_CHARS[(n >>> 18) & 63]
+                        + __B64_CHARS[(n >>> 12) & 63]
+                        + __B64_CHARS[(n >>> 6) & 63]
+                        + '=';
+                }
+                return out;
+            }
 
             function b64ToBytes(b64) {
-                const bin = atob(b64 || '');
-                const bytes = new Uint8Array(bin.length);
-                for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-                return bytes;
+                const s = String(b64 || '').replace(/[\t\n\f\r ]+/g, '');
+                const len = s.length;
+                if (len === 0) return new Uint8Array(0);
+                let pad = 0;
+                if (s.charCodeAt(len - 1) === 61) pad++;
+                if (len > 1 && s.charCodeAt(len - 2) === 61) pad++;
+                const outLen = Math.max(0, ((len * 3) >> 2) - pad);
+                const out = new Uint8Array(outLen);
+                let p = 0;
+                for (let i = 0; i < len; i += 4) {
+                    const c0 = s.charCodeAt(i);
+                    const c1 = i + 1 < len ? s.charCodeAt(i + 1) : 61;
+                    const c2 = i + 2 < len ? s.charCodeAt(i + 2) : 61;
+                    const c3 = i + 3 < len ? s.charCodeAt(i + 3) : 61;
+                    const a = c0 < 128 ? __B64_LUT[c0] : 255;
+                    const b = c1 < 128 ? __B64_LUT[c1] : 255;
+                    const c = c2 === 61 ? 0 : (c2 < 128 ? __B64_LUT[c2] : 255);
+                    const d = c3 === 61 ? 0 : (c3 < 128 ? __B64_LUT[c3] : 255);
+                    if (a === 255 || b === 255 || (c2 !== 61 && c === 255) || (c3 !== 61 && d === 255)) {
+                        throw new DOMException('Invalid base64 character', 'InvalidCharacterError');
+                    }
+                    const n = (a << 18) | (b << 12) | (c << 6) | d;
+                    if (p < outLen) out[p++] = (n >>> 16) & 255;
+                    if (p < outLen) out[p++] = (n >>> 8) & 255;
+                    if (p < outLen) out[p++] = n & 255;
+                }
+                return out;
             }
-            function bytesToB64(bytes) {
-                const u8 = bytes instanceof Uint8Array ? bytes : (ArrayBuffer.isView(bytes) ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : new Uint8Array(bytes));
-                let bin = '';
-                const chunk = 8192;
-                for (let i = 0; i < u8.length; i += chunk) bin += String.fromCharCode.apply(null, u8.subarray(i, i + chunk));
-                return btoa(bin);
-            }
+
+            // 纯 JS 实现 btoa / atob，严禁跨 JNI 传输含 0x00 / 0x80..0xFF 的 Latin-1 二进制串
+            globalThis.btoa = function(str) {
+                const s = String(str === undefined ? '' : str);
+                const bytes = new Uint8Array(s.length);
+                for (let i = 0; i < s.length; i++) {
+                    const code = s.charCodeAt(i);
+                    if (code > 0xFF) throw new DOMException('The string to be encoded contains characters outside of the Latin1 range.', 'InvalidCharacterError');
+                    bytes[i] = code;
+                }
+                return bytesToB64(bytes);
+            };
+            globalThis.atob = function(str) {
+                const bytes = b64ToBytes(str);
+                let out = '';
+                const chunk = 4096;
+                for (let i = 0; i < bytes.length; i += chunk) {
+                    const sub = bytes.subarray(i, i + chunk);
+                    let part = '';
+                    for (let j = 0; j < sub.length; j++) part += String.fromCharCode(sub[j]);
+                    out += part;
+                }
+                return out;
+            };
 
             globalThis.TextEncoder = class TextEncoder {
                 get encoding() { return 'utf-8'; }

@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,6 +58,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -145,7 +150,12 @@ fun NowPlayingScreen(
         return
     }
 
-    LaunchedEffect(cur.compositeKey) { appState.loadComments(cur) }
+    LaunchedEffect(cur.compositeKey) {
+        appState.loadComments(cur)
+    }
+    LaunchedEffect(cur.compositeKey) {
+        appState.syncLikedState(cur)
+    }
 
     val chromeAlpha by animateFloatAsState(if (chromeHidden) 0f else 1f, label = "chromeAlpha")
 
@@ -155,7 +165,11 @@ fun NowPlayingScreen(
             .onPreviewKeyEvent {
                 if (it.type == KeyEventType.KeyDown) {
                     lastActivityMs = System.currentTimeMillis()
-                    if (chromeHidden) chromeHidden = false
+                    if (chromeHidden) {
+                        // 隐退状态下首键仅唤醒控制栏，消费事件防止盲按误切模式
+                        chromeHidden = false
+                        return@onPreviewKeyEvent true
+                    }
                 }
                 false
             }
@@ -191,6 +205,7 @@ fun NowPlayingScreen(
                 Row(
                     modifier = Modifier
                         .align(Alignment.Center)
+                        .focusGroup()
                         .clip(CircleShape)
                         .background(TVDesign.GlassSurface)
                         .border(1.dp, TVDesign.GlassBorder, CircleShape)
@@ -236,6 +251,7 @@ fun NowPlayingScreen(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun CoverHeroPane(
     appState: AppState,
@@ -253,6 +269,11 @@ private fun CoverHeroPane(
     val isLiked = likedMap[track.compositeKey] == true
     val coverScale by animateFloatAsState(if (isPlaying) 1f else 0.93f, label = "coverScale")
     val scope = rememberCoroutineScope()
+    val playBtnFocus = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        runCatching { playBtnFocus.requestFocus() }
+    }
 
     Row(
         modifier = Modifier
@@ -292,24 +313,31 @@ private fun CoverHeroPane(
                 Text(errMsg.orEmpty(), color = Color(0xFFFFB74D), fontSize = 12.sp, maxLines = 2)
             }
 
-            InteractiveProgressBar(appState, track, accent, onShowSignal)
+            InteractiveProgressBar(appState, track, accent, onShowSignal, compact = true)
 
-            // 5 键镜像对称播控
+            // 5 键镜像对称播控（独立 focusGroup，循环键禁止向右斜跳到右上角心形）
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().focusGroup(),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircleIconBtn(Icons.Rounded.Shuffle, shuffle, accent, 40.dp) { appState.player.toggleShuffle() }
                     CircleIconBtn(Icons.Rounded.SkipPrevious, false, accent, 40.dp) { appState.player.previous() }
-                    PrimaryPlayBtn(isPlaying, isLoading, accent, 52.dp) { appState.player.togglePlay() }
+                    PrimaryPlayBtn(
+                        isPlaying = isPlaying,
+                        isLoading = isLoading,
+                        accent = accent,
+                        size = 52.dp,
+                        modifier = Modifier.focusRequester(playBtnFocus)
+                    ) { appState.player.togglePlay() }
                     CircleIconBtn(Icons.Rounded.SkipNext, false, accent, 40.dp) { appState.player.next() }
                     CircleIconBtn(
                         if (repeat == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                         repeat != RepeatMode.OFF,
                         accent,
-                        40.dp
+                        40.dp,
+                        modifier = Modifier.focusProperties { right = FocusRequester.Cancel }
                     ) { appState.player.cycleRepeat() }
                 }
             }
@@ -343,7 +371,7 @@ private fun SplitAnchorPane(
             Text(track.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(track.artistNames, color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(10.dp))
-            InteractiveProgressBar(appState, track, accent, onShowSignal)
+            InteractiveProgressBar(appState, track, accent, onShowSignal, compact = true)
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircleIconBtn(Icons.Rounded.SkipPrevious, false, accent, 34.dp) { appState.player.previous() }
@@ -362,7 +390,8 @@ private fun InteractiveProgressBar(
     appState: AppState,
     track: Track,
     accent: Color,
-    onShowSignal: () -> Unit
+    onShowSignal: () -> Unit,
+    compact: Boolean = false
 ) {
     val pos by appState.player.positionSec.collectAsState()
     val durState by appState.player.durationSec.collectAsState()
@@ -410,13 +439,24 @@ private fun InteractiveProgressBar(
                     .background(Brush.horizontalGradient(if (focused) listOf(Color.White, Color.White) else listOf(Color.White, accent)))
             )
         }
-        Box(modifier = Modifier.fillMaxWidth()) {
+        if (compact) {
+            // 窄栏双行排版：第一行时间左右对齐，第二行无损徽章居中，杜绝相撞
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(TVDesign.formatDuration(pos), color = Color.White.copy(alpha = 0.65f), fontSize = 10.sp)
                 Text("-${TVDesign.formatDuration((dur - pos).coerceAtLeast(0.0))}", color = Color.White.copy(alpha = 0.65f), fontSize = 10.sp)
             }
-            Box(modifier = Modifier.align(Alignment.Center)) {
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 TVAudioFormatBadge(signalPath, stream, onClick = onShowSignal)
+            }
+        } else {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(TVDesign.formatDuration(pos), color = Color.White.copy(alpha = 0.65f), fontSize = 10.sp)
+                    Text("-${TVDesign.formatDuration((dur - pos).coerceAtLeast(0.0))}", color = Color.White.copy(alpha = 0.65f), fontSize = 10.sp)
+                }
+                Box(modifier = Modifier.align(Alignment.Center)) {
+                    TVAudioFormatBadge(signalPath, stream, onClick = onShowSignal)
+                }
             }
         }
     }
@@ -533,11 +573,22 @@ private fun CommentsPane(appState: AppState) {
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 itemsIndexed(comments) { _, c ->
+                    var focused by remember { mutableStateOf(false) }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
+                            .background(Color.White.copy(alpha = if (focused) 0.16f else 0.08f))
+                            .border(
+                                width = if (focused) 1.dp else 0.dp,
+                                color = if (focused) Color.White.copy(alpha = 0.72f) else Color.Transparent,
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {}
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -551,11 +602,18 @@ private fun CommentsPane(appState: AppState) {
 }
 
 @Composable
-private fun PrimaryPlayBtn(isPlaying: Boolean, isLoading: Boolean, accent: Color, size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+private fun PrimaryPlayBtn(
+    isPlaying: Boolean,
+    isLoading: Boolean,
+    accent: Color,
+    size: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.1f else 1f, label = "playScale")
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(size)
             .scale(scale)
             .shadow(10.dp, CircleShape)
@@ -579,7 +637,14 @@ private fun PrimaryPlayBtn(isPlaying: Boolean, isLoading: Boolean, accent: Color
 }
 
 @Composable
-private fun CircleIconBtn(icon: ImageVector, active: Boolean, accent: Color, size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+private fun CircleIconBtn(
+    icon: ImageVector,
+    active: Boolean,
+    accent: Color,
+    size: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.09f else 1f, label = "iconScale")
     val bg = when {
@@ -593,7 +658,7 @@ private fun CircleIconBtn(icon: ImageVector, active: Boolean, accent: Color, siz
         else -> Color.White
     }
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(size)
             .scale(scale)
             .clip(CircleShape)

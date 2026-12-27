@@ -38,9 +38,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -62,6 +65,7 @@ import com.mojieniko.mygomusic.tv.core.model.Album
 import com.mojieniko.mygomusic.tv.core.model.AlbumPage
 import com.mojieniko.mygomusic.tv.core.model.Artist
 import com.mojieniko.mygomusic.tv.core.model.ArtistPage
+import com.mojieniko.mygomusic.tv.core.model.Browse
 import com.mojieniko.mygomusic.tv.core.model.I18n
 import com.mojieniko.mygomusic.tv.core.model.Playlist
 import com.mojieniko.mygomusic.tv.core.model.Show
@@ -73,6 +77,7 @@ import com.mojieniko.mygomusic.tv.ui.components.TVArtworkImage
 import com.mojieniko.mygomusic.tv.ui.components.TVPosterCard
 import com.mojieniko.mygomusic.tv.ui.components.TVSectionHeader
 import com.mojieniko.mygomusic.tv.ui.components.TVTrackRow
+import com.mojieniko.mygomusic.tv.ui.home.BrowseSectionBlock
 import com.mojieniko.mygomusic.tv.ui.home.TVRoute
 import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
 
@@ -99,6 +104,8 @@ fun ArtistDetailScreen(
     val currentTrack by appState.player.currentTrack.collectAsState()
     val isPlaying by appState.player.isPlaying.collectAsState()
     val accent = TVDesign.accentColor(settings.accentPreset)
+    val playAllFocus = remember { FocusRequester() }
+    val closeFocus = remember { FocusRequester() }
 
     LaunchedEffect(artist.id, artist.name, sourceId) {
         isLoading = true
@@ -129,6 +136,17 @@ fun ArtistDetailScreen(
         artistAspectRatio = analysis?.aspectRatio,
         albumArtworkCount = albums.size
     )
+    val portraitAlign = remember(analysis?.focusY) {
+        val fy = analysis?.focusY ?: 0.28f
+        BiasAlignment(0f, ((fy - 0.5f) * 2f).coerceIn(-0.6f, 0.35f))
+    }
+    LaunchedEffect(isLoading, tracks.isNotEmpty()) {
+        if (!isLoading) {
+            runCatching {
+                if (tracks.isNotEmpty()) playAllFocus.requestFocus() else closeFocus.requestFocus()
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -140,117 +158,120 @@ fun ArtistDetailScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(290.dp)
-                    .background(TVDesign.DeepBackground)
             ) {
                 // 三段左边缘色无缝延展桥
-                val edgeTop = analysis?.leftEdgeTopRGB?.let { Color(it.safeR.toFloat(), it.safeG.toFloat(), it.safeB.toFloat()) } ?: accent.copy(alpha = 0.35f)
-                val edgeMid = analysis?.leftEdgeMidRGB?.let { Color(it.safeR.toFloat(), it.safeG.toFloat(), it.safeB.toFloat()) } ?: TVDesign.DeepBackground
-                val edgeBot = analysis?.leftEdgeBottomRGB?.let { Color(it.safeR.toFloat(), it.safeG.toFloat(), it.safeB.toFloat()) } ?: TVDesign.DeepBackground
+                val edgeTop = analysis?.leftEdgeTopRGB?.let { Color(it.safeR.toFloat(), it.safeG.toFloat(), it.safeB.toFloat()) } ?: accent.copy(alpha = 0.28f)
+                val edgeMid = analysis?.leftEdgeMidRGB?.let { Color(it.safeR.toFloat(), it.safeG.toFloat(), it.safeB.toFloat()) } ?: Color.Transparent
+                val edgeBot = analysis?.leftEdgeBottomRGB?.let { Color(it.safeR.toFloat(), it.safeG.toFloat(), it.safeB.toFloat()) } ?: Color.Transparent
                 val isBright = analysis?.isBrightStudioPortrait == true
                 val isDark = analysis?.isDarkStudioPortrait == true
 
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Brush.verticalGradient(listOf(edgeTop, edgeMid, edgeBot)))
+                        .background(Brush.verticalGradient(listOf(edgeTop.copy(alpha = 0.72f), edgeMid.copy(alpha = 0.55f), edgeBot.copy(alpha = 0.15f), Color.Transparent)))
                 )
 
-                when (layoutMode) {
-                    TVArtistHeroLayoutMode.CINEMATIC_WIDE -> {
-                        portraitBitmap?.let { bmp ->
-                            Image(
-                                bitmap = bmp.asImageBitmap(),
-                                contentDescription = displayArtist.name,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                    }
-                    TVArtistHeroLayoutMode.EDITORIAL_PORTRAIT -> {
-                        portraitBitmap?.let { bmp ->
-                            val ratio = (analysis?.aspectRatio ?: 1f).coerceIn(0.75f, 1.45f)
-                            val portraitWidth = (290f * ratio).dp.coerceAtMost(440.dp)
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
-                                if (isDark) {
-                                    Canvas(modifier = Modifier.fillMaxSize()) {
-                                        drawCircle(
-                                            brush = Brush.radialGradient(
-                                                listOf(Color.White.copy(alpha = 0.22f), accent.copy(alpha = 0.26f), Color.Transparent),
-                                                center = Offset(size.width * 0.84f, size.height * 0.44f),
-                                                radius = 220.dp.toPx()
-                                            ),
-                                            radius = 220.dp.toPx(),
-                                            center = Offset(size.width * 0.84f, size.height * 0.44f)
-                                        )
-                                    }
-                                }
+                if (!isLoading || portraitBitmap != null) {
+                    when (layoutMode) {
+                        TVArtistHeroLayoutMode.CINEMATIC_WIDE -> {
+                            portraitBitmap?.let { bmp ->
                                 Image(
                                     bitmap = bmp.asImageBitmap(),
                                     contentDescription = displayArtist.name,
                                     contentScale = ContentScale.Crop,
-                                    modifier = Modifier.width(portraitWidth).fillMaxHeight()
+                                    alignment = portraitAlign,
+                                    modifier = Modifier.fillMaxSize()
                                 )
-                                // 水平融景遮罩：丝滑衔接左缘色桥
-                                Box(
-                                    modifier = Modifier
-                                        .width(portraitWidth)
-                                        .fillMaxHeight()
-                                        .background(
-                                            Brush.horizontalGradient(
-                                                0.0f to edgeMid,
-                                                0.26f to edgeMid.copy(alpha = if (isBright) 0.55f else 0.35f),
-                                                0.45f to Color.Transparent
+                            }
+                        }
+                        TVArtistHeroLayoutMode.EDITORIAL_PORTRAIT -> {
+                            portraitBitmap?.let { bmp ->
+                                val ratio = (analysis?.aspectRatio ?: 1f).coerceIn(0.75f, 1.45f)
+                                val portraitWidth = (290f * ratio).dp.coerceAtMost(440.dp)
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+                                    if (isDark) {
+                                        Canvas(modifier = Modifier.fillMaxSize()) {
+                                            drawCircle(
+                                                brush = Brush.radialGradient(
+                                                    listOf(Color.White.copy(alpha = 0.22f), accent.copy(alpha = 0.26f), Color.Transparent),
+                                                    center = Offset(size.width * 0.84f, size.height * 0.44f),
+                                                    radius = 220.dp.toPx()
+                                                ),
+                                                radius = 220.dp.toPx(),
+                                                center = Offset(size.width * 0.84f, size.height * 0.44f)
                                             )
-                                        )
-                                )
-                            }
-                        }
-                    }
-                    TVArtistHeroLayoutMode.VINYL_COLLAGE -> {
-                        Row(
-                            modifier = Modifier.fillMaxSize().padding(end = 48.dp),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(modifier = Modifier.width(300.dp).height(200.dp), contentAlignment = Alignment.Center) {
-                                if (albums.size >= 2) {
-                                    TVArtworkImage(albums[1].imageUrl, size = 128.dp, modifier = Modifier.offset(x = (-70).dp).rotate(-8f))
+                                        }
+                                    }
+                                    Image(
+                                        bitmap = bmp.asImageBitmap(),
+                                        contentDescription = displayArtist.name,
+                                        contentScale = ContentScale.Crop,
+                                        alignment = portraitAlign,
+                                        modifier = Modifier.width(portraitWidth).fillMaxHeight()
+                                    )
+                                    // 水平融景遮罩：丝滑衔接左缘色桥
+                                    Box(
+                                        modifier = Modifier
+                                            .width(portraitWidth)
+                                            .fillMaxHeight()
+                                            .background(
+                                                Brush.horizontalGradient(
+                                                    0.0f to edgeMid,
+                                                    0.26f to edgeMid.copy(alpha = if (isBright) 0.55f else 0.35f),
+                                                    0.45f to Color.Transparent
+                                                )
+                                            )
+                                    )
                                 }
-                                Box(
-                                    modifier = Modifier
-                                        .size(140.dp)
-                                        .offset(x = 56.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFF0E0E11))
-                                )
-                                TVArtworkImage(albums.firstOrNull()?.imageUrl, size = 160.dp, cornerRadius = 14.dp)
                             }
                         }
-                    }
-                    TVArtistHeroLayoutMode.MONOGRAM_STAGE -> {
-                        val initial = displayArtist.name.trim().firstOrNull()?.uppercase() ?: "♪"
-                        Box(
-                            modifier = Modifier.fillMaxSize().padding(end = 70.dp),
-                            contentAlignment = Alignment.CenterEnd
-                        ) {
-                            Text(
-                                initial,
-                                color = Color.White.copy(alpha = 0.24f),
-                                fontSize = 110.sp,
-                                fontWeight = FontWeight.Black
-                            )
+                        TVArtistHeroLayoutMode.VINYL_COLLAGE -> {
+                            Row(
+                                modifier = Modifier.fillMaxSize().padding(end = 48.dp),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(modifier = Modifier.width(300.dp).height(200.dp), contentAlignment = Alignment.Center) {
+                                    if (albums.size >= 2) {
+                                        TVArtworkImage(albums[1].imageUrl, size = 128.dp, modifier = Modifier.offset(x = (-70).dp).rotate(-8f))
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(140.dp)
+                                            .offset(x = 56.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF0E0E11))
+                                    )
+                                    TVArtworkImage(albums.firstOrNull()?.imageUrl, size = 160.dp, cornerRadius = 14.dp)
+                                }
+                            }
+                        }
+                        TVArtistHeroLayoutMode.MONOGRAM_STAGE -> {
+                            val initial = displayArtist.name.trim().firstOrNull()?.uppercase() ?: "♪"
+                            Box(
+                                modifier = Modifier.fillMaxSize().padding(end = 70.dp),
+                                contentAlignment = Alignment.CenterEnd
+                            ) {
+                                Text(
+                                    initial,
+                                    color = Color.White.copy(alpha = 0.20f),
+                                    fontSize = 110.sp,
+                                    fontWeight = FontWeight.Black
+                                )
+                            }
                         }
                     }
                 }
 
-                // 左侧阅读保护渐隐 + 底部融景渐隐
+                // 左侧阅读保护渐隐 + 底部无缝融景渐隐（不盖死全局流光底幕）
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
                             Brush.horizontalGradient(
-                                0.0f to TVDesign.DeepBackground.copy(alpha = 0.86f),
-                                0.42f to TVDesign.DeepBackground.copy(alpha = 0.48f),
+                                0.0f to Color.Black.copy(alpha = 0.56f),
+                                0.42f to Color.Black.copy(alpha = 0.26f),
                                 0.72f to Color.Transparent
                             )
                         )
@@ -261,8 +282,8 @@ fun ArtistDetailScreen(
                         .background(
                             Brush.verticalGradient(
                                 0.0f to Color.Transparent,
-                                0.65f to Color.Transparent,
-                                1.0f to TVDesign.DeepBackground
+                                0.55f to Color.Transparent,
+                                1.0f to Color.Black.copy(alpha = 0.22f)
                             )
                         )
                 )
@@ -274,7 +295,14 @@ fun ArtistDetailScreen(
                         .padding(horizontal = TVDesign.HorizontalInset, vertical = 18.dp),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    TVActionPillButton(I18n.t("Close"), Icons.Rounded.ArrowBack, prominent = false, accent = accent, onClick = onBack)
+                    TVActionPillButton(
+                        title = I18n.t("Close"),
+                        icon = Icons.Rounded.ArrowBack,
+                        prominent = false,
+                        accent = accent,
+                        modifier = Modifier.focusRequester(closeFocus),
+                        onClick = onBack
+                    )
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
@@ -293,7 +321,13 @@ fun ArtistDetailScreen(
                         }
                         if (tracks.isNotEmpty()) {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp)) {
-                                TVActionPillButton(I18n.t("Play All"), Icons.Rounded.PlayArrow, prominent = true, accent = accent) {
+                                TVActionPillButton(
+                                    title = I18n.t("Play All"),
+                                    icon = Icons.Rounded.PlayArrow,
+                                    prominent = true,
+                                    accent = accent,
+                                    modifier = Modifier.focusRequester(playAllFocus)
+                                ) {
                                     appState.player.playQueue(tracks, 0)
                                     onOpenNowPlaying()
                                 }
@@ -450,12 +484,13 @@ fun SectionTracksScreen(
     title: String,
     subtitle: String?,
     tracks: List<Track>,
+    tag: String = "",
     appState: AppState,
     onBack: () -> Unit,
     onOpenNowPlaying: () -> Unit
 ) {
     SimpleCollectionDetail(
-        tag = I18n.t("Daily Picks"),
+        tag = tag.ifBlank { I18n.t("Playlist") },
         title = title,
         subtitle = subtitle.orEmpty(),
         coverUrl = tracks.firstOrNull()?.album?.imageUrl,
@@ -464,6 +499,100 @@ fun SectionTracksScreen(
         onBack = onBack,
         onOpenNowPlaying = onOpenNowPlaying
     )
+}
+
+/**
+ * 首页「发现」二级浏览页（排行榜 / 歌单广场 / 分类频道等）。
+ */
+@Composable
+fun BrowsePageDetailScreen(
+    pageId: String,
+    fallbackTitle: String,
+    appState: AppState,
+    onBack: () -> Unit,
+    onNavigate: (TVRoute) -> Unit,
+    onOpenNowPlaying: () -> Unit
+) {
+    var browse by remember { mutableStateOf<Browse?>(null) }
+    var isLoading by remember { mutableStateOf(true) }
+    val settings by appState.settings.collectAsState()
+    val currentTrack by appState.player.currentTrack.collectAsState()
+    val isPlaying by appState.player.isPlaying.collectAsState()
+    val accent = TVDesign.accentColor(settings.accentPreset)
+    val closeFocus = remember { FocusRequester() }
+
+    LaunchedEffect(pageId) {
+        isLoading = true
+        browse = appState.loadBrowsePage(pageId)
+        isLoading = false
+        runCatching { closeFocus.requestFocus() }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(TVDesign.SectionSpacing)
+    ) {
+        item {
+            Row(
+                modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                TVActionPillButton(
+                    title = I18n.t("Close"),
+                    icon = Icons.Rounded.ArrowBack,
+                    prominent = false,
+                    accent = accent,
+                    modifier = Modifier.focusRequester(closeFocus),
+                    onClick = onBack
+                )
+                Text(
+                    fallbackTitle,
+                    color = Color.White,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (isLoading) {
+            item {
+                Box(modifier = Modifier.fillMaxWidth().padding(36.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = accent)
+                }
+            }
+        } else {
+            val sections = browse?.sections.orEmpty().filterNot { it.isEmpty }
+            if (sections.isEmpty()) {
+                item {
+                    Text(
+                        I18n.t("Nothing here yet"),
+                        color = Color.White.copy(alpha = 0.6f),
+                        fontSize = 15.sp,
+                        modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset, vertical = 20.dp)
+                    )
+                }
+            } else {
+                sections.forEachIndexed { idx, sec ->
+                    item(key = "bp-$idx-${sec.title.orEmpty()}") {
+                        BrowseSectionBlock(
+                            section = sec,
+                            currentTrackKey = currentTrack?.compositeKey,
+                            isPlaying = isPlaying,
+                            accent = accent,
+                            onPlayTracks = { list, i ->
+                                appState.player.playQueue(list, i)
+                                onOpenNowPlaying()
+                            },
+                            onNavigate = onNavigate
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -481,6 +610,14 @@ private fun SimpleCollectionDetail(
     val currentTrack by appState.player.currentTrack.collectAsState()
     val isPlaying by appState.player.isPlaying.collectAsState()
     val accent = TVDesign.accentColor(settings.accentPreset)
+    val playAllFocus = remember { FocusRequester() }
+    val closeFocus = remember { FocusRequester() }
+
+    LaunchedEffect(tracks.isNotEmpty()) {
+        runCatching {
+            if (tracks.isNotEmpty()) playAllFocus.requestFocus() else closeFocus.requestFocus()
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -488,7 +625,14 @@ private fun SimpleCollectionDetail(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            TVActionPillButton(I18n.t("Close"), Icons.Rounded.ArrowBack, prominent = false, accent = accent, onClick = onBack)
+            TVActionPillButton(
+                title = I18n.t("Close"),
+                icon = Icons.Rounded.ArrowBack,
+                prominent = false,
+                accent = accent,
+                modifier = Modifier.focusRequester(closeFocus),
+                onClick = onBack
+            )
             Spacer(Modifier.height(14.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -512,7 +656,13 @@ private fun SimpleCollectionDetail(
                     }
                     if (tracks.isNotEmpty()) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            TVActionPillButton(I18n.t("Play All"), Icons.Rounded.PlayArrow, prominent = true, accent = accent) {
+                            TVActionPillButton(
+                                title = I18n.t("Play All"),
+                                icon = Icons.Rounded.PlayArrow,
+                                prominent = true,
+                                accent = accent,
+                                modifier = Modifier.focusRequester(playAllFocus)
+                            ) {
                                 appState.player.playQueue(tracks, 0)
                                 onOpenNowPlaying()
                             }

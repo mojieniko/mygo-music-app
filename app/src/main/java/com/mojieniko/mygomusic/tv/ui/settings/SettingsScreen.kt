@@ -2,6 +2,7 @@ package com.mojieniko.mygomusic.tv.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +40,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
@@ -76,6 +79,11 @@ fun SettingsScreen(
     var selected by remember { mutableStateOf(SettingsTab.COMPANION) }
     val settings by appState.settings.collectAsState()
     val accent = TVDesign.accentColor(settings.accentPreset)
+    val sidebarFocus = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        runCatching { sidebarFocus.requestFocus() }
+    }
 
     LaunchedEffect(selected) {
         if (selected == SettingsTab.STORE && appState.communityPlugins.value.isEmpty()) {
@@ -96,6 +104,7 @@ fun SettingsScreen(
             modifier = Modifier
                 .width(TVDesign.SidebarWidth)
                 .fillMaxHeight()
+                .focusGroup()
                 .clip(RoundedCornerShape(16.dp))
                 .background(TVDesign.GlassSurface)
                 .border(1.dp, TVDesign.GlassBorder, RoundedCornerShape(16.dp))
@@ -110,7 +119,13 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
             )
             SettingsTab.entries.forEach { tab ->
-                SidebarItemRow(I18n.t(tab.titleKey), tab.icon, tab == selected, accent) { selected = tab }
+                SidebarItemRow(
+                    I18n.t(tab.titleKey),
+                    tab.icon,
+                    tab == selected,
+                    accent,
+                    modifier = if (tab == selected) Modifier.focusRequester(sidebarFocus) else Modifier
+                ) { selected = tab }
             }
             Spacer(Modifier.weight(1f))
             Text("MyGo Music · Android TV", color = Color.White.copy(alpha = 0.65f), fontSize = 11.sp, modifier = Modifier.padding(horizontal = 8.dp))
@@ -135,6 +150,7 @@ private fun InstalledPluginsPane(appState: AppState, accent: Color, onOpenCompan
     val accounts by appState.accountsBySource.collectAsState()
     val activeId by appState.activeSourceId.collectAsState()
     val failures by appState.pluginLoadFailures.collectAsState()
+    var expandedPluginId by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
         contentPadding = PaddingValues(top = 6.dp, bottom = TVDesign.BottomInset),
@@ -194,11 +210,47 @@ private fun InstalledPluginsPane(appState: AppState, accent: Color, onOpenCompan
                         if (p.can("signIn")) {
                             TVActionPillButton(I18n.t("Sign In"), prominent = acc == null, accent = accent) { appState.startSignIn(info.id) }
                         }
+                        if (!info.settings.isNullOrEmpty()) {
+                            TVActionPillButton(
+                                if (expandedPluginId == info.id) "收起配置" else "配置",
+                                prominent = false,
+                                accent = accent
+                            ) {
+                                expandedPluginId = if (expandedPluginId == info.id) null else info.id
+                            }
+                        }
                         TVActionPillButton(if (enabled) I18n.t("Disable") else I18n.t("Enable"), prominent = false, accent = accent) {
                             appState.togglePlugin(info.id, !enabled)
                         }
                         TVActionPillButton(I18n.t("Remove"), Icons.Rounded.Delete, prominent = false, accent = Color.Red) {
                             appState.removePlugin(info.id)
+                        }
+                    }
+                    if (expandedPluginId == info.id && !info.settings.isNullOrEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.Black.copy(alpha = 0.28f))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            info.settings.forEach { spec ->
+                                val rawVal = p.setting(spec.key)
+                                val displayVal = if (rawVal.isBlank()) "未设置"
+                                else if (spec.type.equals("secret", true) || spec.key.contains("cookie", true) || spec.key.contains("token", true)) "已配置（已隐藏）"
+                                else rawVal
+                                Text(
+                                    "• ${spec.label}: $displayVal",
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Text(
+                                "提示：可通过手机伴侣扫码页快捷修改插件配置与凭据",
+                                color = Color.White.copy(alpha = 0.48f),
+                                fontSize = 10.sp
+                            )
                         }
                     }
                 }
@@ -352,7 +404,9 @@ private fun CompanionPane(companion: TVCompanionServer, accent: Color) {
 @Composable
 private fun PlaybackPane(appState: AppState, accent: Color) {
     val settings by appState.settings.collectAsState()
-    val cacheMb = remember { "%.1f MB".format(appState.player.usedCacheBytes() / (1024.0 * 1024.0)) }
+    val isPlaying by appState.player.isPlaying.collectAsState()
+    var cacheBytes by remember { mutableStateOf(appState.player.usedCacheBytes()) }
+    val cacheMb = "%.1f MB".format(cacheBytes / (1024.0 * 1024.0))
 
     Column(modifier = Modifier.fillMaxSize().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text(I18n.t("Audio Quality"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
@@ -361,6 +415,9 @@ private fun PlaybackPane(appState: AppState, accent: Color) {
             AudioQuality.entries.forEach { q ->
                 TVActionPillButton(I18n.t(q.labelKey), prominent = (q == settings.wifiQuality), accent = accent) {
                     appState.updateSettings { it.copy(wifiQuality = q, quality = q) }
+                    if (isPlaying) {
+                        appState.showToast("已切换音质，下一首或重播生效")
+                    }
                 }
             }
         }
@@ -372,6 +429,7 @@ private fun PlaybackPane(appState: AppState, accent: Color) {
             ) { appState.updateSettings { it.copy(gaplessPlayback = !it.gaplessPlayback) } }
             TVActionPillButton("${I18n.t("Clear Audio Cache")} ($cacheMb)", Icons.Rounded.Delete, prominent = false, accent = Color.Red) {
                 appState.player.clearCache()
+                cacheBytes = appState.player.usedCacheBytes()
                 appState.showToast(I18n.t("Cache cleared"))
             }
         }

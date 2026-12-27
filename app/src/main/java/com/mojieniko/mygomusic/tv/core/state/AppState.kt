@@ -33,6 +33,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -314,18 +315,50 @@ class AppState(
         _isLoadingHome.value = true
         _homeError.value = null
         try {
-            if (src.can("home")) _homeBrowse.value = src.home()
-            if (src.can("recent")) _recentTracks.value = runCatching { src.recent() }.getOrDefault(emptyList())
-            if (src.can("liked")) _likedTracks.value = runCatching { src.liked(0).tracks.orEmpty() }.getOrDefault(emptyList())
-            if (src.can("playlists")) _myPlaylists.value = runCatching { src.playlists() }.getOrDefault(emptyList())
-            if (src.can("savedAlbums")) _savedAlbums.value = runCatching { src.savedAlbums(0).albums.orEmpty() }.getOrDefault(emptyList())
-            if (src.can("stations")) _stations.value = runCatching { src.stations() }.getOrDefault(emptyList())
-            if (src.can("shows")) _shows.value = runCatching { src.shows() }.getOrDefault(emptyList())
+            coroutineScope {
+                launch {
+                    try {
+                        if (src.can("home")) _homeBrowse.value = src.home()
+                    } catch (e: Exception) {
+                        _homeError.value = e.message ?: I18n.t("Nothing here yet")
+                    } finally {
+                        _isLoadingHome.value = false
+                    }
+                }
+                if (src.can("recent")) launch {
+                    _recentTracks.value = runCatching { src.recent() }.getOrDefault(emptyList())
+                }
+                if (src.can("liked")) launch {
+                    val liked = runCatching { src.liked(0).tracks.orEmpty() }.getOrDefault(emptyList())
+                    _likedTracks.value = liked
+                    if (liked.isNotEmpty()) {
+                        val merged = LinkedHashMap(_likedMap.value)
+                        liked.forEach { merged[it.compositeKey] = true }
+                        _likedMap.value = merged
+                    }
+                }
+                if (src.can("playlists")) launch {
+                    _myPlaylists.value = runCatching { src.playlists() }.getOrDefault(emptyList())
+                }
+                if (src.can("savedAlbums")) launch {
+                    _savedAlbums.value = runCatching { src.savedAlbums(0).albums.orEmpty() }.getOrDefault(emptyList())
+                }
+                if (src.can("stations")) launch {
+                    _stations.value = runCatching { src.stations() }.getOrDefault(emptyList())
+                }
+                if (src.can("shows")) launch {
+                    _shows.value = runCatching { src.shows() }.getOrDefault(emptyList())
+                }
+            }
         } catch (e: Exception) {
             _homeError.value = e.message ?: I18n.t("Nothing here yet")
-        } finally {
             _isLoadingHome.value = false
         }
+    }
+
+    suspend fun loadBrowsePage(pageId: String): Browse? {
+        if (!activeSource.can("browse")) return null
+        return runCatching { activeSource.browse(pageId) }.getOrNull()
     }
 
     fun setSearchQuery(q: String) { _searchQuery.value = q }
@@ -358,12 +391,31 @@ class AppState(
 
     fun isTrackLiked(track: Track): Boolean = _likedMap.value[track.compositeKey] == true
 
+    suspend fun syncLikedState(track: Track) {
+        if (_likedTracks.value.any { it.compositeKey == track.compositeKey }) {
+            _likedMap.value = _likedMap.value + (track.compositeKey to true)
+            return
+        }
+        val src = sourceForId(track.source) ?: activeSource
+        if (!src.can("isLiked")) return
+        runCatching { src.isLiked(listOf(track.id)) }.onSuccess { map ->
+            val liked = map[track.id] ?: false
+            _likedMap.value = _likedMap.value + (track.compositeKey to liked)
+        }
+    }
+
     suspend fun toggleLike(track: Track) {
         val src = sourceForId(track.source) ?: activeSource
         if (!src.can("like")) return
         val next = !isTrackLiked(track)
         runCatching { src.like(track.id, next) }.onSuccess {
             _likedMap.value = _likedMap.value + (track.compositeKey to next)
+            _likedTracks.value = if (next) {
+                listOf(track) + _likedTracks.value.filterNot { it.compositeKey == track.compositeKey }
+            } else {
+                _likedTracks.value.filterNot { it.compositeKey == track.compositeKey }
+            }
+            showToast(if (next) "已添加到我喜欢的音乐" else "已取消喜欢")
         }
     }
 

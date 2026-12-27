@@ -76,7 +76,13 @@ sealed interface TVRoute {
     data class PlaylistDetail(val playlist: Playlist) : TVRoute
     data class ArtistDetail(val artist: Artist, val sourceId: String? = null) : TVRoute
     data class ShowDetail(val show: Show) : TVRoute
-    data class SectionTracks(val title: String, val subtitle: String?, val tracks: List<Track>) : TVRoute
+    data class SectionTracks(
+        val title: String,
+        val subtitle: String?,
+        val tracks: List<Track>,
+        val tag: String = ""
+    ) : TVRoute
+    data class BrowsePage(val page: String, val title: String) : TVRoute
 }
 
 @Composable
@@ -142,7 +148,8 @@ fun HomeScreen(
                             TVRoute.SectionTracks(
                                 title = section.pageTitle ?: section.title ?: I18n.t("Daily Picks"),
                                 subtitle = section.subtitle,
-                                tracks = tracks
+                                tracks = tracks,
+                                tag = section.title ?: I18n.t("Daily Picks")
                             )
                         )
                     }
@@ -228,7 +235,7 @@ fun HomeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     TVSectionHeader(I18n.t("Playlists"))
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
                     ) {
                         items(myPlaylists, key = { it.id }) { pl ->
@@ -246,7 +253,7 @@ fun HomeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     TVSectionHeader(I18n.t("Albums"))
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
                     ) {
                         items(savedAlbums, key = { it.id }) { alb ->
@@ -264,7 +271,7 @@ fun HomeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     TVSectionHeader(I18n.t("Stations"))
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
                     ) {
                         items(stations, key = { it.id }) { st ->
@@ -438,7 +445,7 @@ private fun DailyHeroCard(
 }
 
 @Composable
-private fun BrowseSectionBlock(
+fun BrowseSectionBlock(
     section: MusicSection,
     currentTrackKey: String?,
     isPlaying: Boolean,
@@ -446,13 +453,30 @@ private fun BrowseSectionBlock(
     onPlayTracks: (List<Track>, Int) -> Unit,
     onNavigate: (TVRoute) -> Unit
 ) {
+    val secTracks = section.tracks.orEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!section.title.isNullOrBlank()) {
-            TVSectionHeader(section.title, section.subtitle)
+            TVSectionHeader(
+                title = section.title,
+                subtitle = section.subtitle,
+                actionTitle = if (secTracks.size > 8) I18n.t("See All") else null,
+                onAction = if (secTracks.size > 8) {
+                    {
+                        onNavigate(
+                            TVRoute.SectionTracks(
+                                title = section.pageTitle ?: section.title,
+                                subtitle = section.subtitle,
+                                tracks = secTracks,
+                                tag = section.title
+                            )
+                        )
+                    }
+                } else null
+            )
         }
         section.playlists?.takeIf { it.isNotEmpty() }?.let { list ->
             LazyRow(
-                contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
             ) {
                 items(list) { pl ->
@@ -462,7 +486,7 @@ private fun BrowseSectionBlock(
         }
         section.albums?.takeIf { it.isNotEmpty() }?.let { list ->
             LazyRow(
-                contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
             ) {
                 items(list) { alb ->
@@ -472,7 +496,7 @@ private fun BrowseSectionBlock(
         }
         section.artists?.takeIf { it.isNotEmpty() }?.let { list ->
             LazyRow(
-                contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
             ) {
                 items(list) { art ->
@@ -484,14 +508,19 @@ private fun BrowseSectionBlock(
         }
         section.links?.takeIf { it.isNotEmpty() }?.let { list ->
             LazyRow(
-                contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
             ) {
                 items(list) { link ->
+                    val openLink = {
+                        if (link.page.isNotBlank()) {
+                            onNavigate(TVRoute.BrowsePage(link.page, link.title))
+                        }
+                    }
                     if (!link.imageUrl.isNullOrBlank()) {
-                        TVPosterCard(link.title, link.subtitle, link.imageUrl) {}
+                        TVPosterCard(link.title, link.subtitle, link.imageUrl, onClick = openLink)
                     } else {
-                        TVGradientPosterCard(link.title, link.subtitle, icon = Icons.Rounded.AutoAwesome) {}
+                        TVGradientPosterCard(link.title, link.subtitle, icon = Icons.Rounded.AutoAwesome, onClick = openLink)
                     }
                 }
             }

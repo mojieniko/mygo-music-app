@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +43,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -83,6 +86,11 @@ fun LibraryScreen(
     val currentTrack by appState.player.currentTrack.collectAsState()
     val isPlaying by appState.player.isPlaying.collectAsState()
     val accent = TVDesign.accentColor(settings.accentPreset)
+    val sidebarFocus = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        runCatching { sidebarFocus.requestFocus() }
+    }
 
     LaunchedEffect(selected) {
         if (selected == LibraryCategory.LOCAL) {
@@ -102,6 +110,7 @@ fun LibraryScreen(
             modifier = Modifier
                 .width(TVDesign.SidebarWidth)
                 .fillMaxHeight()
+                .focusGroup()
                 .clip(RoundedCornerShape(16.dp))
                 .background(TVDesign.GlassSurface)
                 .border(1.dp, TVDesign.GlassBorder, RoundedCornerShape(16.dp))
@@ -120,7 +129,8 @@ fun LibraryScreen(
                     title = I18n.t(cat.titleKey),
                     icon = cat.icon,
                     selected = (cat == selected),
-                    accent = accent
+                    accent = accent,
+                    modifier = if (cat == selected) Modifier.focusRequester(sidebarFocus) else Modifier
                 ) { selected = cat }
             }
             Spacer(Modifier.weight(1f))
@@ -197,6 +207,7 @@ fun SidebarItemRow(
     icon: ImageVector,
     selected: Boolean,
     accent: Color,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -213,7 +224,7 @@ fun SidebarItemRow(
     }
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(bg)

@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -55,6 +57,7 @@ import kotlin.math.sin
 /**
  * 60fps 全屏流光律动舞台（零软件模糊，兼容 Android 7.1.2 Mali-450 与 Android 9）。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StageVisualizerCanvas(
     appState: AppState,
@@ -157,13 +160,20 @@ fun StageVisualizerCanvas(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 56.dp, vertical = 72.dp),
+                            .padding(horizontal = 64.dp, vertical = 76.dp),
                         contentAlignment = alignment
                     ) {
-                        Row(
+                        FlowRow(
                             modifier = Modifier.offset { IntOffset(0, vShift) },
-                            horizontalArrangement = Arrangement.spacedBy(if (settings.stageStyle == StageStyle.PARTITA) 6.dp else 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            horizontalArrangement = Arrangement.spacedBy(
+                                if (settings.stageStyle == StageStyle.PARTITA) 6.dp else 2.dp,
+                                when (placement.alignment) {
+                                    0 -> Alignment.Start
+                                    2 -> Alignment.End
+                                    else -> Alignment.CenterHorizontally
+                                }
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             words.forEachIndexed { idx, word ->
                                 val shape = shapes.getOrNull(idx) ?: return@forEachIndexed

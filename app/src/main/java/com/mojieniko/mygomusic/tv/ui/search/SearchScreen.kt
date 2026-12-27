@@ -1,7 +1,10 @@
 package com.mojieniko.mygomusic.tv.ui.search
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -29,14 +33,22 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -50,6 +62,7 @@ import com.mojieniko.mygomusic.tv.ui.components.TVPosterCard
 import com.mojieniko.mygomusic.tv.ui.components.TVTrackRow
 import com.mojieniko.mygomusic.tv.ui.home.TVRoute
 import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -71,13 +84,41 @@ fun SearchScreen(
     val isPlaying by appState.player.isPlaying.collectAsState()
     val accent = TVDesign.accentColor(settings.accentPreset)
     val scope = rememberCoroutineScope()
+    val keyboard = LocalSoftwareKeyboardController.current
+    var isEditing by remember { mutableStateOf(false) }
+    var searchBoxFocused by remember { mutableStateOf(false) }
+    val textFieldFocus = remember { FocusRequester() }
+
+    // 按返回键先退出编辑态收起软键盘
+    BackHandler(enabled = isEditing) {
+        isEditing = false
+        keyboard?.hide()
+    }
+
+    LaunchedEffect(isEditing) {
+        if (isEditing) {
+            runCatching { textFieldFocus.requestFocus() }
+            keyboard?.show()
+        } else {
+            keyboard?.hide()
+        }
+    }
+
+    // 350ms 防抖自动联想与搜索
+    LaunchedEffect(query) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return@LaunchedEffect
+        delay(350)
+        appState.updateSuggestions(trimmed)
+        appState.performSearch()
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 12.dp, bottom = TVDesign.BottomInset),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 搜索框与按钮
+        // 搜索框与按钮：默认非编辑态胶囊，避免方向键经过时误弹搜狗输入法锁死按键
         item {
             Row(
                 modifier = Modifier
@@ -90,37 +131,73 @@ fun SearchScreen(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = 0.1f))
-                        .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
+                        .background(
+                            if (searchBoxFocused && !isEditing) Color.White.copy(alpha = 0.22f)
+                            else Color.White.copy(alpha = 0.1f)
+                        )
+                        .border(
+                            width = if (searchBoxFocused || isEditing) 1.5.dp else 1.dp,
+                            color = if (isEditing) accent else if (searchBoxFocused) Color.White else Color.White.copy(alpha = 0.18f),
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        .then(
+                            if (!isEditing) {
+                                Modifier
+                                    .onFocusChanged { searchBoxFocused = it.isFocused || it.hasFocus }
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) { isEditing = true }
+                            } else {
+                                Modifier
+                            }
+                        )
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Rounded.Search, contentDescription = null, tint = Color.White.copy(alpha = 0.65f))
+                    Icon(Icons.Rounded.Search, contentDescription = null, tint = Color.White.copy(alpha = 0.72f))
                     Box(modifier = Modifier.weight(1f)) {
-                        if (query.isEmpty()) {
+                        if (isEditing) {
+                            BasicTextField(
+                                value = query,
+                                onValueChange = { appState.setSearchQuery(it) },
+                                singleLine = true,
+                                textStyle = TextStyle(color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium),
+                                cursorBrush = SolidColor(accent),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(
+                                    onSearch = {
+                                        isEditing = false
+                                        keyboard?.hide()
+                                        scope.launch { appState.performSearch() }
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(textFieldFocus)
+                            )
+                        } else if (query.isEmpty()) {
                             Text(
-                                I18n.t("Songs, albums, artists, playlists"),
-                                color = Color.White.copy(alpha = 0.45f),
-                                fontSize = 14.sp
+                                "${I18n.t("Songs, albums, artists, playlists")}（按确认调用系统输入法）",
+                                color = Color.White.copy(alpha = 0.50f),
+                                fontSize = 13.sp,
+                                maxLines = 1
+                            )
+                        } else {
+                            Text(
+                                query,
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1
                             )
                         }
-                        BasicTextField(
-                            value = query,
-                            onValueChange = {
-                                appState.setSearchQuery(it)
-                                scope.launch { appState.updateSuggestions(it) }
-                            },
-                            singleLine = true,
-                            textStyle = TextStyle(color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium),
-                            cursorBrush = SolidColor(accent),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { scope.launch { appState.performSearch() } }),
-                            modifier = Modifier.fillMaxWidth()
-                        )
                     }
                 }
                 TVActionPillButton(I18n.t("Search"), Icons.Rounded.Search, prominent = true, accent = accent) {
+                    isEditing = false
+                    keyboard?.hide()
                     scope.launch { appState.performSearch() }
                 }
                 if (query.isNotEmpty()) {
@@ -201,18 +278,35 @@ fun SearchScreen(
             }
         }
 
-        // D-Pad 友好快捷字母条（解决电视输入法难打字）
+        // 2 行全屏居中 D-Pad 快捷字母网格（零横滑溢出）
         item {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            val row1 = ('A'..'R').map { it.toString() }
+            val row2 = ('S'..'Z').map { it.toString() } + ('0'..'9').map { it.toString() }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = TVDesign.HorizontalInset),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                val keys = ('A'..'Z').map { it.toString() } + ('0'..'9').map { it.toString() }
-                items(keys) { ch ->
-                    TVActionPillButton(ch, prominent = false, accent = accent) {
-                        val next = query + ch.lowercase()
-                        appState.setSearchQuery(next)
-                        scope.launch { appState.updateSuggestions(next) }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row1.forEach { ch ->
+                        SearchKeyChip(ch, accent) {
+                            appState.setSearchQuery(query + ch.lowercase())
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row2.forEach { ch ->
+                        SearchKeyChip(ch, accent) {
+                            appState.setSearchQuery(query + ch.lowercase())
+                        }
+                    }
+                    SearchKeyChip("␣", accent, wide = true) {
+                        appState.setSearchQuery("$query ")
+                    }
+                    SearchKeyChip("⌫", accent, wide = true) {
+                        appState.setSearchQuery(query.dropLast(1))
                     }
                 }
             }
@@ -292,11 +386,24 @@ fun SearchScreen(
             if (playlists.isNotEmpty()) {
                 item {
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
                     ) {
                         items(playlists) { pl ->
                             TVPosterCard(pl.name, pl.owner, pl.imageUrl) { onNavigate(TVRoute.PlaylistDetail(pl)) }
+                        }
+                    }
+                }
+            }
+            val shows = result.shows.orEmpty()
+            if (shows.isNotEmpty()) {
+                item {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
+                    ) {
+                        items(shows) { sh ->
+                            TVPosterCard(sh.name, sh.publisher, sh.imageUrl) { onNavigate(TVRoute.ShowDetail(sh)) }
                         }
                     }
                 }
@@ -312,5 +419,36 @@ fun SearchScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SearchKeyChip(label: String, accent: Color, wide: Boolean = false, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier = Modifier
+            .width(if (wide) 52.dp else 40.dp)
+            .height(34.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (focused) Color.White else Color.White.copy(alpha = 0.12f))
+            .border(
+                width = 1.dp,
+                color = if (focused) Color.White else Color.White.copy(alpha = 0.16f),
+                shape = RoundedCornerShape(9.dp)
+            )
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = if (focused) Color.Black else Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }

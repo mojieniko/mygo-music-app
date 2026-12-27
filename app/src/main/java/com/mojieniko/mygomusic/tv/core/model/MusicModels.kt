@@ -567,6 +567,7 @@ interface MusicSource {
         throw SourceError.Unsupported("search")
     suspend fun suggest(query: String): List<String> = emptyList()
     suspend fun playlists(): List<Playlist> = emptyList()
+    suspend fun savedPlaylists(): List<Playlist> = emptyList()
     suspend fun playlist(id: String): Playlist = throw SourceError.Unsupported("playlist")
     suspend fun album(id: String): AlbumPage = throw SourceError.Unsupported("album")
     suspend fun artist(id: String): ArtistPage = throw SourceError.Unsupported("artist")

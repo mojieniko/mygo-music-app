@@ -172,6 +172,10 @@ class PlayerEngine(
     private var cachedOutputDevice: Pair<String, String>? = null
     private var gaplessEnabled = true
     private var loadJob: Job? = null
+    private var prefetchJob: Job? = null
+    private var prefetchedOrderIndex: Int = -1
+    private var prefetchedTrack: Track? = null
+    private var prefetchedStream: StreamInfo? = null
     private var smoothedRhythm = AudioRhythmState.idle
     private var lastRhythmNs = 0L
 
@@ -192,11 +196,13 @@ class PlayerEngine(
                     if (_isLoading.value) _isLoading.value = false
                 }
                 if (playing) {
-                    _positionSec.value = exoPlayer.currentPosition / 1000.0
+                    val pos = exoPlayer.currentPosition / 1000.0
+                    _positionSec.value = pos
                     val dur = exoPlayer.duration
-                    if (dur > 0 && dur != C.TIME_UNSET) {
-                        _durationSec.value = dur / 1000.0
-                    }
+                    val durSec = if (dur > 0 && dur != C.TIME_UNSET) {
+                        (dur / 1000.0).also { _durationSec.value = it }
+                    } else _durationSec.value
+                    maybePrefetchNext(pos, durSec)
                 }
             }
         }
@@ -218,6 +224,47 @@ class PlayerEngine(
                 _errorMessage.value = null
             } else if (state == Player.STATE_ENDED) {
                 handleTrackEnded()
+            }
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return
+            val nextTrack = prefetchedTrack ?: return
+            val nextOrderIdx = prefetchedOrderIndex
+            if (nextOrderIdx !in _order.value.indices || mediaItem?.mediaId != nextTrack.compositeKey) return
+
+            val nextStream = prefetchedStream
+            prefetchedOrderIndex = -1
+            prefetchedTrack = null
+            prefetchedStream = null
+
+            _currentOrderIndex.value = nextOrderIdx
+            _currentTrack.value = nextTrack
+            _currentStream.value = nextStream
+            _positionSec.value = 0.0
+            _durationSec.value = nextTrack.durationSeconds
+            _errorMessage.value = null
+            _lyrics.value = emptyList()
+            _lyricsLoaded.value = false
+            _activeSampleRateHz.value = 0
+            _activeBitDepth.value = 0
+            _activeCodec.value = ""
+
+            if (exoPlayer.currentMediaItemIndex > 0) {
+                runCatching { exoPlayer.removeMediaItem(0) }
+            }
+
+            persistSession()
+            val source = sourceResolver(nextTrack.source)
+            if (source != null) {
+                scope.launch {
+                    val raw = runCatching { source.lyrics(nextTrack.id) }.getOrNull()
+                    if (_currentTrack.value?.compositeKey == nextTrack.compositeKey) {
+                        _lyrics.value = LyricsEngine.fromSource(raw)
+                        _lyricsLoaded.value = true
+                    }
+                }
+                scope.launch { runCatching { source.played(nextTrack) } }
             }
         }
 
@@ -258,6 +305,75 @@ class PlayerEngine(
 
     fun updateGapless(enabled: Boolean) {
         gaplessEnabled = enabled
+        if (!enabled) cancelPrefetch()
+    }
+
+    private fun cancelPrefetch() {
+        prefetchJob?.cancel()
+        prefetchJob = null
+        prefetchedOrderIndex = -1
+        prefetchedTrack = null
+        prefetchedStream = null
+        runCatching {
+            if (exoPlayer.mediaItemCount > 1) {
+                val cur = exoPlayer.currentMediaItemIndex.coerceAtLeast(0)
+                if (exoPlayer.mediaItemCount > cur + 1) {
+                    exoPlayer.removeMediaItems(cur + 1, exoPlayer.mediaItemCount)
+                }
+            }
+        }
+    }
+
+    private fun maybePrefetchNext(posSec: Double, durSec: Double) {
+        if (!gaplessEnabled || _repeatMode.value == RepeatMode.ONE || durSec <= 2.0) return
+        val remaining = durSec - posSec
+        val shouldPrefetch = remaining in 0.5..25.0 || (durSec < 30.0 && posSec > durSec * 0.4)
+        if (!shouldPrefetch) return
+
+        val ord = _order.value
+        if (ord.size <= 1) return
+        val curIdx = _currentOrderIndex.value
+        val nextIdx = when {
+            curIdx + 1 < ord.size -> curIdx + 1
+            _repeatMode.value == RepeatMode.ALL -> 0
+            else -> return
+        }
+        if (nextIdx == prefetchedOrderIndex || prefetchJob?.isActive == true) return
+        val nextQIdx = ord.getOrNull(nextIdx) ?: return
+        val nextTrack = _queue.value.getOrNull(nextQIdx) ?: return
+        val source = sourceResolver(nextTrack.source) ?: return
+        val quality = qualityProvider().rawValue
+
+        prefetchJob = scope.launch {
+            val stream = runCatching { source.stream(nextTrack.id, quality) }.getOrNull() ?: return@launch
+            // 校验预取完成期间队列/当前曲未发生变化
+            if (!gaplessEnabled || _currentOrderIndex.value != curIdx || _order.value.getOrNull(nextIdx) != nextQIdx) {
+                return@launch
+            }
+            stream.headers?.takeIf { it.isNotEmpty() }?.let { headersByUrl[stream.url] = it }
+            val nextItem = MediaItem.Builder()
+                .setUri(stream.url)
+                .setMediaId(nextTrack.compositeKey)
+                .setCustomCacheKey(cacheKey(nextTrack.source ?: "local", nextTrack.id, quality))
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(nextTrack.name)
+                        .setArtist(nextTrack.artistNames)
+                        .setAlbumTitle(nextTrack.album.name)
+                        .build()
+                )
+                .build()
+            if (exoPlayer.mediaItemCount > 1) {
+                val curMediaIdx = exoPlayer.currentMediaItemIndex.coerceAtLeast(0)
+                if (exoPlayer.mediaItemCount > curMediaIdx + 1) {
+                    exoPlayer.removeMediaItems(curMediaIdx + 1, exoPlayer.mediaItemCount)
+                }
+            }
+            exoPlayer.addMediaItem(nextItem)
+            prefetchedOrderIndex = nextIdx
+            prefetchedTrack = nextTrack
+            prefetchedStream = stream
+        }
     }
 
     fun setStageAnalysisEnabled(enabled: Boolean) {
@@ -288,6 +404,7 @@ class PlayerEngine(
     }
 
     fun playNext(track: Track) {
+        cancelPrefetch()
         val list = _queue.value.toMutableList()
         val insertIdx = list.size
         list.add(track)
@@ -309,12 +426,15 @@ class PlayerEngine(
     fun removeFromQueue(orderIdx: Int) {
         val ord = _order.value.toMutableList()
         if (orderIdx !in ord.indices || orderIdx == _currentOrderIndex.value) return
+        if (orderIdx == prefetchedOrderIndex) cancelPrefetch()
         ord.removeAt(orderIdx)
         if (orderIdx < _currentOrderIndex.value) _currentOrderIndex.value--
+        if (orderIdx < prefetchedOrderIndex) prefetchedOrderIndex--
         _order.value = ord
     }
 
     fun clearQueueKeepingCurrent() {
+        cancelPrefetch()
         val cur = _currentTrack.value ?: return
         _queue.value = listOf(cur)
         _order.value = listOf(0)
@@ -366,6 +486,7 @@ class PlayerEngine(
     }
 
     fun toggleShuffle() {
+        cancelPrefetch()
         val next = !_shuffle.value
         _shuffle.value = next
         val curQueueIdx = _order.value.getOrNull(_currentOrderIndex.value) ?: 0
@@ -379,6 +500,7 @@ class PlayerEngine(
     }
 
     fun cycleRepeat() {
+        cancelPrefetch()
         _repeatMode.value = _repeatMode.value.next
     }
 
@@ -427,6 +549,7 @@ class PlayerEngine(
     private fun loadTrackAtOrderIndex(orderIdx: Int, autoPlay: Boolean, initialSeek: Double = 0.0) {
         val qIdx = _order.value.getOrNull(orderIdx) ?: return
         val track = _queue.value.getOrNull(qIdx) ?: return
+        cancelPrefetch()
         loadJob?.cancel()
         _currentTrack.value = track
         _currentStream.value = null
@@ -606,6 +729,7 @@ class PlayerEngine(
     }
 
     fun release() {
+        cancelPrefetch()
         loadJob?.cancel()
         runCatching { exoPlayer.release() }
         runCatching { simpleCache.release() }

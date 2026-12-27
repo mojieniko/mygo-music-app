@@ -53,9 +53,13 @@ import androidx.compose.ui.unit.sp
 import com.mojieniko.mygomusic.tv.core.model.I18n
 import com.mojieniko.mygomusic.tv.core.model.Track
 import com.mojieniko.mygomusic.tv.core.state.AppState
+import androidx.compose.runtime.rememberCoroutineScope
 import com.mojieniko.mygomusic.tv.ui.components.TVActionPillButton
+import com.mojieniko.mygomusic.tv.ui.components.TVEmptyStateCard
 import com.mojieniko.mygomusic.tv.ui.components.TVPosterCard
+import com.mojieniko.mygomusic.tv.ui.components.TVTrackActionDialog
 import com.mojieniko.mygomusic.tv.ui.components.TVTrackRow
+import kotlinx.coroutines.launch
 import com.mojieniko.mygomusic.tv.ui.home.TVRoute
 import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
 
@@ -80,13 +84,24 @@ fun LibraryScreen(
     val likedTracks by appState.likedTracks.collectAsState()
     val recentTracks by appState.recentTracks.collectAsState()
     val playlists by appState.myPlaylists.collectAsState()
+    val savedPlaylists by appState.savedPlaylists.collectAsState()
     val albums by appState.savedAlbums.collectAsState()
     val shows by appState.shows.collectAsState()
+    val accounts by appState.accountsBySource.collectAsState()
+    val activeSourceId by appState.activeSourceId.collectAsState()
+    val likedMap by appState.likedMap.collectAsState()
     val settings by appState.settings.collectAsState()
     val currentTrack by appState.player.currentTrack.collectAsState()
     val isPlaying by appState.player.isPlaying.collectAsState()
     val accent = TVDesign.accentColor(settings.accentPreset)
     val sidebarFocus = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    var menuTarget by remember { mutableStateOf<Pair<List<Track>, Int>?>(null) }
+
+    val allPlaylists = remember(playlists, savedPlaylists) {
+        val seen = HashSet<String>()
+        (playlists + savedPlaylists).filter { seen.add(it.id) }
+    }
 
     LaunchedEffect(Unit) {
         runCatching { sidebarFocus.requestFocus() }
@@ -105,15 +120,15 @@ fun LibraryScreen(
             .padding(horizontal = TVDesign.HorizontalInset, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(TVDesign.SidebarSpacing)
     ) {
-        // 左侧固定宽边栏
+        // 左侧固定宽液态玻璃边栏
         Column(
             modifier = Modifier
                 .width(TVDesign.SidebarWidth)
                 .fillMaxHeight()
                 .focusGroup()
                 .clip(RoundedCornerShape(16.dp))
-                .background(TVDesign.GlassSurface)
-                .border(1.dp, TVDesign.GlassBorder, RoundedCornerShape(16.dp))
+                .background(TVDesign.GlassCapsuleFill)
+                .border(1.dp, TVDesign.GlassTopHighlightBorder, RoundedCornerShape(16.dp))
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -134,12 +149,17 @@ fun LibraryScreen(
                 ) { selected = cat }
             }
             Spacer(Modifier.weight(1f))
-            Text(
-                appState.activeSource.info().name,
-                color = Color.White.copy(alpha = 0.62f),
-                fontSize = 11.sp,
-                modifier = Modifier.padding(horizontal = 8.dp)
-            )
+            Column(modifier = Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    appState.activeSource.info().name,
+                    color = Color.White.copy(alpha = 0.72f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                accounts[activeSourceId]?.let { acc ->
+                    Text(acc.name, color = Color.White.copy(alpha = 0.48f), fontSize = 10.sp)
+                }
+            }
         }
 
         // 右侧内容区
@@ -148,55 +168,93 @@ fun LibraryScreen(
                 LibraryCategory.LIKED -> TrackListPane(
                     title = I18n.t("Liked Songs"),
                     tracks = likedTracks,
+                    emptyIcon = Icons.Rounded.Favorite,
                     emptyText = I18n.t("No liked songs yet"),
+                    emptySubtitle = "长按任意歌曲或点击爱心即可收藏到这里",
                     currentKey = currentTrack?.compositeKey,
                     isPlaying = isPlaying,
+                    likedMap = likedMap,
                     accent = accent,
                     onPlayAll = { appState.player.playQueue(likedTracks, 0); onOpenNowPlaying() },
                     onShuffle = { appState.player.playShuffled(likedTracks); onOpenNowPlaying() },
+                    onLongClick = { i -> menuTarget = likedTracks to i },
                     onPlayTrack = { i -> appState.player.playQueue(likedTracks, i); onOpenNowPlaying() }
                 )
                 LibraryCategory.RECENT -> TrackListPane(
                     title = I18n.t("Recently Played"),
                     tracks = recentTracks,
+                    emptyIcon = Icons.Rounded.History,
                     emptyText = I18n.t("No recent tracks yet"),
+                    emptySubtitle = "播放过的歌曲会自动记录在这里",
                     currentKey = currentTrack?.compositeKey,
                     isPlaying = isPlaying,
+                    likedMap = likedMap,
                     accent = accent,
                     onPlayAll = { appState.player.playQueue(recentTracks, 0); onOpenNowPlaying() },
                     onShuffle = { appState.player.playShuffled(recentTracks); onOpenNowPlaying() },
+                    onLongClick = { i -> menuTarget = recentTracks to i },
                     onPlayTrack = { i -> appState.player.playQueue(recentTracks, i); onOpenNowPlaying() }
                 )
                 LibraryCategory.LOCAL -> TrackListPane(
                     title = I18n.t("Local Files"),
                     tracks = localTracks,
+                    emptyIcon = Icons.Rounded.Folder,
                     emptyText = I18n.t("No local audio files found"),
+                    emptySubtitle = "通过手机伴侣局域网上传音频即可离线播放",
                     currentKey = currentTrack?.compositeKey,
                     isPlaying = isPlaying,
+                    likedMap = likedMap,
                     accent = accent,
                     onPlayAll = { appState.player.playQueue(localTracks, 0); onOpenNowPlaying() },
                     onShuffle = { appState.player.playShuffled(localTracks); onOpenNowPlaying() },
+                    onLongClick = { i -> menuTarget = localTracks to i },
                     onPlayTrack = { i -> appState.player.playQueue(localTracks, i); onOpenNowPlaying() }
                 )
                 LibraryCategory.PLAYLISTS -> GridPane(
                     title = I18n.t("Playlists"),
+                    emptyIcon = Icons.Rounded.QueueMusic,
                     emptyText = I18n.t("No playlists yet"),
-                    items = playlists.map { Triple(it.name, it.owner, it.imageUrl) to TVRoute.PlaylistDetail(it) },
+                    emptySubtitle = "在当前音源创建或收藏歌单后会同步显示",
+                    accent = accent,
+                    items = allPlaylists.map { Triple(it.name, it.owner, it.imageUrl) to TVRoute.PlaylistDetail(it) },
                     onNavigate = onNavigate
                 )
                 LibraryCategory.ALBUMS -> GridPane(
                     title = I18n.t("Albums"),
+                    emptyIcon = Icons.Rounded.Album,
                     emptyText = I18n.t("No saved albums yet"),
+                    emptySubtitle = "在专辑详情页点击收藏即可加入音乐库",
+                    accent = accent,
                     items = albums.map { Triple(it.name, it.artistNames, it.imageUrl) to TVRoute.AlbumDetail(it) },
                     onNavigate = onNavigate
                 )
                 LibraryCategory.SHOWS -> GridPane(
                     title = I18n.t("Podcasts"),
+                    emptyIcon = Icons.Rounded.Mic,
                     emptyText = I18n.t("No subscribed podcasts yet"),
+                    emptySubtitle = "订阅播客后可在此快捷继续收听",
+                    accent = accent,
                     items = shows.map { Triple(it.name, it.publisher, it.imageUrl) to TVRoute.ShowDetail(it) },
                     onNavigate = onNavigate
                 )
             }
+        }
+    }
+
+    menuTarget?.let { (list, idx) ->
+        list.getOrNull(idx)?.let { tr ->
+            TVTrackActionDialog(
+                track = tr,
+                isLiked = likedMap[tr.compositeKey] == true,
+                accent = accent,
+                onPlay = { appState.player.playQueue(list, idx); onOpenNowPlaying() },
+                onPlayNext = { appState.player.playNext(tr); appState.showToast(I18n.t("Playing next")) },
+                onEnqueue = { appState.player.enqueue(tr); appState.showToast(I18n.t("Added to Up Next")) },
+                onToggleLike = { scope.launch { appState.toggleLike(tr) } },
+                onOpenAlbum = tr.album.id.takeIf { it.isNotBlank() }?.let { { onNavigate(TVRoute.AlbumDetail(tr.album, tr.source)) } },
+                onOpenArtist = tr.resolvedArtistsForNavigation.firstOrNull()?.let { ar -> { onNavigate(TVRoute.ArtistDetail(ar, tr.source)) } },
+                onDismiss = { menuTarget = null }
+            )
         }
     }
 }
@@ -247,12 +305,16 @@ fun SidebarItemRow(
 private fun TrackListPane(
     title: String,
     tracks: List<Track>,
+    emptyIcon: ImageVector,
     emptyText: String,
+    emptySubtitle: String,
     currentKey: String?,
     isPlaying: Boolean,
+    likedMap: Map<String, Boolean>,
     accent: Color,
     onPlayAll: () -> Unit,
     onShuffle: () -> Unit,
+    onLongClick: (Int) -> Unit,
     onPlayTrack: (Int) -> Unit
 ) {
     LazyColumn(
@@ -275,7 +337,7 @@ private fun TrackListPane(
         }
         if (tracks.isEmpty()) {
             item {
-                Text(emptyText, color = Color.White.copy(alpha = 0.56f), fontSize = 14.sp, modifier = Modifier.padding(top = 24.dp))
+                TVEmptyStateCard(emptyIcon, emptyText, emptySubtitle, accent)
             }
         } else {
             itemsIndexed(tracks) { idx, tr ->
@@ -284,7 +346,9 @@ private fun TrackListPane(
                     index = idx,
                     isCurrent = tr.compositeKey == currentKey,
                     isPlaying = isPlaying,
+                    isLiked = likedMap[tr.compositeKey] == true,
                     accent = accent,
+                    onLongClick = { onLongClick(idx) },
                     onClick = { onPlayTrack(idx) }
                 )
             }
@@ -295,7 +359,10 @@ private fun TrackListPane(
 @Composable
 private fun GridPane(
     title: String,
+    emptyIcon: ImageVector,
     emptyText: String,
+    emptySubtitle: String,
+    accent: Color,
     items: List<Pair<Triple<String, String?, String?>, TVRoute>>,
     onNavigate: (TVRoute) -> Unit
 ) {
@@ -306,7 +373,7 @@ private fun GridPane(
         item { Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
         if (items.isEmpty()) {
             item {
-                Text(emptyText, color = Color.White.copy(alpha = 0.56f), fontSize = 14.sp, modifier = Modifier.padding(top = 24.dp))
+                TVEmptyStateCard(emptyIcon, emptyText, emptySubtitle, accent)
             }
         } else {
             items.chunked(4).forEach { row ->

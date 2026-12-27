@@ -104,6 +104,9 @@ class AppState(
     private val _myPlaylists = MutableStateFlow<List<Playlist>>(emptyList())
     val myPlaylists: StateFlow<List<Playlist>> = _myPlaylists.asStateFlow()
 
+    private val _savedPlaylists = MutableStateFlow<List<Playlist>>(emptyList())
+    val savedPlaylists: StateFlow<List<Playlist>> = _savedPlaylists.asStateFlow()
+
     private val _savedAlbums = MutableStateFlow<List<Album>>(emptyList())
     val savedAlbums: StateFlow<List<Album>> = _savedAlbums.asStateFlow()
 
@@ -139,6 +142,11 @@ class AppState(
 
     private val _isLoadingComments = MutableStateFlow(false)
     val isLoadingComments: StateFlow<Boolean> = _isLoadingComments.asStateFlow()
+
+    private val _commentsHasMore = MutableStateFlow(false)
+    val commentsHasMore: StateFlow<Boolean> = _commentsHasMore.asStateFlow()
+    private var commentsOffset = 0
+    private var commentsTrack: Track? = null
 
     private val _communityPlugins = MutableStateFlow<List<CommunityPluginEntry>>(emptyList())
     val communityPlugins: StateFlow<List<CommunityPluginEntry>> = _communityPlugins.asStateFlow()
@@ -340,6 +348,9 @@ class AppState(
                 if (src.can("playlists")) launch {
                     _myPlaylists.value = runCatching { src.playlists() }.getOrDefault(emptyList())
                 }
+                if (src.can("savedPlaylists")) launch {
+                    _savedPlaylists.value = runCatching { src.savedPlaylists() }.getOrDefault(emptyList())
+                }
                 if (src.can("savedAlbums")) launch {
                     _savedAlbums.value = runCatching { src.savedAlbums(0).albums.orEmpty() }.getOrDefault(emptyList())
                 }
@@ -419,21 +430,164 @@ class AppState(
         }
     }
 
+    suspend fun checkLikes(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        val grouped = tracks.groupBy { it.source ?: _activeSourceId.value }
+        val updates = LinkedHashMap<String, Boolean>()
+        for ((sid, list) in grouped) {
+            val src = sourceForId(sid) ?: activeSource
+            if (!src.can("isLiked")) continue
+            val map = runCatching { src.isLiked(list.map { it.id }) }.getOrNull() ?: continue
+            list.forEach { t ->
+                map[t.id]?.let { updates[t.compositeKey] = it }
+            }
+        }
+        if (updates.isNotEmpty()) {
+            _likedMap.value = _likedMap.value + updates
+        }
+    }
+
+    suspend fun toggleFollowArtist(sourceId: String?, artistId: String, currentlyFollowing: Boolean): Boolean {
+        val src = sourceForId(sourceId) ?: activeSource
+        if (!src.can("followArtist") || artistId.isBlank()) return currentlyFollowing
+        val next = !currentlyFollowing
+        return runCatching { src.followArtist(artistId, next) }
+            .fold(
+                onSuccess = {
+                    showToast(if (next) "已关注歌手" else "已取消关注")
+                    next
+                },
+                onFailure = { currentlyFollowing }
+            )
+    }
+
+    suspend fun toggleSaveAlbum(sourceId: String?, album: Album, currentlySaved: Boolean): Boolean {
+        val src = sourceForId(sourceId) ?: activeSource
+        if (!src.can("saveAlbum") || album.id.isBlank()) return currentlySaved
+        val next = !currentlySaved
+        return runCatching { src.saveAlbum(album.id, next) }
+            .fold(
+                onSuccess = {
+                    _savedAlbums.value = if (next) {
+                        listOf(album.copy(saved = true)) + _savedAlbums.value.filterNot { it.id == album.id }
+                    } else {
+                        _savedAlbums.value.filterNot { it.id == album.id }
+                    }
+                    showToast(if (next) "已收藏专辑" else "已取消收藏")
+                    next
+                },
+                onFailure = { currentlySaved }
+            )
+    }
+
+    suspend fun toggleSavePlaylist(sourceId: String?, playlist: Playlist, currentlySaved: Boolean): Boolean {
+        val src = sourceForId(sourceId) ?: activeSource
+        if (!src.can("savePlaylist") || playlist.id.isBlank()) return currentlySaved
+        val next = !currentlySaved
+        return runCatching { src.savePlaylist(playlist.id, next) }
+            .fold(
+                onSuccess = {
+                    _savedPlaylists.value = if (next) {
+                        listOf(playlist.copy(saved = true)) + _savedPlaylists.value.filterNot { it.id == playlist.id }
+                    } else {
+                        _savedPlaylists.value.filterNot { it.id == playlist.id }
+                    }
+                    showToast(if (next) "已收藏歌单" else "已取消收藏")
+                    next
+                },
+                onFailure = { currentlySaved }
+            )
+    }
+
+    suspend fun loadMoreArtistTracks(artistName: String, sourceId: String?, offset: Int): Pair<List<Track>, Boolean> {
+        val src = sourceForId(sourceId) ?: activeSource
+        if (!src.can("search") || artistName.isBlank()) return emptyList<Track>() to false
+        val res = runCatching { src.search(artistName, SearchKind.TRACKS, offset) }.getOrNull()
+            ?: return emptyList<Track>() to false
+        val tracks = res.tracks.orEmpty()
+        return tracks to (res.more == true || tracks.size >= 20)
+    }
+
     suspend fun loadComments(track: Track) {
+        commentsTrack = track
+        commentsOffset = 0
         val src = sourceForId(track.source) ?: activeSource
         if (!src.can("comments")) {
-            _comments.value = emptyList(); _commentTotal.value = 0; return
+            _comments.value = emptyList()
+            _commentTotal.value = 0
+            _commentsHasMore.value = false
+            return
         }
         _isLoadingComments.value = true
         try {
             val page = src.comments(track.id, 0)
-            _comments.value = page.comments.orEmpty()
-            _commentTotal.value = page.total ?: page.comments?.size ?: 0
+            val list = page.comments.orEmpty()
+            _comments.value = list
+            _commentTotal.value = page.total ?: list.size
+            _commentsHasMore.value = page.more == true && list.isNotEmpty()
+            commentsOffset = list.size
         } catch (_: Exception) {
             _comments.value = emptyList()
+            _commentsHasMore.value = false
         } finally {
             _isLoadingComments.value = false
         }
+    }
+
+    suspend fun loadMoreComments() {
+        val track = commentsTrack ?: return
+        if (_isLoadingComments.value || !_commentsHasMore.value) return
+        val src = sourceForId(track.source) ?: activeSource
+        if (!src.can("comments")) return
+        _isLoadingComments.value = true
+        try {
+            val page = src.comments(track.id, commentsOffset)
+            val incoming = page.comments.orEmpty()
+            val seen = _comments.value.map { it.id }.toHashSet()
+            val merged = _comments.value + incoming.filter { it.id.isBlank() || seen.add(it.id) }
+            _comments.value = merged
+            commentsOffset += incoming.size
+            _commentsHasMore.value = page.more == true && incoming.isNotEmpty()
+        } catch (_: Exception) {
+        } finally {
+            _isLoadingComments.value = false
+        }
+    }
+
+    suspend fun toggleLikeComment(comment: Comment) {
+        val track = commentsTrack ?: player.currentTrack.value ?: return
+        val src = sourceForId(track.source) ?: activeSource
+        if (!src.can("likeComment") || comment.id.isBlank()) return
+        val next = !(comment.liked ?: false)
+        runCatching { src.likeComment(track.id, comment.id, next) }.onSuccess {
+            _comments.value = _comments.value.map { c ->
+                if (c.id == comment.id) {
+                    val curLikes = c.likes ?: 0
+                    c.copy(liked = next, likes = (curLikes + if (next) 1 else -1).coerceAtLeast(0))
+                } else c
+            }
+        }
+    }
+
+    suspend fun signOut(pluginId: String) {
+        val src = sourceForId(pluginId) ?: return
+        if (src.can("signOut")) {
+            runCatching { src.signOut() }
+        }
+        _accountsBySource.value = _accountsBySource.value - pluginId
+        showToast("${src.info().name} 已退出登录")
+        if (_activeSourceId.value == pluginId) refreshActiveSource()
+    }
+
+    fun quickStartPlayback(): Boolean {
+        val candidates = _homeBrowse.value?.sections
+            ?.firstOrNull { !it.tracks.isNullOrEmpty() }?.tracks
+            ?.takeIf { it.isNotEmpty() }
+            ?: _recentTracks.value.takeIf { it.isNotEmpty() }
+            ?: _likedTracks.value.takeIf { it.isNotEmpty() }
+            ?: return false
+        player.playQueue(candidates, 0)
+        return true
     }
 
     suspend fun loadAlbumPage(albumId: String, sourceId: String?): AlbumPage? {

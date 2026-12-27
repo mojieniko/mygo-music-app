@@ -8,10 +8,13 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,11 +31,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,6 +60,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
@@ -62,6 +75,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -648,6 +667,7 @@ fun TVGradientPosterCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TVTrackRow(
     track: Track,
@@ -655,7 +675,9 @@ fun TVTrackRow(
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
     showArtwork: Boolean = true,
+    isLiked: Boolean = false,
     accent: Color,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -692,10 +714,19 @@ fun TVTrackRow(
                 shape = shape
             )
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
-            .clickable(
+            .onPreviewKeyEvent { ev ->
+                if (onLongClick != null && ev.type == KeyEventType.KeyDown && ev.key == Key.Menu) {
+                    onLongClick()
+                    true
+                } else {
+                    false
+                }
+            }
+            .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = onClick
+                onClick = onClick,
+                onLongClick = onLongClick
             )
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -760,6 +791,14 @@ fun TVTrackRow(
                     .clip(CircleShape)
                     .background(if (focused) Color.Black.copy(alpha = 0.1f) else Color.White.copy(alpha = 0.12f))
                     .padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+        }
+        if (isLiked) {
+            Icon(
+                Icons.Rounded.Favorite,
+                contentDescription = null,
+                tint = if (focused) accent else accent.copy(alpha = 0.90f),
+                modifier = Modifier.size(14.dp)
             )
         }
         if (track.duration > 0) {
@@ -966,5 +1005,523 @@ fun TVAudioFormatBadge(
             Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = tint, modifier = Modifier.size(12.dp))
         }
         Text(label, color = tint, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+/**
+ * Apple TV 风格液态玻璃分段控制器。
+ */
+@Composable
+fun <T> TVSegmentedControl(
+    options: List<T>,
+    selected: T,
+    accent: Color,
+    embeddedInGlass: Boolean = false,
+    iconFor: ((T) -> ImageVector)? = null,
+    labelFor: (T) -> String,
+    modifier: Modifier = Modifier,
+    onSelect: (T) -> Unit
+) {
+    Row(
+        modifier = modifier
+            .focusGroup()
+            .clip(CircleShape)
+            .background(if (embeddedInGlass) Color.White.copy(alpha = 0.08f) else TVDesign.GlassCapsuleFill)
+            .then(
+                if (embeddedInGlass) Modifier.border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                else Modifier.border(1.dp, TVDesign.GlassTopHighlightBorder, CircleShape)
+            )
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        options.forEach { option ->
+            TVGlassPillTab(
+                title = labelFor(option),
+                icon = iconFor?.invoke(option),
+                selected = (option == selected),
+                accent = accent,
+                onClick = { onSelect(option) }
+            )
+        }
+    }
+}
+
+/**
+ * 带真实颜色圆点的强调色选择胶囊（对齐 Apple tvOS `TVColorSwatchButton`）。
+ */
+@Composable
+fun TVColorSwatchButton(
+    title: String,
+    swatchColor: Color,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        if (focused) 1.06f else 1f,
+        spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+        label = "swatchScale"
+    )
+    val bg = when {
+        focused -> Color.White
+        isSelected -> swatchColor.copy(alpha = 0.24f)
+        else -> Color.White.copy(alpha = 0.09f)
+    }
+    val fg = if (focused) Color.Black else Color.White
+
+    Row(
+        modifier = Modifier
+            .scale(scale)
+            .shadow(if (focused) 10.dp else 0.dp, CircleShape)
+            .clip(CircleShape)
+            .background(bg)
+            .border(
+                width = if (focused) 0.dp else 1.dp,
+                color = when {
+                    focused -> Color.Transparent
+                    isSelected -> swatchColor.copy(alpha = 0.68f)
+                    else -> Color.White.copy(alpha = 0.14f)
+                },
+                shape = CircleShape
+            )
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 13.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(13.dp)
+                .clip(CircleShape)
+                .background(swatchColor)
+                .border(
+                    width = if (isSelected) 1.5.dp else 0.8.dp,
+                    color = if (focused) Color.Black.copy(alpha = 0.22f) else Color.White.copy(alpha = if (isSelected) 0.90f else 0.35f),
+                    shape = CircleShape
+                )
+        )
+        Text(title, color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        if (isSelected) {
+            Icon(
+                Icons.Rounded.Check,
+                contentDescription = null,
+                tint = if (focused) Color.Black else swatchColor,
+                modifier = Modifier.size(13.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Apple TV 原生对称设置开关行。
+ */
+@Composable
+fun TVSettingsToggleRow(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    isOn: Boolean,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        if (focused) 1.02f else 1f,
+        spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium),
+        label = "toggleRowScale"
+    )
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .scale(scale)
+            .shadow(if (focused) 12.dp else 0.dp, shape)
+            .clip(shape)
+            .background(if (focused) Color.White else Color.White.copy(alpha = 0.06f))
+            .border(
+                width = if (focused) 0.dp else 0.8.dp,
+                color = if (focused) Color.Transparent else Color.White.copy(alpha = 0.10f),
+                shape = shape
+            )
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = if (focused) Color.Black else accent, modifier = Modifier.size(19.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, color = if (focused) Color.Black else Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(subtitle, color = if (focused) Color.Black.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.56f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text(
+            text = if (isOn) I18n.t("Enabled") else I18n.t("Disabled"),
+            color = when {
+                focused -> if (isOn) accent else Color.Black.copy(alpha = 0.65f)
+                isOn -> Color.White
+                else -> Color.White.copy(alpha = 0.60f)
+            },
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(
+                    when {
+                        focused -> if (isOn) accent.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.08f)
+                        isOn -> accent
+                        else -> Color.White.copy(alpha = 0.12f)
+                    }
+                )
+                .padding(horizontal = 11.dp, vertical = 4.dp)
+        )
+    }
+}
+
+/**
+ * Apple TV 原生对称设置操作行（左图标标题说明，右当前值与右箭头）。
+ */
+@Composable
+fun TVSettingsActionRow(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    valueText: String,
+    accent: Color,
+    destructive: Boolean = false,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        if (focused) 1.02f else 1f,
+        spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium),
+        label = "actionRowScale"
+    )
+    val shape = RoundedCornerShape(12.dp)
+    val iconTint = when {
+        focused -> if (destructive) Color(0xFFD93025) else Color.Black
+        destructive -> Color(0xFFFF6961)
+        else -> accent
+    }
+    val titleColor = when {
+        focused -> if (destructive) Color(0xFFD93025) else Color.Black
+        else -> Color.White
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .scale(scale)
+            .shadow(if (focused) 12.dp else 0.dp, shape)
+            .clip(shape)
+            .background(if (focused) Color.White else Color.White.copy(alpha = 0.06f))
+            .border(
+                width = if (focused) 0.dp else 0.8.dp,
+                color = if (focused) Color.Transparent else Color.White.copy(alpha = 0.10f),
+                shape = shape
+            )
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(19.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, color = titleColor, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(subtitle, color = if (focused) Color.Black.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.56f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(valueText, color = if (focused) Color.Black.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.72f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = if (focused) Color.Black.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.40f), modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
+/**
+ * 精简「正在播放」悬浮入口胶囊（对齐 Apple tvOS `TVNowPlayingMiniPill`）。
+ */
+@Composable
+fun TVNowPlayingMiniPill(
+    track: Track,
+    isPlaying: Boolean,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        if (focused) 1.05f else 1f,
+        spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+        label = "miniPillScale"
+    )
+    Row(
+        modifier = Modifier
+            .scale(scale)
+            .shadow(if (focused) 12.dp else 4.dp, CircleShape)
+            .clip(CircleShape)
+            .background(if (focused) Color.White else TVDesign.GlassCapsuleFill)
+            .border(
+                width = if (focused) 0.dp else 1.dp,
+                color = if (focused) Color.Transparent else Color.White.copy(alpha = 0.18f),
+                shape = CircleShape
+            )
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(start = 7.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        TVArtworkImage(track.album.imageUrl, size = 26.dp, cornerRadius = 6.dp)
+        Column(modifier = Modifier.width(110.dp)) {
+            Text(track.name, color = if (focused) Color.Black else Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                if (isPlaying) I18n.t("Now Playing") else track.artistNames,
+                color = if (focused) Color.Black.copy(alpha = 0.65f) else accent,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow,
+            contentDescription = null,
+            tint = if (focused) Color.Black else accent,
+            modifier = Modifier.size(14.dp)
+        )
+    }
+}
+
+/**
+ * 柔光圆徽精致空态卡片。
+ */
+@Composable
+fun TVEmptyStateCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 36.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(modifier = Modifier.size(72.dp), contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawCircle(
+                    brush = Brush.radialGradient(listOf(accent.copy(alpha = 0.28f), Color.Transparent)),
+                    radius = size.minDimension * 0.5f
+                )
+            }
+            Icon(icon, contentDescription = null, tint = accent.copy(alpha = 0.92f), modifier = Modifier.size(34.dp))
+        }
+        Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(
+            subtitle,
+            color = Color.White.copy(alpha = 0.58f),
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 36.dp)
+        )
+    }
+}
+
+/**
+ * 液态玻璃二次确认弹窗（默认焦点落取消，防止遥控误按删除/清空）。
+ */
+@Composable
+fun TVConfirmDialog(
+    title: String,
+    message: String,
+    confirmLabel: String,
+    accent: Color,
+    destructive: Boolean = false,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val cancelFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        runCatching { cancelFocus.requestFocus() }
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .width(420.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color(0xF0151821))
+                .border(1.dp, TVDesign.GlassTopHighlightBorder, RoundedCornerShape(18.dp))
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(message, color = Color.White.copy(alpha = 0.72f), fontSize = 13.sp, lineHeight = 19.sp)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)
+            ) {
+                TVActionPillButton(
+                    title = I18n.t("Cancel"),
+                    prominent = false,
+                    accent = accent,
+                    modifier = Modifier.focusRequester(cancelFocus),
+                    onClick = onDismiss
+                )
+                TVActionPillButton(
+                    title = confirmLabel,
+                    prominent = true,
+                    accent = if (destructive) Color(0xFFE53935) else accent,
+                    onClick = {
+                        onConfirm()
+                        onDismiss()
+                    }
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 歌曲长按 / 菜单键弹出的液态玻璃快捷动作菜单。
+ */
+@Composable
+fun TVTrackActionDialog(
+    track: Track,
+    isLiked: Boolean,
+    accent: Color,
+    onPlay: (() -> Unit)? = null,
+    onPlayNext: (() -> Unit)? = null,
+    onEnqueue: (() -> Unit)? = null,
+    onToggleLike: (() -> Unit)? = null,
+    onOpenAlbum: (() -> Unit)? = null,
+    onOpenArtist: (() -> Unit)? = null,
+    onRemoveFromQueue: (() -> Unit)? = null,
+    onDismiss: () -> Unit
+) {
+    val firstFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        runCatching { firstFocus.requestFocus() }
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .width(400.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color(0xF2151821))
+                .border(1.dp, TVDesign.GlassTopHighlightBorder, RoundedCornerShape(18.dp))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                TVArtworkImage(track.album.imageUrl, size = 46.dp, cornerRadius = 8.dp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(track.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(track.artistNames, color = Color.White.copy(alpha = 0.62f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+
+            if (onPlay != null) {
+                TrackMenuItem(I18n.t("Play"), Icons.Rounded.PlayArrow, accent, modifier = Modifier.focusRequester(firstFocus)) {
+                    onPlay(); onDismiss()
+                }
+            }
+            if (onPlayNext != null) {
+                TrackMenuItem(
+                    I18n.t("Play Next"),
+                    Icons.Rounded.QueuePlayNext,
+                    accent,
+                    modifier = if (onPlay == null) Modifier.focusRequester(firstFocus) else Modifier
+                ) {
+                    onPlayNext(); onDismiss()
+                }
+            }
+            if (onEnqueue != null) {
+                TrackMenuItem(I18n.t("Add to Up Next"), Icons.Rounded.PlaylistAdd, accent) {
+                    onEnqueue(); onDismiss()
+                }
+            }
+            if (onToggleLike != null) {
+                TrackMenuItem(
+                    if (isLiked) I18n.t("Unlike") else I18n.t("Like"),
+                    if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    accent
+                ) {
+                    onToggleLike(); onDismiss()
+                }
+            }
+            if (onOpenAlbum != null && track.album.id.isNotBlank()) {
+                TrackMenuItem(I18n.t("Go to Album"), Icons.Rounded.Album, accent) {
+                    onOpenAlbum(); onDismiss()
+                }
+            }
+            if (onOpenArtist != null && track.resolvedArtistsForNavigation.isNotEmpty()) {
+                TrackMenuItem(I18n.t("Go to Artist"), Icons.Rounded.Person, accent) {
+                    onOpenArtist(); onDismiss()
+                }
+            }
+            if (onRemoveFromQueue != null) {
+                TrackMenuItem(I18n.t("Remove from Up Next"), Icons.Rounded.Delete, Color(0xFFFF6961), destructive = true) {
+                    onRemoveFromQueue(); onDismiss()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackMenuItem(
+    title: String,
+    icon: ImageVector,
+    accent: Color,
+    destructive: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val fg = when {
+        focused -> if (destructive) Color(0xFFD93025) else Color.Black
+        destructive -> Color(0xFFFF6961)
+        else -> Color.White
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (focused) Color.White else Color.White.copy(alpha = 0.06f))
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = if (focused) fg else accent, modifier = Modifier.size(18.dp))
+        Text(title, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }

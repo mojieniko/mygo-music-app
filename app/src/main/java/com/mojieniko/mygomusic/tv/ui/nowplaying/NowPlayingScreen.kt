@@ -117,12 +117,17 @@ import com.mojieniko.mygomusic.tv.core.model.RepeatMode
 import com.mojieniko.mygomusic.tv.core.model.StageStyle
 import com.mojieniko.mygomusic.tv.core.model.Track
 import com.mojieniko.mygomusic.tv.core.state.AppState
+import androidx.compose.material.icons.rounded.Forward30
+import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Warning
 import com.mojieniko.mygomusic.tv.ui.components.TVActionPillButton
 import com.mojieniko.mygomusic.tv.ui.components.TVArtworkImage
 import com.mojieniko.mygomusic.tv.ui.components.TVAudioFormatBadge
+import com.mojieniko.mygomusic.tv.ui.components.TVConfirmDialog
 import com.mojieniko.mygomusic.tv.ui.components.TVGlassPillTab
 import com.mojieniko.mygomusic.tv.ui.components.TVLosslessGlyph
 import com.mojieniko.mygomusic.tv.ui.components.TVMetadataLinkPill
+import com.mojieniko.mygomusic.tv.ui.components.TVTrackActionDialog
 import com.mojieniko.mygomusic.tv.ui.components.TVTrackRow
 import com.mojieniko.mygomusic.tv.ui.components.fadingVerticalEdges
 import com.mojieniko.mygomusic.tv.ui.components.rememberArtworkBackdropData
@@ -230,14 +235,14 @@ fun NowPlayingScreen(
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when (selectedPane) {
                     NowPlayingPane.COVER -> CoverHeroPane(appState, cur, accent, onShowSignal = { showSignalPath = true }, onNavigate = onNavigate)
-                    NowPlayingPane.LYRICS -> SplitAnchorPane(appState, cur, accent, onShowSignal = { showSignalPath = true }) {
+                    NowPlayingPane.LYRICS -> SplitAnchorPane(appState, cur, accent, onShowSignal = { showSignalPath = true }, onNavigate = onNavigate) {
                         SynchronizedLyricsPane(appState, cur.compositeKey, accent)
                     }
                     NowPlayingPane.STAGE -> Unit
-                    NowPlayingPane.QUEUE -> SplitAnchorPane(appState, cur, accent, onShowSignal = { showSignalPath = true }) {
-                        QueuePane(appState, accent)
+                    NowPlayingPane.QUEUE -> SplitAnchorPane(appState, cur, accent, onShowSignal = { showSignalPath = true }, onNavigate = onNavigate) {
+                        QueuePane(appState, accent, onNavigate = onNavigate)
                     }
-                    NowPlayingPane.COMMENTS -> SplitAnchorPane(appState, cur, accent, onShowSignal = { showSignalPath = true }) {
+                    NowPlayingPane.COMMENTS -> SplitAnchorPane(appState, cur, accent, onShowSignal = { showSignalPath = true }, onNavigate = onNavigate) {
                         CommentsPane(appState, accent)
                     }
                 }
@@ -427,17 +432,27 @@ private fun CoverHeroPane(
             }
 
             if (!errMsg.isNullOrBlank()) {
-                Text(
-                    errMsg.orEmpty(),
-                    color = Color(0xFFFFC163),
-                    fontSize = 12.sp,
-                    maxLines = 2,
+                Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
                         .background(Color(0x33F55B3D))
-                        .border(1.dp, Color(0x55F55B3D), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                )
+                        .border(1.dp, Color(0x55F55B3D), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(Icons.Rounded.Warning, contentDescription = null, tint = Color(0xFFFFBC42), modifier = Modifier.size(18.dp))
+                    Text(errMsg.orEmpty(), color = Color.White.copy(alpha = 0.94f), fontSize = 12.sp, maxLines = 2, modifier = Modifier.weight(1f))
+                    TVActionPillButton(I18n.t("Retry"), prominent = true, accent = accent) {
+                        appState.player.retryCurrentTrack()
+                    }
+                    if (appState.player.orderedQueue.size > 1) {
+                        TVActionPillButton(I18n.t("Next"), prominent = false, accent = accent) {
+                            appState.player.next()
+                        }
+                    }
+                }
             }
 
             InteractiveProgressBar(appState, track, accent, onShowSignal, compact = false)
@@ -468,6 +483,21 @@ private fun CoverHeroPane(
                     ) { appState.player.cycleRepeat() }
                 }
             }
+
+            if (track.isEpisode) {
+                val dur = appState.player.durationSec.collectAsState().value.let { if (it > 0) it else track.durationSeconds }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
+                ) {
+                    TVActionPillButton("-15s", Icons.Rounded.Replay10, prominent = false, accent = accent) {
+                        appState.player.seek((appState.player.livePlaybackPosition() - 15.0).coerceAtLeast(0.0))
+                    }
+                    TVActionPillButton("+30s", Icons.Rounded.Forward30, prominent = false, accent = accent) {
+                        appState.player.seek((appState.player.livePlaybackPosition() + 30.0).coerceAtMost(dur))
+                    }
+                }
+            }
         }
     }
 }
@@ -478,6 +508,7 @@ private fun SplitAnchorPane(
     track: Track,
     accent: Color,
     onShowSignal: () -> Unit,
+    onNavigate: (TVRoute) -> Unit,
     content: @Composable () -> Unit
 ) {
     val isPlaying by appState.player.isPlaying.collectAsState()
@@ -513,9 +544,20 @@ private fun SplitAnchorPane(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(track.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(track.artistNames, color = Color.White.copy(alpha = 0.68f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val firstArtist = track.resolvedArtistsForNavigation.firstOrNull()
+                    if (firstArtist != null) {
+                        TVMetadataLinkPill(
+                            title = track.artistNames,
+                            tint = Color.White.copy(alpha = 0.78f),
+                            compact = true
+                        ) {
+                            onNavigate(TVRoute.ArtistDetail(firstArtist, track.source))
+                        }
+                    } else {
+                        Text(track.artistNames, color = Color.White.copy(alpha = 0.68f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
                 CircleIconBtn(if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, isLiked, accent, 32.dp) {
                     scope.launch { appState.toggleLike(track) }
@@ -998,18 +1040,21 @@ private fun LyricLineRow(
 }
 
 @Composable
-private fun QueuePane(appState: AppState, accent: Color) {
+private fun QueuePane(appState: AppState, accent: Color, onNavigate: (TVRoute) -> Unit) {
     val queue = appState.player.orderedQueue
     val curOrderIdx by appState.player.currentOrderIndex.collectAsState()
     val isPlaying by appState.player.isPlaying.collectAsState()
+    val likedMap by appState.likedMap.collectAsState()
+    val scope = rememberCoroutineScope()
+    var showClearConfirm by remember { mutableStateOf(false) }
+    var menuTarget by remember { mutableStateOf<Pair<Int, Track>?>(null) }
 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("${I18n.t("Up Next")} · ${queue.size}", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             if (queue.size > 1) {
                 TVActionPillButton(I18n.t("Clear Queue"), prominent = false, accent = accent) {
-                    appState.player.clearQueueKeepingCurrent()
-                    appState.showToast(I18n.t("Queue Cleared"))
+                    showClearConfirm = true
                 }
             }
         }
@@ -1019,11 +1064,53 @@ private fun QueuePane(appState: AppState, accent: Color) {
             modifier = Modifier.fillMaxSize().fadingVerticalEdges(0.04f, 0.14f)
         ) {
             itemsIndexed(queue) { idx, tr ->
-                TVTrackRow(tr, index = idx, isCurrent = (idx == curOrderIdx), isPlaying = isPlaying, accent = accent) {
+                TVTrackRow(
+                    track = tr,
+                    index = idx,
+                    isCurrent = (idx == curOrderIdx),
+                    isPlaying = isPlaying,
+                    isLiked = likedMap[tr.compositeKey] == true,
+                    accent = accent,
+                    onLongClick = { menuTarget = idx to tr }
+                ) {
                     appState.player.jumpToOrderIndex(idx)
                 }
             }
         }
+    }
+
+    if (showClearConfirm) {
+        TVConfirmDialog(
+            title = I18n.t("Clear Queue"),
+            message = "确定清空待播清单中的其他歌曲吗？当前正在播放的曲目将保留。",
+            confirmLabel = I18n.t("Clear Queue"),
+            accent = accent,
+            destructive = true,
+            onConfirm = {
+                appState.player.clearQueueKeepingCurrent()
+                appState.showToast(I18n.t("Queue Cleared"))
+            },
+            onDismiss = { showClearConfirm = false }
+        )
+    }
+
+    menuTarget?.let { (idx, tr) ->
+        TVTrackActionDialog(
+            track = tr,
+            isLiked = likedMap[tr.compositeKey] == true,
+            accent = accent,
+            onPlay = { appState.player.jumpToOrderIndex(idx) },
+            onToggleLike = { scope.launch { appState.toggleLike(tr) } },
+            onOpenAlbum = tr.album.id.takeIf { it.isNotBlank() }?.let { { onNavigate(TVRoute.AlbumDetail(tr.album, tr.source)) } },
+            onOpenArtist = tr.resolvedArtistsForNavigation.firstOrNull()?.let { ar -> { onNavigate(TVRoute.ArtistDetail(ar, tr.source)) } },
+            onRemoveFromQueue = if (idx != curOrderIdx) {
+                {
+                    appState.player.removeFromQueue(idx)
+                    appState.showToast(I18n.t("Removed from Up Next"))
+                }
+            } else null,
+            onDismiss = { menuTarget = null }
+        )
     }
 }
 
@@ -1032,6 +1119,8 @@ private fun CommentsPane(appState: AppState, accent: Color) {
     val comments by appState.comments.collectAsState()
     val total by appState.commentTotal.collectAsState()
     val loading by appState.isLoadingComments.collectAsState()
+    val hasMore by appState.commentsHasMore.collectAsState()
+    val scope = rememberCoroutineScope()
 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("${I18n.t("Comments")}${if (total > 0) " · $total" else ""}", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -1050,6 +1139,7 @@ private fun CommentsPane(appState: AppState, accent: Color) {
                 itemsIndexed(comments) { _, c ->
                     var focused by remember { mutableStateOf(false) }
                     val shape = RoundedCornerShape(14.dp)
+                    val isCommentLiked = c.liked == true
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1064,7 +1154,9 @@ private fun CommentsPane(appState: AppState, accent: Color) {
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
-                            ) {}
+                            ) {
+                                scope.launch { appState.toggleLikeComment(c) }
+                            }
                             .padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -1083,14 +1175,37 @@ private fun CommentsPane(appState: AppState, accent: Color) {
                             Text(c.author, color = Color.White.copy(alpha = 0.68f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                             Spacer(Modifier.weight(1f))
                             val likes = c.likes ?: 0
-                            if (likes > 0) {
+                            if (likes > 0 || isCommentLiked) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Icon(Icons.Rounded.ThumbUp, contentDescription = null, tint = accent.copy(alpha = 0.85f), modifier = Modifier.size(12.dp))
-                                    Text("$likes", color = Color.White.copy(alpha = 0.62f), fontSize = 11.sp)
+                                    Icon(
+                                        Icons.Rounded.ThumbUp,
+                                        contentDescription = null,
+                                        tint = if (isCommentLiked) accent else Color.White.copy(alpha = 0.56f),
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        "$likes",
+                                        color = if (isCommentLiked) accent else Color.White.copy(alpha = 0.62f),
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isCommentLiked) FontWeight.Bold else FontWeight.Normal
+                                    )
                                 }
+                            }
+                        }
+                    }
+                }
+                if (hasMore) {
+                    item {
+                        Box(modifier = Modifier.fillMaxWidth().padding(top = 6.dp), contentAlignment = Alignment.Center) {
+                            TVActionPillButton(
+                                title = if (loading) I18n.t("Loading…") else I18n.t("Load More"),
+                                prominent = false,
+                                accent = accent
+                            ) {
+                                scope.launch { appState.loadMoreComments() }
                             }
                         }
                     }

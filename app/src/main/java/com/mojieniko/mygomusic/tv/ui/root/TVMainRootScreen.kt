@@ -16,13 +16,22 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.ui.draw.shadow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -258,17 +267,26 @@ fun TVMainRootScreen(
             }
         }
 
-        // 底部 Toast
-        if (!toast.isNullOrBlank()) {
-            Box(
+        // 底部液态玻璃 Toast
+        AnimatedVisibility(
+            visible = !toast.isNullOrBlank(),
+            enter = fadeIn() + slideInVertically { it / 2 },
+            exit = fadeOut() + slideOutVertically { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 26.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 26.dp)
+                    .shadow(14.dp, CircleShape)
                     .clip(CircleShape)
-                    .background(Color(0xE81C1C22))
-                    .border(1.dp, TVDesign.GlassBorder, CircleShape)
+                    .background(Color(0xE8161922))
+                    .border(1.dp, TVDesign.GlassTopHighlightBorder, CircleShape)
                     .padding(horizontal = 20.dp, vertical = 10.dp)
             ) {
+                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
                 Text(toast.orEmpty(), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
         }

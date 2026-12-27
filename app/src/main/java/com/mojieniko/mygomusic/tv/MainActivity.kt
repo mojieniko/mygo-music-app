@@ -37,11 +37,19 @@ class MainActivity : ComponentActivity() {
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                    myGoApp.playerEngine.togglePlay()
+                    if (myGoApp.playerEngine.currentTrack.value != null) {
+                        myGoApp.playerEngine.togglePlay()
+                    } else {
+                        myGoApp.appState.quickStartPlayback()
+                    }
                     return true
                 }
                 KeyEvent.KEYCODE_MEDIA_PLAY -> {
-                    if (!myGoApp.playerEngine.isPlaying.value) myGoApp.playerEngine.togglePlay()
+                    if (myGoApp.playerEngine.currentTrack.value == null) {
+                        myGoApp.appState.quickStartPlayback()
+                    } else if (!myGoApp.playerEngine.isPlaying.value) {
+                        myGoApp.playerEngine.togglePlay()
+                    }
                     return true
                 }
                 KeyEvent.KEYCODE_MEDIA_PAUSE -> {

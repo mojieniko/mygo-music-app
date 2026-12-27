@@ -962,6 +962,12 @@ class QuickJSPluginSource(
         return json.decodeFromString<List<Playlist>>(raw).map { it.copy(tracks = stampTracks(it.tracks)) }
     }
 
+    override suspend fun savedPlaylists(): List<Playlist> {
+        if (!can("savedPlaylists")) return emptyList()
+        val raw = callJsJson("savedPlaylists") ?: return emptyList()
+        return json.decodeFromString<List<Playlist>>(raw).map { it.copy(tracks = stampTracks(it.tracks)) }
+    }
+
     override suspend fun playlist(id: String): Playlist {
         val raw = callJsJson("playlist", mapOf("id" to id)) ?: throw SourceError.Unavailable("Empty playlist")
         return json.decodeFromString<Playlist>(raw).let { it.copy(tracks = stampTracks(it.tracks)) }

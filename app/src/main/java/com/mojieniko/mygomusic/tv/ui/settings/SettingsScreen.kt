@@ -18,17 +18,34 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.QrCode
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -58,7 +75,12 @@ import com.mojieniko.mygomusic.tv.core.model.I18n
 import com.mojieniko.mygomusic.tv.core.model.StageStyle
 import com.mojieniko.mygomusic.tv.core.state.AppState
 import com.mojieniko.mygomusic.tv.ui.components.TVActionPillButton
+import com.mojieniko.mygomusic.tv.ui.components.TVColorSwatchButton
+import com.mojieniko.mygomusic.tv.ui.components.TVConfirmDialog
 import com.mojieniko.mygomusic.tv.ui.components.TVQRCodeView
+import com.mojieniko.mygomusic.tv.ui.components.TVSegmentedControl
+import com.mojieniko.mygomusic.tv.ui.components.TVSettingsActionRow
+import com.mojieniko.mygomusic.tv.ui.components.TVSettingsToggleRow
 import com.mojieniko.mygomusic.tv.ui.library.SidebarItemRow
 import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
 import kotlinx.coroutines.launch
@@ -106,8 +128,8 @@ fun SettingsScreen(
                 .fillMaxHeight()
                 .focusGroup()
                 .clip(RoundedCornerShape(16.dp))
-                .background(TVDesign.GlassSurface)
-                .border(1.dp, TVDesign.GlassBorder, RoundedCornerShape(16.dp))
+                .background(TVDesign.GlassCapsuleFill)
+                .border(1.dp, TVDesign.GlassTopHighlightBorder, RoundedCornerShape(16.dp))
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -150,7 +172,10 @@ private fun InstalledPluginsPane(appState: AppState, accent: Color, onOpenCompan
     val accounts by appState.accountsBySource.collectAsState()
     val activeId by appState.activeSourceId.collectAsState()
     val failures by appState.pluginLoadFailures.collectAsState()
+    val scope = rememberCoroutineScope()
     var expandedPluginId by remember { mutableStateOf<String?>(null) }
+    var pendingRemove by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingSignOut by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     LazyColumn(
         contentPadding = PaddingValues(top = 6.dp, bottom = TVDesign.BottomInset),
@@ -163,8 +188,8 @@ private fun InstalledPluginsPane(appState: AppState, accent: Color, onOpenCompan
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(TVDesign.GlassSurface)
-                        .border(1.dp, TVDesign.GlassBorder, RoundedCornerShape(14.dp))
+                        .background(TVDesign.GlassCapsuleFill)
+                        .border(1.dp, TVDesign.GlassTopHighlightBorder, RoundedCornerShape(14.dp))
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -183,8 +208,8 @@ private fun InstalledPluginsPane(appState: AppState, accent: Color, onOpenCompan
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(if (active) accent.copy(alpha = 0.16f) else TVDesign.GlassSurface)
-                        .border(1.dp, TVDesign.GlassBorder, RoundedCornerShape(14.dp))
+                        .background(if (active) accent.copy(alpha = 0.16f) else TVDesign.GlassCapsuleFill)
+                        .border(1.dp, TVDesign.GlassTopHighlightBorder, RoundedCornerShape(14.dp))
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -208,7 +233,13 @@ private fun InstalledPluginsPane(appState: AppState, accent: Color, onOpenCompan
                             TVActionPillButton(I18n.t("Switch Source"), prominent = true, accent = accent) { appState.switchSource(info.id) }
                         }
                         if (p.can("signIn")) {
-                            TVActionPillButton(I18n.t("Sign In"), prominent = acc == null, accent = accent) { appState.startSignIn(info.id) }
+                            if (acc == null) {
+                                TVActionPillButton(I18n.t("Sign In"), prominent = true, accent = accent) { appState.startSignIn(info.id) }
+                            } else {
+                                TVActionPillButton("退出登录", Icons.Rounded.Logout, prominent = false, accent = accent) {
+                                    pendingSignOut = info.id to info.name
+                                }
+                            }
                         }
                         if (!info.settings.isNullOrEmpty()) {
                             TVActionPillButton(
@@ -223,7 +254,7 @@ private fun InstalledPluginsPane(appState: AppState, accent: Color, onOpenCompan
                             appState.togglePlugin(info.id, !enabled)
                         }
                         TVActionPillButton(I18n.t("Remove"), Icons.Rounded.Delete, prominent = false, accent = Color.Red) {
-                            appState.removePlugin(info.id)
+                            pendingRemove = info.id to info.name
                         }
                     }
                     if (expandedPluginId == info.id && !info.settings.isNullOrEmpty()) {
@@ -256,15 +287,14 @@ private fun InstalledPluginsPane(appState: AppState, accent: Color, onOpenCompan
                 }
             }
         }
-        // 内置本地音源卡
         item {
             val isLocalActive = activeId == LocalMusicSource.SOURCE_ID
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(if (isLocalActive) accent.copy(alpha = 0.16f) else TVDesign.GlassSurface)
-                    .border(1.dp, TVDesign.GlassBorder, RoundedCornerShape(14.dp))
+                    .background(if (isLocalActive) accent.copy(alpha = 0.16f) else TVDesign.GlassCapsuleFill)
+                    .border(1.dp, TVDesign.GlassTopHighlightBorder, RoundedCornerShape(14.dp))
                     .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -289,18 +319,58 @@ private fun InstalledPluginsPane(appState: AppState, accent: Color, onOpenCompan
             }
         }
     }
+
+    pendingRemove?.let { (pid, name) ->
+        TVConfirmDialog(
+            title = "移除插件",
+            message = "确定要移除「$name」吗？移除后相关登录态将被清除。",
+            confirmLabel = I18n.t("Remove"),
+            accent = accent,
+            destructive = true,
+            onConfirm = { appState.removePlugin(pid) },
+            onDismiss = { pendingRemove = null }
+        )
+    }
+
+    pendingSignOut?.let { (pid, name) ->
+        TVConfirmDialog(
+            title = "退出登录",
+            message = "确定退出「$name」的当前账号吗？",
+            confirmLabel = "退出登录",
+            accent = accent,
+            destructive = true,
+            onConfirm = { scope.launch { appState.signOut(pid) } },
+            onDismiss = { pendingSignOut = null }
+        )
+    }
 }
 
 @Composable
 private fun PluginStorePane(appState: AppState, accent: Color) {
     val entries by appState.communityPlugins.collectAsState()
     val installing by appState.isInstallingPlugin.collectAsState()
+    val loading by appState.isLoadingCommunity.collectAsState()
+    val installError by appState.installError.collectAsState()
     val origins by appState.pluginOrigins.collectAsState()
     val scope = rememberCoroutineScope()
+    val keyboard = LocalSoftwareKeyboardController.current
+    var repoInput by remember { mutableStateOf("") }
+    var editingRepo by remember { mutableStateOf(false) }
+    var repoFocused by remember { mutableStateOf(false) }
+    val repoFocusReq = remember { FocusRequester() }
+
+    LaunchedEffect(editingRepo) {
+        if (editingRepo) {
+            runCatching { repoFocusReq.requestFocus() }
+            keyboard?.show()
+        } else {
+            keyboard?.hide()
+        }
+    }
 
     LazyColumn(
         contentPadding = PaddingValues(top = 6.dp, bottom = TVDesign.BottomInset),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -310,31 +380,124 @@ private fun PluginStorePane(appState: AppState, accent: Color) {
                 }
             }
         }
-        items(entries) { entry ->
-            val installed = origins.values.any { it.repo.equals(entry.repo, ignoreCase = true) }
-            Row(
+        item {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(TVDesign.GlassSurface)
-                    .border(1.dp, TVDesign.GlassBorder, RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(TVDesign.GlassCapsuleFill)
+                    .border(1.dp, TVDesign.GlassTopHighlightBorder, RoundedCornerShape(14.dp))
                     .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("${entry.shortName}  ★ ${entry.stars}", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Text(entry.repo, color = Color.White.copy(alpha = 0.55f), fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-                    if (entry.description.isNotBlank()) {
-                        Text(entry.description, color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, maxLines = 2)
+                Text("从 GitHub 手动安装", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (repoFocused && !editingRepo) Color.White.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.09f))
+                            .border(
+                                1.dp,
+                                if (editingRepo) accent else if (repoFocused) Color.White else Color.White.copy(alpha = 0.16f),
+                                RoundedCornerShape(10.dp)
+                            )
+                            .then(
+                                if (!editingRepo) Modifier
+                                    .onFocusChanged { repoFocused = it.isFocused || it.hasFocus }
+                                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                                        editingRepo = true
+                                    }
+                                else Modifier
+                            )
+                            .padding(horizontal = 12.dp, vertical = 9.dp)
+                    ) {
+                        if (editingRepo) {
+                            BasicTextField(
+                                value = repoInput,
+                                onValueChange = { repoInput = it },
+                                singleLine = true,
+                                textStyle = TextStyle(color = Color.White, fontSize = 13.sp, fontFamily = FontFamily.Monospace),
+                                cursorBrush = SolidColor(accent),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { editingRepo = false; keyboard?.hide() }),
+                                modifier = Modifier.fillMaxWidth().focusRequester(repoFocusReq)
+                            )
+                        } else if (repoInput.isBlank()) {
+                            Text("owner/repo（按确认键输入仓库地址）", color = Color.White.copy(alpha = 0.48f), fontSize = 12.sp)
+                        } else {
+                            Text(repoInput, color = Color.White, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
+                        }
+                    }
+                    TVActionPillButton(
+                        title = if (installing) I18n.t("Installing…") else I18n.t("Install"),
+                        prominent = true,
+                        accent = accent
+                    ) {
+                        val target = repoInput.trim()
+                        if (target.isNotEmpty()) {
+                            editingRepo = false
+                            scope.launch {
+                                appState.installPluginFromGitHub(target).onSuccess { repoInput = "" }
+                            }
+                        }
                     }
                 }
-                TVActionPillButton(
-                    title = if (installed) I18n.t("Installed") else if (installing) I18n.t("Installing…") else I18n.t("Install"),
-                    prominent = !installed,
-                    accent = accent
+                if (!installError.isNullOrBlank()) {
+                    Text(installError.orEmpty(), color = Color(0xFFFF6961), fontSize = 11.sp)
+                }
+            }
+        }
+        if (loading && entries.isEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier.padding(vertical = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    scope.launch { appState.installPluginFromGitHub(entry.repo) }
+                    CircularProgressIndicator(color = accent, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text(I18n.t("Loading…"), color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+                }
+            }
+        } else {
+            entries.chunked(2).forEach { pair ->
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        pair.forEach { entry ->
+                            val installed = origins.values.any { it.repo.equals(entry.repo, ignoreCase = true) }
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(TVDesign.GlassCapsuleFill)
+                                    .border(1.dp, TVDesign.GlassTopHighlightBorder, RoundedCornerShape(14.dp))
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(entry.shortName, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+                                    Text("★ ${entry.stars}", color = Color(0xFFFFD60A), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                Text(entry.repo, color = Color.White.copy(alpha = 0.55f), fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (entry.description.isNotBlank()) {
+                                    Text(entry.description, color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                                Spacer(Modifier.height(2.dp))
+                                TVActionPillButton(
+                                    title = if (installed) I18n.t("Installed") else if (installing) I18n.t("Installing…") else I18n.t("Install"),
+                                    prominent = !installed,
+                                    accent = accent
+                                ) {
+                                    scope.launch { appState.installPluginFromGitHub(entry.repo) }
+                                }
+                            }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
                 }
             }
         }
@@ -355,34 +518,73 @@ private fun CompanionPane(companion: TVCompanionServer, accent: Color) {
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .background(TVDesign.GlassSurface)
-                .border(1.dp, TVDesign.GlassBorder, RoundedCornerShape(16.dp))
+                .background(TVDesign.GlassCapsuleFill)
+                .border(1.dp, TVDesign.GlassTopHighlightBorder, RoundedCornerShape(16.dp))
                 .padding(20.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(24.dp)
         ) {
             if (st.isRunning) {
-                TVQRCodeView(st.baseURLString, size = 166.dp)
+                TVQRCodeView(st.baseURLString, size = 168.dp)
             } else {
                 Box(
-                    modifier = Modifier.size(166.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.08f)),
+                    modifier = Modifier.size(168.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.08f)),
                     contentAlignment = Alignment.Center
                 ) { Text(I18n.t("Companion Stopped"), color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp) }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
-                Text(
-                    if (st.isRunning) I18n.t("Companion Running") else I18n.t("Companion Stopped"),
-                    color = if (st.isRunning) Color(0xFF30D158) else Color(0xFFFF9F0A),
-                    fontSize = 16.sp, fontWeight = FontWeight.Bold
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(if (st.isRunning) Color(0xFF30D158) else Color(0xFFFF9F0A))
+                    )
+                    Text(
+                        if (st.isRunning) I18n.t("Companion Running") else I18n.t("Companion Stopped"),
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (st.isRunning && st.token.isNotBlank()) {
+                        Text(
+                            "${I18n.t("Pairing Code")}: ${st.token}",
+                            color = Color.White.copy(alpha = 0.88f),
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.12f))
+                                .padding(horizontal = 10.dp, vertical = 3.dp)
+                        )
+                    }
+                }
                 if (st.isRunning) {
-                    Text(st.baseURLString, color = accent, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
-                    Text("${I18n.t("Pairing Code")}: ${st.token}", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+                    Text(
+                        st.baseURLString,
+                        color = accent,
+                        fontSize = 13.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color.Black.copy(alpha = 0.34f))
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
                 } else if (!st.lastError.isNullOrBlank()) {
                     Text(st.lastError.orEmpty(), color = Color(0xFFFF9F0A), fontSize = 11.sp)
                 }
-                Text("• ${I18n.t("TV Companion Sync Tip")}", color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp)
-                Text("• ${I18n.t("Companion Step 1")}", color = Color.White.copy(alpha = 0.65f), fontSize = 11.sp)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Rounded.Wifi, contentDescription = null, tint = Color.White.copy(alpha = 0.72f), modifier = Modifier.size(13.dp))
+                        Text(I18n.t("Companion Step 1"), color = Color.White.copy(alpha = 0.74f), fontSize = 11.sp)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Rounded.QrCode, contentDescription = null, tint = Color.White.copy(alpha = 0.72f), modifier = Modifier.size(13.dp))
+                        Text(I18n.t("TV Companion Sync Tip"), color = Color.White.copy(alpha = 0.74f), fontSize = 11.sp)
+                    }
+                }
                 if (lastMsg.isNotBlank()) {
                     Text(lastMsg, color = Color(0xFF56E08F), fontSize = 11.sp)
                 }
@@ -406,33 +608,67 @@ private fun PlaybackPane(appState: AppState, accent: Color) {
     val settings by appState.settings.collectAsState()
     val isPlaying by appState.player.isPlaying.collectAsState()
     var cacheBytes by remember { mutableStateOf(appState.player.usedCacheBytes()) }
+    var showClearCacheConfirm by remember { mutableStateOf(false) }
     val cacheMb = "%.1f MB".format(cacheBytes / (1024.0 * 1024.0))
 
     Column(modifier = Modifier.fillMaxSize().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text(I18n.t("Audio Quality"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Text(I18n.t("Streaming Quality"), color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AudioQuality.entries.forEach { q ->
-                TVActionPillButton(I18n.t(q.labelKey), prominent = (q == settings.wifiQuality), accent = accent) {
-                    appState.updateSettings { it.copy(wifiQuality = q, quality = q) }
-                    if (isPlaying) {
-                        appState.showToast("已切换音质，下一首或重播生效")
-                    }
-                }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(TVDesign.GlassCapsuleFill)
+                .border(1.dp, TVDesign.GlassTopHighlightBorder, RoundedCornerShape(16.dp))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text(I18n.t("Streaming Quality"), color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            TVSegmentedControl(
+                options = AudioQuality.entries,
+                selected = settings.wifiQuality,
+                accent = accent,
+                embeddedInGlass = true,
+                labelFor = { I18n.t(it.labelKey) }
+            ) { q ->
+                appState.updateSettings { it.copy(wifiQuality = q, quality = q) }
+                if (isPlaying) appState.showToast("已切换音质，下一首或重播生效")
+            }
+            TVSettingsToggleRow(
+                title = I18n.t("Gapless Playback"),
+                subtitle = "提前预缓冲下一首音频，实现曲目之间零停顿无缝衔接",
+                icon = Icons.Rounded.GraphicEq,
+                isOn = settings.gaplessPlayback,
+                accent = accent
+            ) {
+                appState.updateSettings { it.copy(gaplessPlayback = !it.gaplessPlayback) }
+            }
+            TVSettingsActionRow(
+                title = I18n.t("Clear Audio Cache"),
+                subtitle = "清除已缓存的音频分段以释放电视存储空间",
+                icon = Icons.Rounded.Delete,
+                valueText = cacheMb,
+                accent = accent,
+                destructive = true
+            ) {
+                showClearCacheConfirm = true
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TVActionPillButton(
-                "${I18n.t("Gapless Playback")}: ${if (settings.gaplessPlayback) I18n.t("Enabled") else I18n.t("Disabled")}",
-                prominent = settings.gaplessPlayback,
-                accent = accent
-            ) { appState.updateSettings { it.copy(gaplessPlayback = !it.gaplessPlayback) } }
-            TVActionPillButton("${I18n.t("Clear Audio Cache")} ($cacheMb)", Icons.Rounded.Delete, prominent = false, accent = Color.Red) {
+    }
+
+    if (showClearCacheConfirm) {
+        TVConfirmDialog(
+            title = I18n.t("Clear Audio Cache"),
+            message = "确定清除全部 $cacheMb 的音频缓存吗？",
+            confirmLabel = I18n.t("Clear Audio Cache"),
+            accent = accent,
+            destructive = true,
+            onConfirm = {
                 appState.player.clearCache()
                 cacheBytes = appState.player.usedCacheBytes()
                 appState.showToast(I18n.t("Cache cleared"))
-            }
-        }
+            },
+            onDismiss = { showClearCacheConfirm = false }
+        )
     }
 }
 
@@ -440,40 +676,70 @@ private fun PlaybackPane(appState: AppState, accent: Color) {
 private fun AppearancePane(appState: AppState, accent: Color) {
     val settings by appState.settings.collectAsState()
 
-    Column(modifier = Modifier.fillMaxSize().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text(I18n.t("Appearance"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Text(I18n.t("Accent Color"), color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AccentColorPreset.entries.forEach { p ->
-                TVActionPillButton(I18n.t(p.labelKey), prominent = (p == settings.accentPreset), accent = TVDesign.accentColor(p)) {
-                    appState.updateSettings { it.copy(accentPreset = p) }
+    LazyColumn(
+        contentPadding = PaddingValues(top = 6.dp, bottom = TVDesign.BottomInset),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item { Text(I18n.t("Appearance"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(TVDesign.GlassCapsuleFill)
+                    .border(1.dp, TVDesign.GlassTopHighlightBorder, RoundedCornerShape(16.dp))
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(I18n.t("Accent Color"), color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AccentColorPreset.entries.forEach { p ->
+                        TVColorSwatchButton(
+                            title = I18n.t(p.labelKey),
+                            swatchColor = TVDesign.accentColor(p),
+                            isSelected = (p == settings.accentPreset)
+                        ) {
+                            appState.updateSettings { it.copy(accentPreset = p) }
+                        }
+                    }
                 }
-            }
-        }
-        Text(I18n.t("Stage Style"), color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StageStyle.entries.forEach { s ->
-                TVActionPillButton(I18n.t(s.labelKey), prominent = (s == settings.stageStyle), accent = accent) {
+                Text(I18n.t("Stage Style"), color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                TVSegmentedControl(
+                    options = StageStyle.entries,
+                    selected = settings.stageStyle,
+                    accent = accent,
+                    embeddedInGlass = true,
+                    iconFor = { Icons.Rounded.AutoAwesome },
+                    labelFor = { I18n.t(it.labelKey) }
+                ) { s ->
                     appState.updateSettings { it.copy(stageStyle = s) }
                 }
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TVActionPillButton(
-                "${I18n.t("Stage Sparks")}: ${if (settings.stageSparks) I18n.t("Enabled") else I18n.t("Disabled")}",
-                prominent = settings.stageSparks,
-                accent = accent
-            ) { appState.updateSettings { it.copy(stageSparks = !it.stageSparks) } }
-            TVActionPillButton(
-                "${I18n.t("Reduced Effects")}: ${if (settings.reducedEffects) I18n.t("Enabled") else I18n.t("Disabled")}",
-                prominent = settings.reducedEffects,
-                accent = accent
-            ) { appState.updateSettings { it.copy(reducedEffects = !it.reducedEffects) } }
-        }
-        Text(I18n.t("Language"), color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AppLanguage.entries.forEach { lang ->
-                TVActionPillButton(lang.displayName, prominent = (lang == settings.language), accent = accent) {
+                TVSettingsToggleRow(
+                    title = I18n.t("Stage Sparks"),
+                    subtitle = "在律动舞台起唱瞬间绽放放射状光束火花",
+                    icon = Icons.Rounded.AutoAwesome,
+                    isOn = settings.stageSparks,
+                    accent = accent
+                ) {
+                    appState.updateSettings { it.copy(stageSparks = !it.stageSparks) }
+                }
+                TVSettingsToggleRow(
+                    title = I18n.t("Reduced Effects"),
+                    subtitle = "为老旧电视盒子减少额外动画与粒子渲染开销",
+                    icon = Icons.Rounded.Speed,
+                    isOn = settings.reducedEffects,
+                    accent = accent
+                ) {
+                    appState.updateSettings { it.copy(reducedEffects = !it.reducedEffects) }
+                }
+                Text(I18n.t("Language"), color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                TVSegmentedControl(
+                    options = AppLanguage.entries,
+                    selected = settings.language,
+                    accent = accent,
+                    embeddedInGlass = true,
+                    labelFor = { it.displayName }
+                ) { lang ->
                     appState.updateSettings { it.copy(language = lang) }
                 }
             }

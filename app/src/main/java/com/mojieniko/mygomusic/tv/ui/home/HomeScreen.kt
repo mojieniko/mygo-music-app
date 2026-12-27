@@ -68,6 +68,11 @@ import com.mojieniko.mygomusic.tv.ui.components.TVActionPillButton
 import com.mojieniko.mygomusic.tv.ui.components.TVArtworkImage
 import com.mojieniko.mygomusic.tv.ui.components.TVGradientPosterCard
 import com.mojieniko.mygomusic.tv.ui.components.TVPosterCard
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Mic
+import com.mojieniko.mygomusic.tv.ui.components.TVTrackActionDialog
 import com.mojieniko.mygomusic.tv.ui.components.TVSectionHeader
 import com.mojieniko.mygomusic.tv.ui.components.TVTrackRow
 import com.mojieniko.mygomusic.tv.ui.components.rememberArtworkBackdropData
@@ -102,12 +107,19 @@ fun HomeScreen(
     val myPlaylists by appState.myPlaylists.collectAsState()
     val savedAlbums by appState.savedAlbums.collectAsState()
     val stations by appState.stations.collectAsState()
+    val shows by appState.shows.collectAsState()
+    val likedMap by appState.likedMap.collectAsState()
     val settings by appState.settings.collectAsState()
     val currentTrack by appState.player.currentTrack.collectAsState()
     val isPlaying by appState.player.isPlaying.collectAsState()
     val queue by appState.player.queue.collectAsState()
     val accent = TVDesign.accentColor(settings.accentPreset)
     val scope = rememberCoroutineScope()
+    var menuTrack by remember { mutableStateOf<Pair<List<Track>, Int>?>(null) }
+
+    val customNavItems = remember(homeBrowse, settings.source) {
+        appState.activeSource.info().navigation.orEmpty().filter { !it.page.isNullOrBlank() }
+    }
 
     val leadPair = remember(homeBrowse, recentTracks, likedTracks) {
         val secs = homeBrowse?.sections.orEmpty()
@@ -157,6 +169,32 @@ fun HomeScreen(
                         )
                     }
                 )
+            }
+        }
+
+        // 1.5 插件自定义导航「探索」横排
+        if (customNavItems.isNotEmpty()) {
+            item(key = "explore-nav") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TVSectionHeader(I18n.t("Explore"))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(customNavItems) { nav ->
+                            val pageId = nav.page.orEmpty()
+                            val label = nav.title?.takeIf { it.isNotBlank() } ?: pageId
+                            TVActionPillButton(
+                                title = label,
+                                icon = Icons.Rounded.Explore,
+                                prominent = false,
+                                accent = accent
+                            ) {
+                                onNavigate(TVRoute.BrowsePage(pageId, label))
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -226,6 +264,8 @@ fun HomeScreen(
                             appState.player.playQueue(list, i)
                             onOpenNowPlaying()
                         },
+                        likedKeys = likedMap,
+                        onTrackLongClick = { list, i -> menuTrack = list to i },
                         onNavigate = onNavigate
                     )
                 }
@@ -291,6 +331,41 @@ fun HomeScreen(
                     }
                 }
             }
+        }
+        if (shows.isNotEmpty() && sections.none { !it.shows.isNullOrEmpty() }) {
+            item(key = "shows-shelf") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TVSectionHeader(I18n.t("Podcasts"))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
+                    ) {
+                        items(shows, key = { it.id }) { sh ->
+                            TVPosterCard(sh.name, sh.publisher, sh.imageUrl) {
+                                onNavigate(TVRoute.ShowDetail(sh))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    menuTrack?.let { (list, idx) ->
+        val tr = list.getOrNull(idx)
+        if (tr != null) {
+            TVTrackActionDialog(
+                track = tr,
+                isLiked = likedMap[tr.compositeKey] == true,
+                accent = accent,
+                onPlay = { appState.player.playQueue(list, idx); onOpenNowPlaying() },
+                onPlayNext = { appState.player.playNext(tr); appState.showToast(I18n.t("Playing next")) },
+                onEnqueue = { appState.player.enqueue(tr); appState.showToast(I18n.t("Added to Up Next")) },
+                onToggleLike = { scope.launch { appState.toggleLike(tr) } },
+                onOpenAlbum = tr.album.id.takeIf { it.isNotBlank() }?.let { { onNavigate(TVRoute.AlbumDetail(tr.album, tr.source)) } },
+                onOpenArtist = tr.resolvedArtistsForNavigation.firstOrNull()?.let { ar -> { onNavigate(TVRoute.ArtistDetail(ar, tr.source)) } },
+                onDismiss = { menuTrack = null }
+            )
         }
     }
 }
@@ -457,7 +532,9 @@ fun BrowseSectionBlock(
     isPlaying: Boolean,
     accent: Color,
     onPlayTracks: (List<Track>, Int) -> Unit,
-    onNavigate: (TVRoute) -> Unit
+    onNavigate: (TVRoute) -> Unit,
+    likedKeys: Map<String, Boolean> = emptyMap(),
+    onTrackLongClick: ((List<Track>, Int) -> Unit)? = null
 ) {
     val secTracks = section.tracks.orEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -545,7 +622,9 @@ fun BrowseSectionBlock(
                                     track = tr,
                                     isCurrent = tr.compositeKey == currentTrackKey,
                                     isPlaying = isPlaying,
+                                    isLiked = likedKeys[tr.compositeKey] == true,
                                     accent = accent,
+                                    onLongClick = onTrackLongClick?.let { cb -> { cb(list, realIdx) } },
                                     onClick = { onPlayTracks(list, realIdx) }
                                 )
                             }

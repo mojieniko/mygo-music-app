@@ -25,9 +25,14 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Backspace
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -57,9 +62,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mojieniko.mygomusic.tv.core.model.I18n
 import com.mojieniko.mygomusic.tv.core.model.SearchKind
+import com.mojieniko.mygomusic.tv.core.model.Track
 import com.mojieniko.mygomusic.tv.core.state.AppState
 import com.mojieniko.mygomusic.tv.ui.components.TVActionPillButton
+import com.mojieniko.mygomusic.tv.ui.components.TVConfirmDialog
+import com.mojieniko.mygomusic.tv.ui.components.TVEmptyStateCard
+import com.mojieniko.mygomusic.tv.ui.components.TVNowPlayingMiniPill
 import com.mojieniko.mygomusic.tv.ui.components.TVPosterCard
+import com.mojieniko.mygomusic.tv.ui.components.TVSegmentedControl
+import com.mojieniko.mygomusic.tv.ui.components.TVTrackActionDialog
 import com.mojieniko.mygomusic.tv.ui.components.TVTrackRow
 import com.mojieniko.mygomusic.tv.ui.home.TVRoute
 import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
@@ -81,6 +92,7 @@ fun SearchScreen(
     val suggestions by appState.searchSuggestions.collectAsState()
     val isSearching by appState.isSearching.collectAsState()
     val settings by appState.settings.collectAsState()
+    val likedMap by appState.likedMap.collectAsState()
     val currentTrack by appState.player.currentTrack.collectAsState()
     val isPlaying by appState.player.isPlaying.collectAsState()
     val accent = TVDesign.accentColor(settings.accentPreset)
@@ -88,6 +100,8 @@ fun SearchScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     var isEditing by remember { mutableStateOf(false) }
     var searchBoxFocused by remember { mutableStateOf(false) }
+    var showClearHistoryConfirm by remember { mutableStateOf(false) }
+    var menuTarget by remember { mutableStateOf<Pair<List<Track>, Int>?>(null) }
     val textFieldFocus = remember { FocusRequester() }
 
     // 按返回键先退出编辑态收起软键盘
@@ -212,29 +226,48 @@ fun SearchScreen(
             }
         }
 
-        // 5 分类分段
+        // 5 分类玻璃分段 + 右侧「正在播放」迷你入口胶囊
         item {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = TVDesign.HorizontalInset),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                items(SearchKind.entries) { k ->
-                    val label = when (k) {
-                        SearchKind.TRACKS -> I18n.t("Songs")
-                        SearchKind.ALBUMS -> I18n.t("Albums")
-                        SearchKind.ARTISTS -> I18n.t("Artists")
-                        SearchKind.PLAYLISTS -> I18n.t("Playlists")
-                        SearchKind.SHOWS -> I18n.t("Podcasts")
+                TVSegmentedControl(
+                    options = SearchKind.entries,
+                    selected = kind,
+                    accent = accent,
+                    iconFor = { k ->
+                        when (k) {
+                            SearchKind.TRACKS -> Icons.Rounded.MusicNote
+                            SearchKind.ALBUMS -> Icons.Rounded.Album
+                            SearchKind.ARTISTS -> Icons.Rounded.Person
+                            SearchKind.PLAYLISTS -> Icons.Rounded.QueueMusic
+                            SearchKind.SHOWS -> Icons.Rounded.Mic
+                        }
+                    },
+                    labelFor = { k ->
+                        when (k) {
+                            SearchKind.TRACKS -> I18n.t("Songs")
+                            SearchKind.ALBUMS -> I18n.t("Albums")
+                            SearchKind.ARTISTS -> I18n.t("Artists")
+                            SearchKind.PLAYLISTS -> I18n.t("Playlists")
+                            SearchKind.SHOWS -> I18n.t("Podcasts")
+                        }
                     }
-                    TVActionPillButton(label, prominent = (k == kind), accent = accent) {
-                        appState.setSearchKind(k)
-                        if (query.isNotBlank()) scope.launch { appState.performSearch() }
-                    }
+                ) { k ->
+                    appState.setSearchKind(k)
+                    if (query.isNotBlank()) scope.launch { appState.performSearch() }
+                }
+                currentTrack?.let { cur ->
+                    TVNowPlayingMiniPill(cur, isPlaying, accent, onClick = onOpenNowPlaying)
                 }
             }
         }
 
-        // 搜索历史或建议胶囊
+        // 搜索历史 / 空态引导 / 建议胶囊
         if (query.isBlank() && settings.searchHistory.isNotEmpty()) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -247,7 +280,7 @@ fun SearchScreen(
                     ) {
                         Text(I18n.t("Recent Searches"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         TVActionPillButton(I18n.t("Clear History"), prominent = false, accent = accent) {
-                            appState.updateSettings { it.copy(searchHistory = emptyList()) }
+                            showClearHistoryConfirm = true
                         }
                     }
                     LazyRow(
@@ -262,6 +295,16 @@ fun SearchScreen(
                         }
                     }
                 }
+            }
+        } else if (query.isBlank()) {
+            item {
+                TVEmptyStateCard(
+                    icon = Icons.Rounded.Search,
+                    title = "搜索音乐",
+                    subtitle = "点击上方搜索框呼出系统输入法，或使用下方遥控器快捷字母盘",
+                    accent = accent,
+                    modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset)
+                )
             }
         } else if (suggestions.isNotEmpty()) {
             item {
@@ -342,7 +385,9 @@ fun SearchScreen(
                                             track = tr,
                                             isCurrent = tr.compositeKey == currentTrack?.compositeKey,
                                             isPlaying = isPlaying,
-                                            accent = accent
+                                            isLiked = likedMap[tr.compositeKey] == true,
+                                            accent = accent,
+                                            onLongClick = { menuTarget = tracks to idx }
                                         ) {
                                             appState.player.playQueue(tracks, idx)
                                             onOpenNowPlaying()
@@ -358,12 +403,18 @@ fun SearchScreen(
             val albums = result.albums.orEmpty()
             if (albums.isNotEmpty()) {
                 item {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
+                    Column(
+                        modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
+                        verticalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
-                        items(albums) { a ->
-                            TVPosterCard(a.name, a.artistNames, a.imageUrl) { onNavigate(TVRoute.AlbumDetail(a)) }
+                        albums.chunked(5).forEach { row ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                                row.forEach { a ->
+                                    TVPosterCard(a.name, a.artistNames, a.imageUrl, size = 160.dp) {
+                                        onNavigate(TVRoute.AlbumDetail(a))
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -371,13 +422,17 @@ fun SearchScreen(
             val artists = result.artists.orEmpty()
             if (artists.isNotEmpty()) {
                 item {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
+                    Column(
+                        modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
+                        verticalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
-                        items(artists) { ar ->
-                            TVPosterCard(ar.name, null, ar.imageUrl, size = TVDesign.ArtistCardSize, circular = true) {
-                                onNavigate(TVRoute.ArtistDetail(ar))
+                        artists.chunked(5).forEach { row ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                                row.forEach { ar ->
+                                    TVPosterCard(ar.name, null, ar.imageUrl, size = TVDesign.ArtistCardSize, circular = true) {
+                                        onNavigate(TVRoute.ArtistDetail(ar))
+                                    }
+                                }
                             }
                         }
                     }
@@ -386,12 +441,18 @@ fun SearchScreen(
             val playlists = result.playlists.orEmpty()
             if (playlists.isNotEmpty()) {
                 item {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
+                    Column(
+                        modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
+                        verticalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
-                        items(playlists) { pl ->
-                            TVPosterCard(pl.name, pl.owner, pl.imageUrl) { onNavigate(TVRoute.PlaylistDetail(pl)) }
+                        playlists.chunked(5).forEach { row ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                                row.forEach { pl ->
+                                    TVPosterCard(pl.name, pl.owner, pl.imageUrl, size = 160.dp) {
+                                        onNavigate(TVRoute.PlaylistDetail(pl))
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -399,26 +460,61 @@ fun SearchScreen(
             val shows = result.shows.orEmpty()
             if (shows.isNotEmpty()) {
                 item {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
+                    Column(
+                        modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
+                        verticalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
-                        items(shows) { sh ->
-                            TVPosterCard(sh.name, sh.publisher, sh.imageUrl) { onNavigate(TVRoute.ShowDetail(sh)) }
+                        shows.chunked(5).forEach { row ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                                row.forEach { sh ->
+                                    TVPosterCard(sh.name, sh.publisher, sh.imageUrl, size = 160.dp) {
+                                        onNavigate(TVRoute.ShowDetail(sh))
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
             if (query.isNotBlank() && result.count == 0) {
                 item {
-                    Text(
-                        I18n.t("Nothing found"),
-                        color = Color.White.copy(alpha = 0.56f),
-                        fontSize = 15.sp,
-                        modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset, vertical = 20.dp)
+                    TVEmptyStateCard(
+                        icon = Icons.Rounded.Search,
+                        title = I18n.t("Nothing found"),
+                        subtitle = "换个关键词或切换上方搜索分类试试",
+                        accent = accent
                     )
                 }
             }
+        }
+    }
+
+    if (showClearHistoryConfirm) {
+        TVConfirmDialog(
+            title = I18n.t("Clear History"),
+            message = "确定清除全部搜索历史记录吗？",
+            confirmLabel = I18n.t("Clear History"),
+            accent = accent,
+            destructive = true,
+            onConfirm = { appState.updateSettings { it.copy(searchHistory = emptyList()) } },
+            onDismiss = { showClearHistoryConfirm = false }
+        )
+    }
+
+    menuTarget?.let { (list, idx) ->
+        list.getOrNull(idx)?.let { tr ->
+            TVTrackActionDialog(
+                track = tr,
+                isLiked = likedMap[tr.compositeKey] == true,
+                accent = accent,
+                onPlay = { appState.player.playQueue(list, idx); onOpenNowPlaying() },
+                onPlayNext = { appState.player.playNext(tr); appState.showToast(I18n.t("Playing next")) },
+                onEnqueue = { appState.player.enqueue(tr); appState.showToast(I18n.t("Added to Up Next")) },
+                onToggleLike = { scope.launch { appState.toggleLike(tr) } },
+                onOpenAlbum = tr.album.id.takeIf { it.isNotBlank() }?.let { { onNavigate(TVRoute.AlbumDetail(tr.album, tr.source)) } },
+                onOpenArtist = tr.resolvedArtistsForNavigation.firstOrNull()?.let { ar -> { onNavigate(TVRoute.ArtistDetail(ar, tr.source)) } },
+                onDismiss = { menuTarget = null }
+            )
         }
     }
 }

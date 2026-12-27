@@ -364,10 +364,15 @@ private fun StageFlowLineView(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    rowIndices.forEach { idx ->
-                        val word = line.words.getOrNull(idx) ?: return@forEach
+                    rowIndices.forEachIndexed { colIdx, idx ->
+                        val word = line.words.getOrNull(idx) ?: return@forEachIndexed
                         val shape = shapes.getOrNull(idx) ?: WordShape()
                         val st = StageMath.stageWordState(word, shape, pos, rhythm, spreadScale = 0.56)
+                        val isRowLast = (colIdx == rowIndices.lastIndex)
+                        val hasLatinOrSpace = word.text.any { it.isWhitespace() || (it.code < 0x2E80 && it.isLetterOrDigit()) }
+                        val trailing = if (isRowLast) 0f else {
+                            max(if (hasLatinOrSpace) fontSize * 0.22 else 0.0, shape.margin * 0.42).toFloat()
+                        }
                         StageWordNode(
                             word = word,
                             shape = shape,
@@ -376,7 +381,7 @@ private fun StageFlowLineView(
                             accent = accent,
                             sparks = sparks,
                             rhythm = rhythm,
-                            trailingDp = (shape.margin * 0.28).toFloat()
+                            trailingDp = trailing
                         )
                     }
                 }

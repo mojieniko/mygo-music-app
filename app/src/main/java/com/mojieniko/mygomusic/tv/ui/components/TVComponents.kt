@@ -256,6 +256,7 @@ fun TVGlassPillTab(
     icon: ImageVector? = null,
     selected: Boolean = false,
     accent: Color,
+    large: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -278,7 +279,7 @@ fun TVGlassPillTab(
         when {
             focused -> Color.Black
             selected -> Color.White
-            else -> Color.White.copy(alpha = 0.72f)
+            else -> Color.White.copy(alpha = if (large) 0.88f else 0.78f)
         },
         tween(180),
         label = "glassTabFg"
@@ -301,18 +302,26 @@ fun TVGlassPillTab(
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 13.dp, vertical = 6.5.dp),
+            .padding(
+                horizontal = if (large) 16.dp else 13.5.dp,
+                vertical = if (large) 7.5.dp else 6.5.dp
+            ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        horizontalArrangement = Arrangement.spacedBy(if (large) 7.dp else 6.dp)
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(12.5.dp))
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(if (large) 16.5.dp else 14.5.dp)
+            )
         }
         Text(
             text = title,
             color = fg,
-            fontSize = 11.5.sp,
-            fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium,
+            fontSize = if (large) 12.5.sp else 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             softWrap = false
         )

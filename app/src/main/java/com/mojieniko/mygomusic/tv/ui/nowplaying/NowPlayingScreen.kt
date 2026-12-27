@@ -241,8 +241,8 @@ fun NowPlayingScreen(
                         .focusGroup()
                         .clip(CircleShape)
                         .background(TVDesign.GlassCapsuleFill)
-                        .border(0.8.dp, TVDesign.GlassTopHighlightBorder, CircleShape)
-                        .padding(3.dp),
+                        .border(0.6.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                        .padding(3.5.dp),
                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     NowPlayingPane.entries.forEach { pane ->

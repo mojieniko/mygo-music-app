@@ -171,9 +171,9 @@ fun TVMainRootScreen(
                             .focusGroup()
                             .clip(CircleShape)
                             .background(TVDesign.GlassCapsuleFill)
-                            .border(0.8.dp, TVDesign.GlassTopHighlightBorder, CircleShape)
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            .border(0.6.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         RootTab.entries.forEach { tab ->
                             TVGlassPillTab(
@@ -181,6 +181,7 @@ fun TVMainRootScreen(
                                 icon = tab.icon,
                                 selected = (tab == selectedTab),
                                 accent = accent,
+                                large = true,
                                 modifier = Modifier.focusRequester(tabFocusRequesters.getValue(tab))
                             ) {
                                 backStack.clear()

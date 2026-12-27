@@ -38,6 +38,9 @@ class AudioSpectrumProcessor : BaseAudioProcessor() {
     var latestRhythm: AudioRhythmState? = null
         private set
 
+    @Volatile
+    var analysisEnabled: Boolean = false
+
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         return when (inputAudioFormat.encoding) {
             C.ENCODING_PCM_16BIT, C.ENCODING_PCM_FLOAT -> inputAudioFormat
@@ -49,28 +52,30 @@ class AudioSpectrumProcessor : BaseAudioProcessor() {
         val remaining = inputBuffer.remaining()
         if (remaining == 0) return
 
-        val sampleView = inputBuffer.duplicate()
-        val channels = max(1, inputAudioFormat.channelCount)
-        val encoding = inputAudioFormat.encoding
-        val bytesPerSample = if (encoding == C.ENCODING_PCM_FLOAT) 4 else 2
-        val frameSize = bytesPerSample * channels
-        val frameCount = remaining / frameSize
+        // 非律动舞台界面直接零计算透传 PCM，避免无谓的音频线程负载
+        if (analysisEnabled) {
+            val sampleView = inputBuffer.duplicate()
+            val channels = max(1, inputAudioFormat.channelCount)
+            val encoding = inputAudioFormat.encoding
+            val bytesPerSample = if (encoding == C.ENCODING_PCM_FLOAT) 4 else 2
+            val frameSize = bytesPerSample * channels
+            val frameCount = remaining / frameSize
 
-        // 仅做轻量抽样分析，不阻塞音频线程
-        for (f in 0 until frameCount) {
-            var mono = 0f
-            for (c in 0 until channels) {
-                val s = if (encoding == C.ENCODING_PCM_FLOAT) {
-                    sampleView.float
-                } else {
-                    sampleView.short / 32768f
+            for (f in 0 until frameCount) {
+                var mono = 0f
+                for (c in 0 until channels) {
+                    val s = if (encoding == C.ENCODING_PCM_FLOAT) {
+                        sampleView.float
+                    } else {
+                        sampleView.short / 32768f
+                    }
+                    mono += s
                 }
-                mono += s
-            }
-            monoRing[writePos++] = mono / channels
-            if (writePos >= FFT_SIZE) {
-                writePos = 0
-                computeBands(inputAudioFormat.sampleRate.toDouble().coerceAtLeast(8000.0))
+                monoRing[writePos++] = mono / channels
+                if (writePos >= FFT_SIZE) {
+                    writePos = 0
+                    computeBands(inputAudioFormat.sampleRate.toDouble().coerceAtLeast(8000.0))
+                }
             }
         }
 

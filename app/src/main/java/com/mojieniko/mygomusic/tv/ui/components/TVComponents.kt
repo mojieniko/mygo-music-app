@@ -10,7 +10,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -199,8 +198,7 @@ fun TVActionPillButton(
                 color = Color.White.copy(alpha = if (focused) 0f else 0.18f),
                 shape = CircleShape
             )
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -240,8 +238,7 @@ fun TVPosterCard(
     Column(
         modifier = Modifier
             .width(size)
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -301,8 +298,7 @@ fun TVGradientPosterCard(
     Column(
         modifier = Modifier
             .width(size)
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -413,8 +409,7 @@ fun TVTrackRow(
             .alpha(if (unavailable && !focused) 0.48f else 1f)
             .clip(RoundedCornerShape(10.dp))
             .background(bg)
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -673,8 +668,7 @@ fun TVAudioFormatBadge(
                 color = if (focused) Color.Transparent else tint.copy(alpha = 0.28f),
                 shape = CircleShape
             )
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

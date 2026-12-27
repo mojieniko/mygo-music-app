@@ -36,15 +36,19 @@ class MyGoTVApp : Application() {
         localSource = LocalMusicSource(File(dataRoot, "local"))
         val sessionFile = File(dataRoot, "session.json")
 
-        lateinit var stateRef: AppState
+        var stateRef: AppState? = null
         playerEngine = PlayerEngine(
             context = this,
             sessionFile = sessionFile,
-            sourceResolver = { id -> stateRef.sourceForId(id) },
-            qualityProvider = { stateRef.currentSettings().wifiQuality }
+            sourceResolver = { id -> stateRef?.sourceForId(id) ?: localSource },
+            qualityProvider = {
+                stateRef?.currentSettings()?.wifiQuality
+                    ?: com.mojieniko.mygomusic.tv.core.model.AudioQuality.LOSSLESS
+            }
         )
-        stateRef = AppState(dataRoot, localSource, playerEngine)
-        appState = stateRef
+        val createdState = AppState(dataRoot, localSource, playerEngine)
+        stateRef = createdState
+        appState = createdState
 
         nsdService = TVCompanionNsdService(this)
         companionServer = TVCompanionServer(appState, nsdService)

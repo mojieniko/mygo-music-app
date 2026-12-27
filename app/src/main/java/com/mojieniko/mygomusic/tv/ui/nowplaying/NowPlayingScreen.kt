@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,6 +42,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -109,6 +109,12 @@ fun NowPlayingScreen(
     val settings by appState.settings.collectAsState()
     val accent = TVDesign.accentColor(settings.accentPreset)
     var showSignalPath by remember { mutableStateOf(false) }
+
+    // 仅在律动舞台视图开启 PCM FFT 频谱分析，避免其余页面占用音频线程 CPU
+    androidx.compose.runtime.DisposableEffect(selectedPane) {
+        appState.player.setStageAnalysisEnabled(selectedPane == NowPlayingPane.STAGE)
+        onDispose { appState.player.setStageAnalysisEnabled(false) }
+    }
 
     // 律动舞台 6 秒自动隐退
     var lastActivityMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -222,7 +228,7 @@ fun NowPlayingScreen(
     if (showSignalPath) {
         val sourceName = appState.sourceForId(cur.source)?.info()?.name ?: appState.activeSource.info().name
         SignalPathDialog(
-            info = appState.player.currentAudioSignalPath(sourceName),
+            info = appState.player.currentAudioSignalPath(sourceName, refreshOutput = true),
             track = cur,
             accent = accent,
             onDismiss = { showSignalPath = false }
@@ -361,10 +367,17 @@ private fun InteractiveProgressBar(
     val pos by appState.player.positionSec.collectAsState()
     val durState by appState.player.durationSec.collectAsState()
     val stream by appState.player.currentStream.collectAsState()
+    val sr by appState.player.activeSampleRateHz.collectAsState()
+    val bd by appState.player.activeBitDepth.collectAsState()
+    val codec by appState.player.activeCodec.collectAsState()
     val dur = if (durState > 0) durState else track.durationSeconds.coerceAtLeast(1.0)
     val ratio = (pos / dur).coerceIn(0.0, 1.0).toFloat()
-    val sourceName = appState.sourceForId(track.source)?.info()?.name ?: appState.activeSource.info().name
-    val signalPath = appState.player.currentAudioSignalPath(sourceName)
+    val sourceName = remember(track.source) {
+        appState.sourceForId(track.source)?.info()?.name ?: appState.activeSource.info().name
+    }
+    val signalPath = remember(track.source, sourceName, stream, sr, bd, codec) {
+        appState.player.currentAudioSignalPath(sourceName, refreshOutput = false)
+    }
     var focused by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -374,8 +387,7 @@ private fun InteractiveProgressBar(
                 .height(if (focused) 10.dp else 6.dp)
                 .clip(CircleShape)
                 .background(Color.White.copy(alpha = if (focused) 0.28f else 0.18f))
-                .onFocusChanged { focused = it.isFocused }
-                .focusable()
+                .onFocusChanged { focused = it.isFocused || it.hasFocus }
                 .onPreviewKeyEvent { ev ->
                     if (focused && ev.type == KeyEventType.KeyDown) {
                         when (ev.key) {
@@ -454,8 +466,7 @@ private fun SynchronizedLyricsPane(appState: AppState, accent: Color) {
                     .scale(scale)
                     .clip(RoundedCornerShape(10.dp))
                     .background(if (focused) Color.White.copy(alpha = 0.14f) else Color.Transparent)
-                    .onFocusChanged { focused = it.isFocused }
-                    .focusable()
+                    .onFocusChanged { focused = it.isFocused || it.hasFocus }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
@@ -550,12 +561,11 @@ private fun PrimaryPlayBtn(isPlaying: Boolean, isLoading: Boolean, accent: Color
             .shadow(10.dp, CircleShape)
             .clip(CircleShape)
             .background(if (focused) Color.White else accent)
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        if (isLoading) {
+        if (isLoading && !isPlaying) {
             CircularProgressIndicator(color = if (focused) Color.Black else Color.White, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
         } else {
             Icon(
@@ -588,8 +598,7 @@ private fun CircleIconBtn(icon: ImageVector, active: Boolean, accent: Color, siz
             .scale(scale)
             .clip(CircleShape)
             .background(bg)
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {

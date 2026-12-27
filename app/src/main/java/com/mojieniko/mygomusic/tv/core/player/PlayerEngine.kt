@@ -163,8 +163,13 @@ class PlayerEngine(
     val lyricsLoaded: StateFlow<Boolean> = _lyricsLoaded.asStateFlow()
 
     private val _activeSampleRateHz = MutableStateFlow(0)
+    val activeSampleRateHz: StateFlow<Int> = _activeSampleRateHz.asStateFlow()
     private val _activeBitDepth = MutableStateFlow(0)
+    val activeBitDepth: StateFlow<Int> = _activeBitDepth.asStateFlow()
     private val _activeCodec = MutableStateFlow("")
+    val activeCodec: StateFlow<String> = _activeCodec.asStateFlow()
+    @Volatile
+    private var cachedOutputDevice: Pair<String, String>? = null
     private var gaplessEnabled = true
     private var loadJob: Job? = null
     private var smoothedRhythm = AudioRhythmState.idle
@@ -177,8 +182,16 @@ class PlayerEngine(
         scope.launch {
             while (true) {
                 // 延迟后再读取 exoPlayer，确保所有监听器属性初始化完成且不阻塞冷启动
-                delay(100)
-                if (exoPlayer.isPlaying) {
+                delay(250)
+                val state = exoPlayer.playbackState
+                val playing = exoPlayer.isPlaying
+                if (_isPlaying.value != playing) {
+                    _isPlaying.value = playing
+                }
+                if (playing || state == Player.STATE_READY || state == Player.STATE_ENDED || state == Player.STATE_IDLE) {
+                    if (_isLoading.value) _isLoading.value = false
+                }
+                if (playing) {
                     _positionSec.value = exoPlayer.currentPosition / 1000.0
                     val dur = exoPlayer.duration
                     if (dur > 0 && dur != C.TIME_UNSET) {
@@ -192,10 +205,13 @@ class PlayerEngine(
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(playing: Boolean) {
             _isPlaying.value = playing
+            if (playing) {
+                _isLoading.value = false
+            }
         }
 
         override fun onPlaybackStateChanged(state: Int) {
-            _isLoading.value = (state == Player.STATE_BUFFERING)
+            _isLoading.value = (state == Player.STATE_BUFFERING && !exoPlayer.isPlaying)
             if (state == Player.STATE_READY) {
                 val dur = exoPlayer.duration
                 if (dur > 0 && dur != C.TIME_UNSET) _durationSec.value = dur / 1000.0
@@ -242,6 +258,10 @@ class PlayerEngine(
 
     fun updateGapless(enabled: Boolean) {
         gaplessEnabled = enabled
+    }
+
+    fun setStageAnalysisEnabled(enabled: Boolean) {
+        spectrumProcessor.analysisEnabled = enabled
     }
 
     fun playQueue(tracks: List<Track>, start: Int = 0) {
@@ -468,7 +488,7 @@ class PlayerEngine(
         }
     }
 
-    fun currentAudioSignalPath(sourceName: String): AudioSignalPathInfo {
+    fun currentAudioSignalPath(sourceName: String, refreshOutput: Boolean = false): AudioSignalPathInfo {
         val st = _currentStream.value
         val codec = _activeCodec.value.ifEmpty { st?.type?.uppercase().orEmpty() }
         val lossless = isLosslessFormat(codec, st)
@@ -479,7 +499,7 @@ class PlayerEngine(
             st?.quality?.equals("standard", true) == true -> I18n.t("Standard")
             else -> I18n.t("High")
         }
-        val (outName, outType) = queryOutputDevice()
+        val (outName, outType) = queryOutputDevice(refreshOutput)
         return AudioSignalPathInfo(
             sourceName = sourceName,
             deliveryMode = if (st?.url?.startsWith("file:") == true) "Local" else "HTTP Range + Cache",
@@ -494,25 +514,32 @@ class PlayerEngine(
         )
     }
 
-    private fun queryOutputDevice(): Pair<String, String> = try {
-        val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val devices = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        val preferred = devices.firstOrNull {
-            it.type == AudioDeviceInfo.TYPE_HDMI ||
-                it.type == AudioDeviceInfo.TYPE_HDMI_ARC ||
-                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                it.type == AudioDeviceInfo.TYPE_USB_DEVICE
-        } ?: devices.firstOrNull()
-        val label = when (preferred?.type) {
-            AudioDeviceInfo.TYPE_HDMI, AudioDeviceInfo.TYPE_HDMI_ARC -> "HDMI"
-            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Bluetooth"
-            AudioDeviceInfo.TYPE_USB_DEVICE -> "USB Audio"
-            else -> "Speaker"
+    private fun queryOutputDevice(forceRefresh: Boolean = false): Pair<String, String> {
+        if (!forceRefresh) {
+            cachedOutputDevice?.let { return it }
         }
-        val name = preferred?.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Android TV Output"
-        name to label
-    } catch (_: Throwable) {
-        "Android TV Output" to "HDMI"
+        val result = try {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val devices = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            val preferred = devices.firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_HDMI ||
+                    it.type == AudioDeviceInfo.TYPE_HDMI_ARC ||
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    it.type == AudioDeviceInfo.TYPE_USB_DEVICE
+            } ?: devices.firstOrNull()
+            val label = when (preferred?.type) {
+                AudioDeviceInfo.TYPE_HDMI, AudioDeviceInfo.TYPE_HDMI_ARC -> "HDMI"
+                AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Bluetooth"
+                AudioDeviceInfo.TYPE_USB_DEVICE -> "USB Audio"
+                else -> "Speaker"
+            }
+            val name = preferred?.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Android TV Output"
+            name to label
+        } catch (_: Throwable) {
+            "Android TV Output" to "HDMI"
+        }
+        cachedOutputDevice = result
+        return result
     }
 
     private fun isLosslessFormat(codecOrMime: String?, stream: StreamInfo?): Boolean {

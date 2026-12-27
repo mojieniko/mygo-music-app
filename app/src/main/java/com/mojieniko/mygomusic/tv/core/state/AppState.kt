@@ -180,8 +180,10 @@ class AppState(
         player.updateGapless(_settings.value.gaplessPlayback)
         ArtworkLoader.headersProvider = { url -> imageHeaders(url) }
         reloadPlugins()
-        scope.launch { refreshActiveSource() }
-        restoreLastSession()
+        scope.launch {
+            restoreLastSession()
+            refreshActiveSource()
+        }
     }
 
     private fun loadSettings(): AppSettings = runCatching {

@@ -248,8 +248,26 @@ fun ArtistDetailScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(308.dp)
-                        .background(StageBaseDark)
                 ) {
+                    // 所有视觉底幕与人物层统一做垂直 DstIn 淡出到完全透明，消除 308dp 处任何横线或色差断层
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                            .drawWithContent {
+                                drawContent()
+                                drawRect(
+                                    brush = Brush.verticalGradient(
+                                        0.00f to Color.Black,
+                                        0.56f to Color.Black,
+                                        0.78f to Color.Black.copy(alpha = 0.52f),
+                                        0.92f to Color.Black.copy(alpha = 0.12f),
+                                        1.00f to Color.Transparent
+                                    ),
+                                    blendMode = BlendMode.DstIn
+                                )
+                            }
+                    ) {
                     // 1. 同源模糊底幕
                     if (blurredImage != null) {
                         Image(
@@ -586,19 +604,7 @@ fun ArtistDetailScreen(
                         }
                     }
 
-                    // 6. 全幅底部柔和非线性融景渐隐
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    0.00f to Color.Transparent,
-                                    0.62f to Color.Transparent,
-                                    0.86f to StageBaseDark.copy(alpha = 0.44f),
-                                    1.00f to StageBaseDark.copy(alpha = 0.90f)
-                                )
-                            )
-                    )
+                    } // 结束头图视觉层统一 DstIn 淡出容器
 
                     // 7. 左侧杂志级排印与主控按钮（方案 A：无左上角关闭按钮）
                     Column(

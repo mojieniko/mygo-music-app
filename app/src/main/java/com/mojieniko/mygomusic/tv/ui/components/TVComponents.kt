@@ -209,7 +209,7 @@ fun TVAmbientBackdrop(
             )
             drawRect(
                 brush = Brush.verticalGradient(
-                    colors = listOf(Color.Black.copy(alpha = 0.20f), Color.Black.copy(alpha = 0.62f))
+                    colors = listOf(Color.Black.copy(alpha = 0.12f), Color.Black.copy(alpha = 0.52f))
                 )
             )
         }

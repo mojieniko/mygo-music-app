@@ -165,13 +165,6 @@ fun TVMainRootScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to Color.Black.copy(alpha = 0.55f),
-                                0.78f to Color.Black.copy(alpha = 0.25f),
-                                1.0f to Color.Transparent
-                            )
-                        )
                         .padding(horizontal = TVDesign.HorizontalInset, vertical = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {

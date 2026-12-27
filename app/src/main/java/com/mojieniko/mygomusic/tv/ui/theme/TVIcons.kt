@@ -70,251 +70,224 @@ object TVIcons {
         close()
     }
 
-    // ─── 顶部导航栏（5 枚）────────────────────────────────────────
+    private fun PathBuilder.appleBubble() {
+        moveTo(7.4f, 3.2f)
+        lineTo(16.6f, 3.2f)
+        curveTo(19.9f, 3.2f, 21.6f, 4.9f, 21.6f, 8.2f)
+        lineTo(21.6f, 12.6f)
+        curveTo(21.6f, 15.9f, 19.9f, 17.6f, 16.6f, 17.6f)
+        lineTo(11.4f, 17.6f)
+        lineTo(8.0f, 20.9f)
+        quadTo(7.05f, 21.65f, 6.75f, 20.35f)
+        lineTo(6.95f, 17.55f)
+        curveTo(3.85f, 17.3f, 2.4f, 15.65f, 2.4f, 12.6f)
+        lineTo(2.4f, 8.2f)
+        curveTo(2.4f, 4.9f, 4.1f, 3.2f, 7.4f, 3.2f)
+        close()
+    }
 
-    /** house.fill：1:1 复刻 Apple 独立厚屋顶 + 留缝饱满屋身 + 宽圆角拱门镂空 */
+    // ─── 顶部导航栏（5 枚，经 10x SF Symbols 像素级比对校准）───────
+
+    /** house.fill：宽扁比例 + 独立厚屋顶 + 右侧小烟囱 + 留缝屋身 + 带门槛居中门洞 */
     val HouseFill: ImageVector by lazy {
         vec("HouseFill") {
-            // 独立厚实圆角人字屋顶
             fill {
-                moveTo(12.0f, 2.3f)
-                quadTo(12.75f, 2.3f, 13.35f, 2.82f)
-                lineTo(21.45f, 9.8f)
-                quadTo(22.1f, 10.35f, 21.65f, 11.1f)
-                quadTo(21.2f, 11.8f, 20.4f, 11.35f)
-                lineTo(19.9f, 10.95f)
-                lineTo(12.65f, 4.75f)
-                quadTo(12.0f, 4.2f, 11.35f, 4.75f)
-                lineTo(4.1f, 10.95f)
-                lineTo(3.6f, 11.35f)
-                quadTo(2.8f, 11.8f, 2.35f, 11.1f)
-                quadTo(1.9f, 10.35f, 2.55f, 9.8f)
-                lineTo(10.65f, 2.82f)
-                quadTo(11.25f, 2.3f, 12.0f, 2.3f)
+                moveTo(12.0f, 2.6f)
+                quadTo(12.85f, 2.6f, 13.45f, 3.25f)
+                lineTo(16.4f, 5.8f)
+                lineTo(16.4f, 3.95f)
+                quadTo(16.4f, 3.2f, 17.2f, 3.2f)
+                lineTo(18.4f, 3.2f)
+                quadTo(19.2f, 3.2f, 19.2f, 3.95f)
+                lineTo(19.2f, 8.2f)
+                lineTo(22.15f, 10.75f)
+                quadTo(22.85f, 11.4f, 22.25f, 12.2f)
+                quadTo(21.55f, 12.8f, 20.8f, 12.15f)
+                lineTo(12.6f, 5.15f)
+                quadTo(12.0f, 4.65f, 11.4f, 5.15f)
+                lineTo(3.2f, 12.15f)
+                quadTo(2.45f, 12.8f, 1.75f, 12.2f)
+                quadTo(1.15f, 11.4f, 1.85f, 10.75f)
+                lineTo(10.55f, 3.25f)
+                quadTo(11.15f, 2.6f, 12.0f, 2.6f)
                 close()
             }
-            // 留缝饱满屋身 + 宽圆角拱门镂空
             fill(PathFillType.EvenOdd) {
-                moveTo(12.0f, 6.25f)
-                lineTo(18.8f, 12.1f)
-                lineTo(18.8f, 18.8f)
-                quadTo(18.8f, 20.8f, 16.8f, 20.8f)
-                lineTo(7.2f, 20.8f)
-                quadTo(5.2f, 20.8f, 5.2f, 18.8f)
-                lineTo(5.2f, 12.1f)
+                moveTo(12.0f, 6.45f)
+                lineTo(19.65f, 12.9f)
+                lineTo(19.65f, 19.15f)
+                quadTo(19.65f, 21.15f, 17.65f, 21.15f)
+                lineTo(6.35f, 21.15f)
+                quadTo(4.35f, 21.15f, 4.35f, 19.15f)
+                lineTo(4.35f, 12.9f)
                 close()
-                // 宽大圆角拱门镂空
-                moveTo(9.4f, 20.8f)
-                lineTo(9.4f, 15.8f)
-                quadTo(9.4f, 14.2f, 11.0f, 14.2f)
-                lineTo(13.0f, 14.2f)
-                quadTo(14.6f, 14.2f, 14.6f, 15.8f)
-                lineTo(14.6f, 20.8f)
-                close()
+                // 带底部实心白门槛的居中门洞
+                roundRect(9.95f, 13.7f, 14.05f, 19.95f, 0.55f)
             }
         }
     }
 
-    /** magnifyingglass：饱满粗圆环 + 粗实手柄 */
+    /** magnifyingglass：饱满圆环 + 粗实圆头手柄 */
     val MagnifyingGlass: ImageVector by lazy {
         vec("MagnifyingGlass") {
-            stroke(2.65f) {
-                circle(10.2f, 10.2f, 6.6f)
+            stroke(2.55f) {
+                circle(10.2f, 10.2f, 6.75f)
             }
-            stroke(2.85f) {
-                moveTo(15.1f, 15.1f)
-                lineTo(20.7f, 20.7f)
+            stroke(2.8f) {
+                moveTo(15.15f, 15.15f)
+                lineTo(20.65f, 20.65f)
             }
         }
     }
 
-    /** music.note.list：粗实三条短横线 + 饱满粗梁与左倾椭圆音符头 */
+    /** music.note.list：左侧 3 条紧凑等长横线 + 右侧挺拔斜旗音符 */
     val MusicNoteList: ImageVector by lazy {
         vec("MusicNoteList") {
-            stroke(2.25f) {
-                moveTo(2.6f, 6.2f); lineTo(11.0f, 6.2f)
-                moveTo(2.6f, 11.4f); lineTo(10.6f, 11.4f)
-                moveTo(2.6f, 16.6f); lineTo(8.4f, 16.6f)
+            stroke(2.05f) {
+                moveTo(3.1f, 7.4f); lineTo(10.0f, 7.4f)
+                moveTo(3.1f, 11.2f); lineTo(10.0f, 11.2f)
+                moveTo(3.1f, 15.0f); lineTo(10.0f, 15.0f)
             }
             fill {
-                // 饱满竖杆 + 微斜厚旗梁
-                moveTo(14.7f, 16.8f)
-                lineTo(14.7f, 6.2f)
-                quadTo(14.7f, 5.2f, 15.65f, 4.95f)
-                lineTo(20.15f, 3.8f)
-                quadTo(21.2f, 3.55f, 21.2f, 4.65f)
-                lineTo(21.2f, 5.9f)
-                quadTo(21.2f, 6.75f, 20.3f, 7.0f)
-                lineTo(17.0f, 7.85f)
-                lineTo(17.0f, 17.6f)
+                moveTo(13.2f, 16.5f)
+                lineTo(13.2f, 6.1f)
+                quadTo(13.2f, 5.3f, 14.0f, 5.0f)
+                lineTo(19.7f, 3.05f)
+                quadTo(20.8f, 2.7f, 20.8f, 3.95f)
+                lineTo(20.8f, 7.5f)
+                quadTo(20.8f, 8.2f, 20.0f, 8.5f)
+                lineTo(15.1f, 10.2f)
+                lineTo(15.1f, 17.8f)
                 close()
-                // 饱满微斜椭圆符头（左倾 -18°）
-                moveTo(17.15f, 16.5f)
-                curveTo(17.6f, 17.95f, 16.3f, 19.65f, 14.3f, 20.2f)
-                curveTo(12.3f, 20.75f, 10.45f, 20.0f, 10.05f, 18.55f)
-                curveTo(9.65f, 17.1f, 10.95f, 15.45f, 12.95f, 14.9f)
-                curveTo(14.95f, 14.35f, 16.75f, 15.05f, 17.15f, 16.5f)
+                // 左倾饱满椭圆符头
+                moveTo(15.05f, 17.1f)
+                curveTo(15.45f, 18.65f, 14.1f, 20.25f, 12.15f, 20.7f)
+                curveTo(10.35f, 21.1f, 9.05f, 20.35f, 8.75f, 19.15f)
+                curveTo(8.45f, 17.75f, 9.8f, 16.15f, 11.65f, 15.7f)
+                curveTo(13.35f, 15.3f, 14.7f, 15.9f, 15.05f, 17.1f)
                 close()
             }
         }
     }
 
-    /** waveform：1:1 复刻 Apple 6 根有机错落粗圆头柱 */
+    /** waveform：6 根双峰有机错落粗圆头柱（1:1 对标 Apple SF） */
     val Waveform: ImageVector by lazy {
         vec("Waveform") {
-            stroke(2.15f) {
-                moveTo(3.0f, 9.8f); lineTo(3.0f, 14.2f)
-                moveTo(6.6f, 6.4f); lineTo(6.6f, 17.6f)
-                moveTo(10.2f, 2.6f); lineTo(10.2f, 21.4f)
-                moveTo(13.8f, 5.6f); lineTo(13.8f, 18.4f)
-                moveTo(17.4f, 7.6f); lineTo(17.4f, 16.4f)
-                moveTo(21.0f, 10.0f); lineTo(21.0f, 14.0f)
+            stroke(1.9f) {
+                moveTo(3.2f, 9.7f); lineTo(3.2f, 14.3f)
+                moveTo(6.7f, 6.4f); lineTo(6.7f, 17.6f)
+                moveTo(10.2f, 2.9f); lineTo(10.2f, 21.1f)
+                moveTo(13.7f, 7.6f); lineTo(13.7f, 16.4f)
+                moveTo(17.2f, 5.1f); lineTo(17.2f, 18.9f)
+                moveTo(20.7f, 9.3f); lineTo(20.7f, 14.7f)
             }
         }
     }
 
-    /** gearshape.fill：圆润花瓣式 8 齿实心齿轮 + 宽大通透中孔 */
+    /** gearshape.fill：8 枚宽胖圆润梯形厚齿 + 浅圆齿谷 + 适中中孔 */
     val GearshapeFill: ImageVector by lazy {
         vec("GearshapeFill") {
             fill(PathFillType.EvenOdd) {
-                val outerR = 9.9f
-                val innerR = 7.1f
-                val outerCtrlR = outerR * 1.03f
-                val innerCtrlR = innerR * 0.96f
+                val outerR = 10.05f
+                val innerR = 7.95f
                 val teeth = 8
                 val step = (2.0 * Math.PI) / teeth
                 fun pt(a: Double, r: Float): Pair<Float, Float> =
                     (12f + (Math.cos(a) * r).toFloat()) to (12f + (Math.sin(a) * r).toFloat())
 
                 for (i in 0 until teeth) {
-                    val base = i * step
-                    val (tStartX, tStartY) = pt(base - 0.16, outerR)
-                    val (tCtrlX, tCtrlY) = pt(base, outerCtrlR)
-                    val (tEndX, tEndY) = pt(base + 0.16, outerR)
-                    val (vStartX, vStartY) = pt(base + 0.25, innerR)
-                    val (vCtrlX, vCtrlY) = pt(base + step * 0.5, innerCtrlR)
-                    val (vEndX, vEndY) = pt(base + step - 0.25, innerR)
-                    if (i == 0) moveTo(tStartX, tStartY) else lineTo(tStartX, tStartY)
-                    quadTo(tCtrlX, tCtrlY, tEndX, tEndY)
-                    lineTo(vStartX, vStartY)
-                    quadTo(vCtrlX, vCtrlY, vEndX, vEndY)
+                    val b = i * step
+                    val (p0x, p0y) = pt(b - 0.25, innerR)
+                    val (p1x, p1y) = pt(b - 0.19, outerR)
+                    val (c1x, c1y) = pt(b, outerR * 1.03f)
+                    val (p2x, p2y) = pt(b + 0.19, outerR)
+                    val (p3x, p3y) = pt(b + 0.25, innerR)
+                    val (c2x, c2y) = pt(b + step * 0.5, innerR * 0.96f)
+                    val (p4x, p4y) = pt(b + step - 0.25, innerR)
+                    if (i == 0) moveTo(p0x, p0y) else lineTo(p0x, p0y)
+                    lineTo(p1x, p1y)
+                    quadTo(c1x, c1y, p2x, p2y)
+                    lineTo(p3x, p3y)
+                    quadTo(c2x, c2y, p4x, p4y)
                 }
                 close()
-                circle(12f, 12f, 3.75f)
+                circle(12f, 12f, 3.65f)
             }
         }
     }
 
-    // ─── 播放底栏模式（5 枚）──────────────────────────────────────
+    // ─── 播放底栏模式（5 枚，经 10x SF Symbols 像素级比对校准）──────
 
-    /** square.fill：饱满微圆角封面方块 */
+    /** square.fill：略宽微圆角方砖 */
     val SquareFill: ImageVector by lazy {
         vec("SquareFill") {
-            fill { roundRect(3.6f, 3.6f, 20.4f, 20.4f, 4.4f) }
+            fill { roundRect(3.6f, 4.1f, 20.4f, 19.9f, 3.1f) }
         }
     }
 
-    /** quote.bubble.fill：宽润圆角气泡 + 通透双引号镂空 */
+    /** quote.bubble.fill：宽扁大圆角气泡 + 左下小尾 + 饱满 99 双引号 */
     val QuoteBubbleFill: ImageVector by lazy {
         vec("QuoteBubbleFill") {
             fill(PathFillType.EvenOdd) {
-                moveTo(6.4f, 3.2f)
-                lineTo(17.6f, 3.2f)
-                quadTo(21.8f, 3.2f, 21.8f, 7.4f)
-                lineTo(21.8f, 13.2f)
-                quadTo(21.8f, 17.4f, 17.6f, 17.4f)
-                lineTo(10.0f, 17.4f)
-                lineTo(5.6f, 20.8f)
-                quadTo(4.65f, 21.45f, 4.6f, 20.3f)
-                lineTo(4.8f, 17.1f)
-                quadTo(2.2f, 16.25f, 2.2f, 13.2f)
-                lineTo(2.2f, 7.4f)
-                quadTo(2.2f, 3.2f, 6.4f, 3.2f)
+                appleBubble()
+                circle(9.25f, 9.25f, 1.85f)
+                moveTo(11.05f, 9.2f)
+                curveTo(11.2f, 11.8f, 10.05f, 13.15f, 8.35f, 13.4f)
+                quadTo(7.75f, 13.4f, 7.95f, 12.4f)
+                curveTo(9.1f, 12.05f, 9.65f, 11.4f, 9.6f, 10.6f)
                 close()
-                // 左引号（饱满圆头 + 清晰短钩）
-                circle(9.0f, 9.4f, 1.75f)
-                moveTo(10.75f, 9.4f)
-                quadTo(10.75f, 13.2f, 7.8f, 14.15f)
-                lineTo(7.25f, 12.95f)
-                quadTo(9.1f, 12.25f, 9.25f, 10.65f)
-                lineTo(9.0f, 10.65f)
-                close()
-                // 右引号（饱满圆头 + 清晰短钩）
-                circle(15.0f, 9.4f, 1.75f)
-                moveTo(16.75f, 9.4f)
-                quadTo(16.75f, 13.2f, 13.8f, 14.15f)
-                lineTo(13.25f, 12.95f)
-                quadTo(15.1f, 12.25f, 15.25f, 10.65f)
-                lineTo(15.0f, 10.65f)
+                circle(14.75f, 9.25f, 1.85f)
+                moveTo(16.55f, 9.2f)
+                curveTo(16.7f, 11.8f, 15.55f, 13.15f, 13.85f, 13.4f)
+                quadTo(13.25f, 13.4f, 13.45f, 12.4f)
+                curveTo(14.6f, 12.05f, 15.15f, 11.4f, 15.1f, 10.6f)
                 close()
             }
         }
     }
 
-    /** sparkles：复刻 Apple 三星布局（右下主大星 + 左上中星 + 左下小星） */
+    /** sparkles：中下偏右修长主星 + 中左中星 + 正上偏左小星 */
     val Sparkles: ImageVector by lazy {
         vec("Sparkles") {
+            fun PathBuilder.star(cx: Float, cy: Float, rx: Float, ry: Float, pinch: Float) {
+                moveTo(cx, cy - ry)
+                quadTo(cx + pinch, cy - pinch, cx + rx, cy)
+                quadTo(cx + pinch, cy + pinch, cx, cy + ry)
+                quadTo(cx - pinch, cy + pinch, cx - rx, cy)
+                quadTo(cx - pinch, cy - pinch, cx, cy - ry)
+                close()
+            }
             fill {
-                // 右下主大星
-                moveTo(14.2f, 6.2f)
-                quadTo(15.1f, 12.7f, 21.6f, 13.6f)
-                quadTo(15.1f, 14.5f, 14.2f, 21.0f)
-                quadTo(13.3f, 14.5f, 6.8f, 13.6f)
-                quadTo(13.3f, 12.7f, 14.2f, 6.2f)
-                close()
-                // 左上中星
-                moveTo(7.0f, 2.1f)
-                quadTo(7.65f, 5.95f, 11.5f, 6.6f)
-                quadTo(7.65f, 7.25f, 7.0f, 11.1f)
-                quadTo(6.35f, 7.25f, 2.5f, 6.6f)
-                quadTo(6.35f, 5.95f, 7.0f, 2.1f)
-                close()
-                // 左下小星
-                moveTo(6.0f, 14.2f)
-                quadTo(6.4f, 16.4f, 8.6f, 16.8f)
-                quadTo(6.4f, 17.2f, 6.0f, 19.4f)
-                quadTo(5.6f, 17.2f, 3.4f, 16.8f)
-                quadTo(5.6f, 16.4f, 6.0f, 14.2f)
-                close()
+                star(13.4f, 14.7f, 6.4f, 7.2f, 0.92f)
+                star(6.4f, 8.2f, 3.7f, 4.1f, 0.62f)
+                star(11.2f, 4.1f, 2.3f, 2.6f, 0.42f)
             }
         }
     }
 
-    /** list.bullet：饱满三圆点 + 粗实三横线 */
+    /** list.bullet：紧凑扁宽三圆点 + 等长圆头三横线 */
     val ListBullet: ImageVector by lazy {
         vec("ListBullet") {
             fill {
-                circle(4.2f, 6.2f, 1.65f)
-                circle(4.2f, 12.0f, 1.65f)
-                circle(4.2f, 17.8f, 1.65f)
+                circle(4.2f, 6.8f, 1.55f)
+                circle(4.2f, 12.0f, 1.55f)
+                circle(4.2f, 17.2f, 1.55f)
             }
-            stroke(2.35f) {
-                moveTo(8.8f, 6.2f); lineTo(21.0f, 6.2f)
-                moveTo(8.8f, 12.0f); lineTo(21.0f, 12.0f)
-                moveTo(8.8f, 17.8f); lineTo(21.0f, 17.8f)
+            stroke(2.05f) {
+                moveTo(8.6f, 6.8f); lineTo(20.6f, 6.8f)
+                moveTo(8.6f, 12.0f); lineTo(20.6f, 12.0f)
+                moveTo(8.6f, 17.2f); lineTo(20.6f, 17.2f)
             }
         }
     }
 
-    /** text.bubble.fill：宽润圆角气泡 + 粗实通透双横槽镂空 */
+    /** text.bubble.fill：同款宽扁大圆角气泡 + 上长下短两条纤细横槽 */
     val TextBubbleFill: ImageVector by lazy {
         vec("TextBubbleFill") {
             fill(PathFillType.EvenOdd) {
-                moveTo(6.4f, 3.2f)
-                lineTo(17.6f, 3.2f)
-                quadTo(21.8f, 3.2f, 21.8f, 7.4f)
-                lineTo(21.8f, 13.2f)
-                quadTo(21.8f, 17.4f, 17.6f, 17.4f)
-                lineTo(10.0f, 17.4f)
-                lineTo(5.6f, 20.8f)
-                quadTo(4.65f, 21.45f, 4.6f, 20.3f)
-                lineTo(4.8f, 17.1f)
-                quadTo(2.2f, 16.25f, 2.2f, 13.2f)
-                lineTo(2.2f, 7.4f)
-                quadTo(2.2f, 3.2f, 6.4f, 3.2f)
-                close()
-                roundRect(6.6f, 7.3f, 17.4f, 9.5f, 1.0f)
-                roundRect(6.6f, 11.4f, 13.8f, 13.6f, 1.0f)
+                appleBubble()
+                roundRect(6.8f, 7.6f, 17.2f, 9.1f, 0.75f)
+                roundRect(6.8f, 11.5f, 13.4f, 13.0f, 0.75f)
             }
         }
     }

@@ -269,7 +269,7 @@ fun TVGlassPillTab(
     val bg by animateColorAsState(
         when {
             focused -> Color.White
-            selected -> Color.White.copy(alpha = 0.16f)
+            selected -> Color.White.copy(alpha = 0.14f)
             else -> Color.Transparent
         },
         tween(180),

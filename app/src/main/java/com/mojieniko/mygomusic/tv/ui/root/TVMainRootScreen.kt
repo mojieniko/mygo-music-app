@@ -170,8 +170,8 @@ fun TVMainRootScreen(
                         modifier = Modifier
                             .focusGroup()
                             .clip(CircleShape)
-                            .background(TVDesign.GlassCapsuleFill)
-                            .border(0.6.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                            .background(Color(0x6612141C))
+                            .border(0.5.dp, Color.White.copy(alpha = 0.09f), CircleShape)
                             .padding(4.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {

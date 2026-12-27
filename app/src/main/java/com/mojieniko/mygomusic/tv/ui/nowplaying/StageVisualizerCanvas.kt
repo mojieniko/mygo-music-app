@@ -26,9 +26,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChatBubble
-import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -81,6 +78,7 @@ import com.mojieniko.mygomusic.tv.core.state.AppState
 import com.mojieniko.mygomusic.tv.ui.components.TVArtworkImage
 import com.mojieniko.mygomusic.tv.ui.components.rememberArtworkBackdropData
 import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
+import com.mojieniko.mygomusic.tv.ui.theme.TVIcons
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -818,7 +816,7 @@ private fun StageQuietCommentCard(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Rounded.ChatBubble, contentDescription = null, tint = accent, modifier = Modifier.size(15.dp))
+            Icon(TVIcons.TextBubbleFill, contentDescription = null, tint = accent, modifier = Modifier.size(15.dp))
             Text(I18n.t("Top Comment"), color = Color.White.copy(alpha = 0.68f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
         Text(
@@ -842,7 +840,7 @@ private fun StageQuietCommentCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(Icons.Rounded.ThumbUp, contentDescription = null, tint = Color.White.copy(alpha = 0.56f), modifier = Modifier.size(13.dp))
+                    Icon(TVIcons.HandThumbsUp, contentDescription = null, tint = Color.White.copy(alpha = 0.56f), modifier = Modifier.size(13.dp))
                     Text("$likes", color = Color.White.copy(alpha = 0.56f), fontSize = 12.sp)
                 }
             }

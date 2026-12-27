@@ -22,16 +22,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.QrCode2
-import androidx.compose.material.icons.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -80,13 +70,14 @@ import com.mojieniko.mygomusic.tv.ui.nowplaying.NowPlayingScreen
 import com.mojieniko.mygomusic.tv.ui.search.SearchScreen
 import com.mojieniko.mygomusic.tv.ui.settings.SettingsScreen
 import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
+import com.mojieniko.mygomusic.tv.ui.theme.TVIcons
 
 enum class RootTab(val labelKey: String, val icon: ImageVector) {
-    HOME("Home", Icons.Rounded.Home),
-    SEARCH("Search", Icons.Rounded.Search),
-    LIBRARY("Library", Icons.Rounded.QueueMusic),
-    NOW_PLAYING("Now Playing", Icons.Rounded.GraphicEq),
-    SETTINGS("Settings", Icons.Rounded.Settings)
+    HOME("Home", TVIcons.HouseFill),
+    SEARCH("Search", TVIcons.MagnifyingGlass),
+    LIBRARY("Library", TVIcons.MusicNoteList),
+    NOW_PLAYING("Now Playing", TVIcons.Waveform),
+    SETTINGS("Settings", TVIcons.GearshapeFill)
 }
 
 @Composable
@@ -289,7 +280,7 @@ fun TVMainRootScreen(
                     .border(1.dp, TVDesign.GlassTopHighlightBorder, CircleShape)
                     .padding(horizontal = 20.dp, vertical = 10.dp)
             ) {
-                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+                Icon(TVIcons.CheckmarkCircleFill, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
                 Text(toast.orEmpty(), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
         }
@@ -338,7 +329,7 @@ fun TVMainRootScreen(
                             CircularProgressIndicator(color = accent, modifier = Modifier.size(38.dp), strokeWidth = 3.dp)
                         } else {
                             Icon(
-                                Icons.Rounded.QrCode2,
+                                TVIcons.QrCode,
                                 contentDescription = null,
                                 tint = Color.White.copy(alpha = 0.45f),
                                 modifier = Modifier.size(72.dp)
@@ -377,21 +368,21 @@ fun TVMainRootScreen(
                         if (!signInError.isNullOrBlank() && !isSigningIn && !signInTargetSourceId.isNullOrBlank()) {
                             TVActionPillButton(
                                 title = I18n.t("Retry"),
-                                icon = Icons.Rounded.Refresh,
+                                icon = TVIcons.ArrowClockwise,
                                 prominent = true,
                                 accent = accent,
                                 modifier = Modifier.focusRequester(primaryFocus)
                             ) { appState.retrySignIn() }
                             TVActionPillButton(
                                 title = I18n.t("Cancel"),
-                                icon = Icons.Rounded.Close,
+                                icon = TVIcons.Xmark,
                                 prominent = false,
                                 accent = accent
                             ) { appState.dismissSignIn() }
                         } else {
                             TVActionPillButton(
                                 title = I18n.t("Cancel"),
-                                icon = Icons.Rounded.Close,
+                                icon = TVIcons.Xmark,
                                 prominent = false,
                                 accent = accent,
                                 modifier = Modifier.focusRequester(primaryFocus)
@@ -475,7 +466,7 @@ fun TVMainRootScreen(
                     Spacer(Modifier.height(4.dp))
                     TVActionPillButton(
                         title = I18n.t("Cancel"),
-                        icon = Icons.Rounded.Close,
+                        icon = TVIcons.Xmark,
                         prominent = false,
                         accent = accent,
                         modifier = Modifier.focusRequester(cancelFocus)

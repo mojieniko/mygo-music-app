@@ -21,15 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,14 +53,15 @@ import com.mojieniko.mygomusic.tv.ui.components.TVTrackRow
 import kotlinx.coroutines.launch
 import com.mojieniko.mygomusic.tv.ui.home.TVRoute
 import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
+import com.mojieniko.mygomusic.tv.ui.theme.TVIcons
 
 private enum class LibraryCategory(val titleKey: String, val icon: ImageVector) {
-    LIKED("Liked Songs", Icons.Rounded.Favorite),
-    PLAYLISTS("Playlists", Icons.Rounded.QueueMusic),
-    ALBUMS("Albums", Icons.Rounded.Album),
-    RECENT("Recently Played", Icons.Rounded.History),
-    SHOWS("Podcasts", Icons.Rounded.Mic),
-    LOCAL("Local Files", Icons.Rounded.Folder)
+    LIKED("Liked Songs", TVIcons.HeartFill),
+    PLAYLISTS("Playlists", TVIcons.MusicNoteList),
+    ALBUMS("Albums", TVIcons.OpticalDisc),
+    RECENT("Recently Played", TVIcons.Clock),
+    SHOWS("Podcasts", TVIcons.MicFill),
+    LOCAL("Local Files", TVIcons.FolderFill)
 }
 
 @Composable
@@ -168,7 +160,7 @@ fun LibraryScreen(
                 LibraryCategory.LIKED -> TrackListPane(
                     title = I18n.t("Liked Songs"),
                     tracks = likedTracks,
-                    emptyIcon = Icons.Rounded.Favorite,
+                    emptyIcon = TVIcons.HeartFill,
                     emptyText = I18n.t("No liked songs yet"),
                     emptySubtitle = "长按任意歌曲或点击爱心即可收藏到这里",
                     currentKey = currentTrack?.compositeKey,
@@ -183,7 +175,7 @@ fun LibraryScreen(
                 LibraryCategory.RECENT -> TrackListPane(
                     title = I18n.t("Recently Played"),
                     tracks = recentTracks,
-                    emptyIcon = Icons.Rounded.History,
+                    emptyIcon = TVIcons.Clock,
                     emptyText = I18n.t("No recent tracks yet"),
                     emptySubtitle = "播放过的歌曲会自动记录在这里",
                     currentKey = currentTrack?.compositeKey,
@@ -198,7 +190,7 @@ fun LibraryScreen(
                 LibraryCategory.LOCAL -> TrackListPane(
                     title = I18n.t("Local Files"),
                     tracks = localTracks,
-                    emptyIcon = Icons.Rounded.Folder,
+                    emptyIcon = TVIcons.FolderFill,
                     emptyText = I18n.t("No local audio files found"),
                     emptySubtitle = "通过手机伴侣局域网上传音频即可离线播放",
                     currentKey = currentTrack?.compositeKey,
@@ -212,7 +204,7 @@ fun LibraryScreen(
                 )
                 LibraryCategory.PLAYLISTS -> GridPane(
                     title = I18n.t("Playlists"),
-                    emptyIcon = Icons.Rounded.QueueMusic,
+                    emptyIcon = TVIcons.MusicNoteList,
                     emptyText = I18n.t("No playlists yet"),
                     emptySubtitle = "在当前音源创建或收藏歌单后会同步显示",
                     accent = accent,
@@ -221,7 +213,7 @@ fun LibraryScreen(
                 )
                 LibraryCategory.ALBUMS -> GridPane(
                     title = I18n.t("Albums"),
-                    emptyIcon = Icons.Rounded.Album,
+                    emptyIcon = TVIcons.OpticalDisc,
                     emptyText = I18n.t("No saved albums yet"),
                     emptySubtitle = "在专辑详情页点击收藏即可加入音乐库",
                     accent = accent,
@@ -230,7 +222,7 @@ fun LibraryScreen(
                 )
                 LibraryCategory.SHOWS -> GridPane(
                     title = I18n.t("Podcasts"),
-                    emptyIcon = Icons.Rounded.Mic,
+                    emptyIcon = TVIcons.MicFill,
                     emptyText = I18n.t("No subscribed podcasts yet"),
                     emptySubtitle = "订阅播客后可在此快捷继续收听",
                     accent = accent,
@@ -329,8 +321,8 @@ private fun TrackListPane(
             ) {
                 Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 if (tracks.isNotEmpty()) {
-                    TVActionPillButton(I18n.t("Play All"), Icons.Rounded.PlayArrow, prominent = true, accent = accent, onClick = onPlayAll)
-                    TVActionPillButton(I18n.t("Shuffle"), Icons.Rounded.Shuffle, prominent = false, accent = accent, onClick = onShuffle)
+                    TVActionPillButton(I18n.t("Play All"), TVIcons.PlayFill, prominent = true, accent = accent, onClick = onPlayAll)
+                    TVActionPillButton(I18n.t("Shuffle"), TVIcons.Shuffle, prominent = false, accent = accent, onClick = onShuffle)
                 }
             }
             Spacer(Modifier.height(6.dp))

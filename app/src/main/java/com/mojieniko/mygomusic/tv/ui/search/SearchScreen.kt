@@ -24,16 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.Backspace
-import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -74,6 +64,7 @@ import com.mojieniko.mygomusic.tv.ui.components.TVTrackActionDialog
 import com.mojieniko.mygomusic.tv.ui.components.TVTrackRow
 import com.mojieniko.mygomusic.tv.ui.home.TVRoute
 import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
+import com.mojieniko.mygomusic.tv.ui.theme.TVIcons
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -162,7 +153,7 @@ fun SearchScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Rounded.Search, contentDescription = null, tint = Color.White.copy(alpha = 0.72f))
+                    Icon(TVIcons.MagnifyingGlass, contentDescription = null, tint = Color.White.copy(alpha = 0.72f))
                     Box(modifier = Modifier.weight(1f)) {
                         if (isEditing) {
                             BasicTextField(
@@ -204,18 +195,18 @@ fun SearchScreen(
                         }
                     }
                 }
-                TVActionPillButton(I18n.t("Search"), Icons.Rounded.Search, prominent = true, accent = accent) {
+                TVActionPillButton(I18n.t("Search"), TVIcons.MagnifyingGlass, prominent = true, accent = accent) {
                     isEditing = false
                     keyboard?.hide()
                     appState.triggerSearch(debounceMs = 0L, withSuggestions = false)
                 }
                 if (query.isNotEmpty()) {
-                    TVActionPillButton("", Icons.Rounded.Backspace, prominent = false, accent = accent) {
+                    TVActionPillButton("", TVIcons.Backspace, prominent = false, accent = accent) {
                         val next = query.dropLast(1)
                         appState.setSearchQuery(next)
                         appState.triggerSearch(debounceMs = 350L, withSuggestions = true)
                     }
-                    TVActionPillButton("", Icons.Rounded.Clear, prominent = false, accent = accent) {
+                    TVActionPillButton("", TVIcons.Xmark, prominent = false, accent = accent) {
                         appState.setSearchQuery("")
                     }
                 }
@@ -237,11 +228,11 @@ fun SearchScreen(
                     accent = accent,
                     iconFor = { k ->
                         when (k) {
-                            SearchKind.TRACKS -> Icons.Rounded.MusicNote
-                            SearchKind.ALBUMS -> Icons.Rounded.Album
-                            SearchKind.ARTISTS -> Icons.Rounded.Person
-                            SearchKind.PLAYLISTS -> Icons.Rounded.QueueMusic
-                            SearchKind.SHOWS -> Icons.Rounded.Mic
+                            SearchKind.TRACKS -> TVIcons.MusicNote
+                            SearchKind.ALBUMS -> TVIcons.OpticalDisc
+                            SearchKind.ARTISTS -> TVIcons.PersonFill
+                            SearchKind.PLAYLISTS -> TVIcons.MusicNoteList
+                            SearchKind.SHOWS -> TVIcons.MicFill
                         }
                     },
                     labelFor = { k ->
@@ -284,7 +275,7 @@ fun SearchScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(settings.searchHistory) { kw ->
-                            TVActionPillButton(kw, Icons.Rounded.History, prominent = false, accent = accent) {
+                            TVActionPillButton(kw, TVIcons.Clock, prominent = false, accent = accent) {
                                 appState.setSearchQuery(kw)
                                 appState.triggerSearch(debounceMs = 0L, withSuggestions = false)
                             }
@@ -295,7 +286,7 @@ fun SearchScreen(
         } else if (query.isBlank()) {
             item {
                 TVEmptyStateCard(
-                    icon = Icons.Rounded.Search,
+                    icon = TVIcons.MagnifyingGlass,
                     title = "搜索音乐",
                     subtitle = "点击上方搜索框呼出系统输入法，或使用下方遥控器快捷字母盘",
                     accent = accent,
@@ -309,7 +300,7 @@ fun SearchScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(suggestions.take(8)) { sug ->
-                        TVActionPillButton(sug, Icons.Rounded.Search, prominent = false, accent = accent) {
+                        TVActionPillButton(sug, TVIcons.MagnifyingGlass, prominent = false, accent = accent) {
                             appState.setSearchQuery(sug)
                             appState.triggerSearch(debounceMs = 0L, withSuggestions = false)
                         }
@@ -479,7 +470,7 @@ fun SearchScreen(
             if (query.isNotBlank() && result.count == 0) {
                 item {
                     TVEmptyStateCard(
-                        icon = Icons.Rounded.Search,
+                        icon = TVIcons.MagnifyingGlass,
                         title = I18n.t("Nothing found"),
                         subtitle = "换个关键词或切换上方搜索分类试试",
                         accent = accent

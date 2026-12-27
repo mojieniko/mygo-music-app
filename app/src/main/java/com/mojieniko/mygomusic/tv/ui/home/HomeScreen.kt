@@ -22,14 +22,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.FormatListBulleted
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.QrCode
-import androidx.compose.material.icons.rounded.Radio
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -71,13 +63,12 @@ import com.mojieniko.mygomusic.tv.ui.components.TVGradientPosterCard
 import com.mojieniko.mygomusic.tv.ui.components.TVPosterCard
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.Mic
 import com.mojieniko.mygomusic.tv.ui.components.TVTrackActionDialog
 import com.mojieniko.mygomusic.tv.ui.components.TVSectionHeader
 import com.mojieniko.mygomusic.tv.ui.components.TVTrackRow
 import com.mojieniko.mygomusic.tv.ui.components.rememberArtworkBackdropData
 import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
+import com.mojieniko.mygomusic.tv.ui.theme.TVIcons
 import kotlinx.coroutines.launch
 
 sealed interface TVRoute {
@@ -189,7 +180,7 @@ fun HomeScreen(
                             val label = nav.title?.takeIf { it.isNotBlank() } ?: pageId
                             TVActionPillButton(
                                 title = label,
-                                icon = Icons.Rounded.Explore,
+                                icon = TVIcons.forNavIcon(nav.icon),
                                 prominent = false,
                                 accent = accent
                             ) {
@@ -229,11 +220,11 @@ fun HomeScreen(
                     Text(homeError.orEmpty(), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (canSignIn) {
-                            TVActionPillButton(I18n.t("Sign In"), Icons.Rounded.QrCode, prominent = true, accent = accent) {
+                            TVActionPillButton(I18n.t("Sign In"), TVIcons.QrCode, prominent = true, accent = accent) {
                                 appState.startSignIn(activeSourceId)
                             }
                         }
-                        TVActionPillButton(I18n.t("Retry"), Icons.Rounded.Refresh, prominent = !canSignIn, accent = accent) {
+                        TVActionPillButton(I18n.t("Retry"), TVIcons.ArrowClockwise, prominent = !canSignIn, accent = accent) {
                             scope.launch { appState.refreshActiveSource() }
                         }
                     }
@@ -259,7 +250,7 @@ fun HomeScreen(
                         fontSize = 12.sp
                     )
                     if (canSignIn) {
-                        TVActionPillButton(I18n.t("Sign In"), Icons.Rounded.QrCode, prominent = true, accent = accent) {
+                        TVActionPillButton(I18n.t("Sign In"), TVIcons.QrCode, prominent = true, accent = accent) {
                             appState.startSignIn(activeSourceId)
                         }
                     }
@@ -335,7 +326,7 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
                     ) {
                         items(stations, key = { it.id }) { st ->
-                            TVGradientPosterCard(st.name, st.description, tag = "FM", icon = Icons.Rounded.Radio) {
+                            TVGradientPosterCard(st.name, st.description, tag = "FM", icon = TVIcons.RadioWaves) {
                                 scope.launch {
                                     val tracks = runCatching { appState.activeSource.stationNext(st.id) }.getOrDefault(emptyList())
                                     if (tracks.isNotEmpty()) {
@@ -472,14 +463,14 @@ private fun DailyHeroCard(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     TVActionPillButton(
                         title = if (isPlayingFromCard) I18n.t("Pause") else I18n.t("Play"),
-                        icon = if (isPlayingFromCard) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        icon = if (isPlayingFromCard) TVIcons.PauseFill else TVIcons.PlayFill,
                         prominent = true,
                         accent = accent,
                         onClick = onPlay
                     )
                     TVActionPillButton(
                         title = I18n.t("See All"),
-                        icon = Icons.Rounded.FormatListBulleted,
+                        icon = TVIcons.ListBullet,
                         prominent = false,
                         accent = accent,
                         onClick = onOpen
@@ -620,7 +611,7 @@ fun BrowseSectionBlock(
                     if (!link.imageUrl.isNullOrBlank()) {
                         TVPosterCard(link.title, link.subtitle, link.imageUrl, onClick = openLink)
                     } else {
-                        TVGradientPosterCard(link.title, link.subtitle, icon = Icons.Rounded.AutoAwesome, onClick = openLink)
+                        TVGradientPosterCard(link.title, link.subtitle, icon = TVIcons.Sparkles, onClick = openLink)
                     }
                 }
             }

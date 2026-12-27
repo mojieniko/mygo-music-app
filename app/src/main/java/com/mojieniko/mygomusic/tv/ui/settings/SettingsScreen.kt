@@ -26,18 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Logout
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.QrCode
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -84,14 +72,15 @@ import com.mojieniko.mygomusic.tv.ui.components.TVSettingsActionRow
 import com.mojieniko.mygomusic.tv.ui.components.TVSettingsToggleRow
 import com.mojieniko.mygomusic.tv.ui.library.SidebarItemRow
 import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
+import com.mojieniko.mygomusic.tv.ui.theme.TVIcons
 import kotlinx.coroutines.launch
 
 private enum class SettingsTab(val titleKey: String, val icon: ImageVector) {
-    PLUGINS("Plugins", Icons.Rounded.Extension),
-    STORE("Plugin Store", Icons.Rounded.Apps),
-    COMPANION("Phone Companion", Icons.Rounded.QrCode),
-    PLAYBACK("Audio Quality", Icons.Rounded.GraphicEq),
-    APPEARANCE("Appearance", Icons.Rounded.Palette)
+    PLUGINS("Plugins", TVIcons.PuzzlepieceFill),
+    STORE("Plugin Store", TVIcons.SquareGrid2x2Fill),
+    COMPANION("Phone Companion", TVIcons.QrCode),
+    PLAYBACK("Audio Quality", TVIcons.SliderHorizontal),
+    APPEARANCE("Appearance", TVIcons.PaintpaletteFill)
 }
 
 @Composable
@@ -196,7 +185,7 @@ private fun InstalledPluginsPane(appState: AppState, accent: Color, onOpenCompan
                 ) {
                     Text(I18n.t("No plugins installed"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     Text(I18n.t("Scan QR code with your iPhone to install plugins, enter settings or complete web sign-in"), color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp)
-                    TVActionPillButton(I18n.t("Phone Companion"), Icons.Rounded.QrCode, prominent = true, accent = accent, onClick = onOpenCompanion)
+                    TVActionPillButton(I18n.t("Phone Companion"), TVIcons.QrCode, prominent = true, accent = accent, onClick = onOpenCompanion)
                 }
             }
         } else {
@@ -237,7 +226,7 @@ private fun InstalledPluginsPane(appState: AppState, accent: Color, onOpenCompan
                             if (acc == null) {
                                 TVActionPillButton(I18n.t("Sign In"), prominent = true, accent = accent) { appState.startSignIn(info.id) }
                             } else {
-                                TVActionPillButton("退出登录", Icons.Rounded.Logout, prominent = false, accent = accent) {
+                                TVActionPillButton("退出登录", TVIcons.Logout, prominent = false, accent = accent) {
                                     pendingSignOut = info.id to info.name
                                 }
                             }
@@ -254,7 +243,7 @@ private fun InstalledPluginsPane(appState: AppState, accent: Color, onOpenCompan
                         TVActionPillButton(if (enabled) I18n.t("Disable") else I18n.t("Enable"), prominent = false, accent = accent) {
                             appState.togglePlugin(info.id, !enabled)
                         }
-                        TVActionPillButton(I18n.t("Remove"), Icons.Rounded.Delete, prominent = false, accent = Color.Red) {
+                        TVActionPillButton(I18n.t("Remove"), TVIcons.Trash, prominent = false, accent = Color.Red) {
                             pendingRemove = info.id to info.name
                         }
                     }
@@ -383,7 +372,7 @@ private fun PluginStorePane(appState: AppState, accent: Color) {
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(I18n.t("Plugin Store"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                TVActionPillButton(I18n.t("Refresh"), Icons.Rounded.Refresh, prominent = false, accent = accent) {
+                TVActionPillButton(I18n.t("Refresh"), TVIcons.ArrowClockwise, prominent = false, accent = accent) {
                     scope.launch { appState.loadCommunityPlugins() }
                 }
             }
@@ -588,11 +577,11 @@ private fun CompanionPane(companion: TVCompanionServer, accent: Color) {
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Rounded.Wifi, contentDescription = null, tint = Color.White.copy(alpha = 0.72f), modifier = Modifier.size(13.dp))
+                        Icon(TVIcons.Wifi, contentDescription = null, tint = Color.White.copy(alpha = 0.72f), modifier = Modifier.size(13.dp))
                         Text(I18n.t("Companion Step 1"), color = Color.White.copy(alpha = 0.74f), fontSize = 11.sp)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Rounded.QrCode, contentDescription = null, tint = Color.White.copy(alpha = 0.72f), modifier = Modifier.size(13.dp))
+                        Icon(TVIcons.QrCode, contentDescription = null, tint = Color.White.copy(alpha = 0.72f), modifier = Modifier.size(13.dp))
                         Text(I18n.t("TV Companion Sync Tip"), color = Color.White.copy(alpha = 0.74f), fontSize = 11.sp)
                     }
                 }
@@ -605,7 +594,7 @@ private fun CompanionPane(companion: TVCompanionServer, accent: Color) {
                         prominent = !st.isRunning,
                         accent = accent
                     ) { if (st.isRunning) companion.stop() else companion.start() }
-                    TVActionPillButton(I18n.t("Refresh QR Code"), Icons.Rounded.Refresh, prominent = false, accent = accent) {
+                    TVActionPillButton(I18n.t("Refresh QR Code"), TVIcons.ArrowClockwise, prominent = false, accent = accent) {
                         companion.restartWithFreshToken()
                     }
                 }
@@ -647,7 +636,7 @@ private fun PlaybackPane(appState: AppState, accent: Color) {
             TVSettingsToggleRow(
                 title = I18n.t("Gapless Playback"),
                 subtitle = "提前预缓冲下一首音频，实现曲目之间零停顿无缝衔接",
-                icon = Icons.Rounded.GraphicEq,
+                icon = TVIcons.Waveform,
                 isOn = settings.gaplessPlayback,
                 accent = accent
             ) {
@@ -656,7 +645,7 @@ private fun PlaybackPane(appState: AppState, accent: Color) {
             TVSettingsActionRow(
                 title = I18n.t("Clear Audio Cache"),
                 subtitle = "清除已缓存的音频分段以释放电视存储空间",
-                icon = Icons.Rounded.Delete,
+                icon = TVIcons.Trash,
                 valueText = cacheMb,
                 accent = accent,
                 destructive = true
@@ -720,7 +709,7 @@ private fun AppearancePane(appState: AppState, accent: Color) {
                     selected = settings.stageStyle,
                     accent = accent,
                     embeddedInGlass = true,
-                    iconFor = { Icons.Rounded.AutoAwesome },
+                    iconFor = { TVIcons.Sparkles },
                     labelFor = { I18n.t(it.labelKey) }
                 ) { s ->
                     appState.updateSettings { it.copy(stageStyle = s) }
@@ -728,7 +717,7 @@ private fun AppearancePane(appState: AppState, accent: Color) {
                 TVSettingsToggleRow(
                     title = I18n.t("Stage Sparks"),
                     subtitle = "在律动舞台起唱瞬间绽放放射状光束火花",
-                    icon = Icons.Rounded.AutoAwesome,
+                    icon = TVIcons.Sparkles,
                     isOn = settings.stageSparks,
                     accent = accent
                 ) {
@@ -737,7 +726,7 @@ private fun AppearancePane(appState: AppState, accent: Color) {
                 TVSettingsToggleRow(
                     title = I18n.t("Reduced Effects"),
                     subtitle = "为老旧电视盒子减少额外动画与粒子渲染开销",
-                    icon = Icons.Rounded.Speed,
+                    icon = TVIcons.Speedometer,
                     isOn = settings.reducedEffects,
                     accent = accent
                 ) {

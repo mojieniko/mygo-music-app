@@ -8,6 +8,8 @@ import com.mojieniko.mygomusic.tv.core.state.AppState
 import com.mojieniko.mygomusic.tv.ui.components.decodeQRCodeDataUri
 import com.mojieniko.mygomusic.tv.ui.components.formatAudioBadgeLabel
 import com.mojieniko.mygomusic.tv.ui.components.isDirectQRImageUrl
+import com.mojieniko.mygomusic.tv.ui.theme.TVIcons
+import androidx.compose.ui.unit.dp
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -127,5 +129,39 @@ class RegressionFixesTest {
         val aac = flac.copy(codecFormat = "AAC / M4A", isLossless = false, sampleRateHz = 44_100, bitDepth = 0)
         assertEquals("AAC", formatAudioBadgeLabel(aac, compact = true))
         assertEquals("AAC / M4A", formatAudioBadgeLabel(aac, compact = false))
+    }
+
+    @Test
+    fun tvIconsAllInitializeWithUniform24ViewportAndNavMapping() {
+        val all = listOf(
+            TVIcons.HouseFill, TVIcons.MagnifyingGlass, TVIcons.MusicNoteList, TVIcons.Waveform, TVIcons.GearshapeFill,
+            TVIcons.SquareFill, TVIcons.QuoteBubbleFill, TVIcons.Sparkles, TVIcons.ListBullet, TVIcons.TextBubbleFill,
+            TVIcons.PlayFill, TVIcons.PauseFill, TVIcons.BackwardFill, TVIcons.ForwardFill, TVIcons.Shuffle,
+            TVIcons.Repeat, TVIcons.Repeat1, TVIcons.Heart, TVIcons.HeartFill, TVIcons.HandThumbsUp,
+            TVIcons.Calendar, TVIcons.ChartBarFill, TVIcons.MicFill, TVIcons.StarFill, TVIcons.RadioWaves,
+            TVIcons.OpticalDisc, TVIcons.PersonFill, TVIcons.MusicNote, TVIcons.Clock, TVIcons.FolderFill,
+            TVIcons.ChevronRight, TVIcons.Plus, TVIcons.Checkmark, TVIcons.CheckmarkCircleFill, TVIcons.Xmark,
+            TVIcons.ArrowClockwise, TVIcons.Trash, TVIcons.TextInsert, TVIcons.TextAppend, TVIcons.GoBackward15,
+            TVIcons.GoForward30, TVIcons.PuzzlepieceFill, TVIcons.SquareGrid2x2Fill, TVIcons.QrCode,
+            TVIcons.SliderHorizontal, TVIcons.PaintpaletteFill, TVIcons.Wifi, TVIcons.Speedometer,
+            TVIcons.Logout, TVIcons.Backspace, TVIcons.Warning
+        )
+        for (icon in all) {
+            assertEquals(24.dp, icon.defaultWidth)
+            assertEquals(24.dp, icon.defaultHeight)
+            assertEquals(24f, icon.viewportWidth, 0.001f)
+            assertEquals(24f, icon.viewportHeight, 0.001f)
+        }
+        assertEquals(TVIcons.ChartBarFill, TVIcons.forNavIcon("chart"))
+        assertEquals(TVIcons.RadioWaves, TVIcons.forNavIcon("radio"))
+        assertEquals(TVIcons.MicFill, TVIcons.forNavIcon("podcast"))
+        assertEquals(TVIcons.Calendar, TVIcons.forNavIcon("calendar"))
+        assertEquals(TVIcons.HeartFill, TVIcons.forNavIcon("heart"))
+        assertEquals(TVIcons.OpticalDisc, TVIcons.forNavIcon("album"))
+        assertEquals(TVIcons.PersonFill, TVIcons.forNavIcon("artist"))
+        assertEquals(TVIcons.MusicNoteList, TVIcons.forNavIcon("playlist"))
+        assertEquals(TVIcons.StarFill, TVIcons.forNavIcon("star"))
+        assertEquals(TVIcons.Sparkles, TVIcons.forNavIcon("unknown"))
+        assertEquals(TVIcons.Sparkles, TVIcons.forNavIcon(null))
     }
 }

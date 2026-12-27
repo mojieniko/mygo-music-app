@@ -41,24 +41,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.ChatBubble
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.FormatListBulleted
-import androidx.compose.material.icons.rounded.FormatQuote
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.RepeatOne
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Square
-import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -117,9 +99,6 @@ import com.mojieniko.mygomusic.tv.core.model.RepeatMode
 import com.mojieniko.mygomusic.tv.core.model.StageStyle
 import com.mojieniko.mygomusic.tv.core.model.Track
 import com.mojieniko.mygomusic.tv.core.state.AppState
-import androidx.compose.material.icons.rounded.Forward30
-import androidx.compose.material.icons.rounded.Replay10
-import androidx.compose.material.icons.rounded.Warning
 import com.mojieniko.mygomusic.tv.ui.components.TVActionPillButton
 import com.mojieniko.mygomusic.tv.ui.components.TVArtworkImage
 import com.mojieniko.mygomusic.tv.ui.components.TVAudioFormatBadge
@@ -133,17 +112,18 @@ import com.mojieniko.mygomusic.tv.ui.components.fadingVerticalEdges
 import com.mojieniko.mygomusic.tv.ui.components.rememberArtworkBackdropData
 import com.mojieniko.mygomusic.tv.ui.home.TVRoute
 import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
+import com.mojieniko.mygomusic.tv.ui.theme.TVIcons
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.sin
 
 enum class NowPlayingPane(val labelKey: String, val icon: ImageVector) {
-    COVER("Cover", Icons.Rounded.Square),
-    LYRICS("Lyrics", Icons.Rounded.FormatQuote),
-    STAGE("Stage", Icons.Rounded.AutoAwesome),
-    QUEUE("Up Next", Icons.Rounded.FormatListBulleted),
-    COMMENTS("Comments", Icons.Rounded.ChatBubble)
+    COVER("Cover", TVIcons.SquareFill),
+    LYRICS("Lyrics", TVIcons.QuoteBubbleFill),
+    STAGE("Stage", TVIcons.Sparkles),
+    QUEUE("Up Next", TVIcons.ListBullet),
+    COMMENTS("Comments", TVIcons.TextBubbleFill)
 }
 
 @Composable
@@ -286,7 +266,7 @@ fun NowPlayingScreen(
                     ) {
                         TVGlassPillTab(
                             title = I18n.t(settings.stageStyle.labelKey),
-                            icon = Icons.Rounded.AutoAwesome,
+                            icon = TVIcons.Sparkles,
                             selected = false,
                             accent = accent
                         ) {
@@ -397,7 +377,7 @@ private fun CoverHeroPane(
                     if (firstArtist != null) {
                         TVMetadataLinkPill(
                             title = artistLabel,
-                            icon = Icons.Rounded.Person,
+                            icon = TVIcons.PersonFill,
                             tint = accent
                         ) {
                             onNavigate(TVRoute.ArtistDetail(firstArtist, track.source))
@@ -409,7 +389,7 @@ private fun CoverHeroPane(
                         if (track.album.id.isNotBlank()) {
                             TVMetadataLinkPill(
                                 title = track.album.name,
-                                icon = Icons.Rounded.Album,
+                                icon = TVIcons.OpticalDisc,
                                 tint = Color.White.copy(alpha = 0.78f)
                             ) {
                                 onNavigate(TVRoute.AlbumDetail(track.album, track.source))
@@ -425,7 +405,7 @@ private fun CoverHeroPane(
                         }
                     }
                     Spacer(Modifier.weight(1f))
-                    CircleIconBtn(if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, isLiked, accent, 38.dp) {
+                    CircleIconBtn(if (isLiked) TVIcons.HeartFill else TVIcons.Heart, isLiked, accent, 38.dp) {
                         scope.launch { appState.toggleLike(track) }
                     }
                 }
@@ -442,7 +422,7 @@ private fun CoverHeroPane(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(Icons.Rounded.Warning, contentDescription = null, tint = Color(0xFFFFBC42), modifier = Modifier.size(18.dp))
+                    Icon(TVIcons.Warning, contentDescription = null, tint = Color(0xFFFFBC42), modifier = Modifier.size(18.dp))
                     Text(errMsg.orEmpty(), color = Color.White.copy(alpha = 0.94f), fontSize = 12.sp, maxLines = 2, modifier = Modifier.weight(1f))
                     TVActionPillButton(I18n.t("Retry"), prominent = true, accent = accent) {
                         appState.player.retryCurrentTrack()
@@ -464,8 +444,8 @@ private fun CoverHeroPane(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircleIconBtn(Icons.Rounded.Shuffle, shuffle, accent, 42.dp) { appState.player.toggleShuffle() }
-                    CircleIconBtn(Icons.Rounded.SkipPrevious, false, accent, 42.dp) { appState.player.previous() }
+                    CircleIconBtn(TVIcons.Shuffle, shuffle, accent, 42.dp) { appState.player.toggleShuffle() }
+                    CircleIconBtn(TVIcons.BackwardFill, false, accent, 42.dp) { appState.player.previous() }
                     PrimaryPlayBtn(
                         isPlaying = isPlaying,
                         isLoading = isLoading,
@@ -473,9 +453,9 @@ private fun CoverHeroPane(
                         size = 56.dp,
                         modifier = Modifier.focusRequester(playBtnFocus)
                     ) { appState.player.togglePlay() }
-                    CircleIconBtn(Icons.Rounded.SkipNext, false, accent, 42.dp) { appState.player.next() }
+                    CircleIconBtn(TVIcons.ForwardFill, false, accent, 42.dp) { appState.player.next() }
                     CircleIconBtn(
-                        if (repeat == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                        if (repeat == RepeatMode.ONE) TVIcons.Repeat1 else TVIcons.Repeat,
                         repeat != RepeatMode.OFF,
                         accent,
                         42.dp,
@@ -490,10 +470,10 @@ private fun CoverHeroPane(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
                 ) {
-                    TVActionPillButton("-15s", Icons.Rounded.Replay10, prominent = false, accent = accent) {
+                    TVActionPillButton("-15s", TVIcons.GoBackward15, prominent = false, accent = accent) {
                         appState.player.seek((appState.player.livePlaybackPosition() - 15.0).coerceAtLeast(0.0))
                     }
-                    TVActionPillButton("+30s", Icons.Rounded.Forward30, prominent = false, accent = accent) {
+                    TVActionPillButton("+30s", TVIcons.GoForward30, prominent = false, accent = accent) {
                         appState.player.seek((appState.player.livePlaybackPosition() + 30.0).coerceAtMost(dur))
                     }
                 }
@@ -583,7 +563,7 @@ private fun SplitAnchorPane(
                         )
                     }
                     Spacer(Modifier.weight(1f))
-                    CircleIconBtn(if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, isLiked, accent, 30.dp) {
+                    CircleIconBtn(if (isLiked) TVIcons.HeartFill else TVIcons.Heart, isLiked, accent, 30.dp) {
                         scope.launch { appState.toggleLike(track) }
                     }
                 }
@@ -594,9 +574,9 @@ private fun SplitAnchorPane(
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                CircleIconBtn(Icons.Rounded.SkipPrevious, false, accent, 34.dp) { appState.player.previous() }
+                CircleIconBtn(TVIcons.BackwardFill, false, accent, 34.dp) { appState.player.previous() }
                 PrimaryPlayBtn(isPlaying, isLoading, accent, 44.dp) { appState.player.togglePlay() }
-                CircleIconBtn(Icons.Rounded.SkipNext, false, accent, 34.dp) { appState.player.next() }
+                CircleIconBtn(TVIcons.ForwardFill, false, accent, 34.dp) { appState.player.next() }
             }
         }
         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -1206,7 +1186,7 @@ private fun CommentsPane(appState: AppState, accent: Color) {
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Icon(
-                                        Icons.Rounded.ThumbUp,
+                                        TVIcons.HandThumbsUp,
                                         contentDescription = null,
                                         tint = if (isCommentLiked) accent else Color.White.copy(alpha = 0.56f),
                                         modifier = Modifier.size(12.dp)
@@ -1266,10 +1246,10 @@ private fun PrimaryPlayBtn(
             CircularProgressIndicator(color = if (focused) Color.Black else Color.White, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
         } else {
             Icon(
-                if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                if (isPlaying) TVIcons.PauseFill else TVIcons.PlayFill,
                 contentDescription = null,
                 tint = if (focused) Color.Black else Color.White,
-                modifier = Modifier.size(size * 0.52f)
+                modifier = Modifier.size(size * 0.48f)
             )
         }
     }

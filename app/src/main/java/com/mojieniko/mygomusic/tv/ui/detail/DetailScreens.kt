@@ -29,15 +29,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -112,6 +103,7 @@ import com.mojieniko.mygomusic.tv.ui.components.rememberArtworkBackdropData
 import com.mojieniko.mygomusic.tv.ui.home.BrowseSectionBlock
 import com.mojieniko.mygomusic.tv.ui.home.TVRoute
 import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
+import com.mojieniko.mygomusic.tv.ui.theme.TVIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -691,7 +683,7 @@ fun ArtistDetailScreen(
                                 if (tracks.isNotEmpty()) {
                                     TVActionPillButton(
                                         title = I18n.t("Play All"),
-                                        icon = Icons.Rounded.PlayArrow,
+                                        icon = TVIcons.PlayFill,
                                         prominent = true,
                                         accent = accent,
                                         modifier = Modifier.focusRequester(playAllFocus)
@@ -699,7 +691,7 @@ fun ArtistDetailScreen(
                                         appState.player.playQueue(tracks, 0)
                                         onOpenNowPlaying()
                                     }
-                                    TVActionPillButton(I18n.t("Shuffle"), Icons.Rounded.Shuffle, prominent = false, accent = accent) {
+                                    TVActionPillButton(I18n.t("Shuffle"), TVIcons.Shuffle, prominent = false, accent = accent) {
                                         appState.player.playShuffled(tracks)
                                         onOpenNowPlaying()
                                     }
@@ -707,7 +699,7 @@ fun ArtistDetailScreen(
                                 if (targetSource.can("followArtist") && displayArtist.id.isNotBlank()) {
                                     TVActionPillButton(
                                         title = if (isFollowing) I18n.t("Following") else I18n.t("Follow"),
-                                        icon = if (isFollowing) Icons.Rounded.Check else Icons.Rounded.Add,
+                                        icon = if (isFollowing) TVIcons.Checkmark else TVIcons.Plus,
                                         prominent = false,
                                         accent = accent
                                     ) {
@@ -752,7 +744,7 @@ fun ArtistDetailScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         TVEmptyStateCard(
-                            icon = Icons.Rounded.Person,
+                            icon = TVIcons.PersonFill,
                             title = I18n.t("Nothing here yet"),
                             subtitle = "未加载到该歌手的歌曲或专辑信息",
                             accent = accent
@@ -958,7 +950,7 @@ private fun ArtistLatestReleaseCard(
             }
         }
         Icon(
-            Icons.Rounded.ChevronRight,
+            TVIcons.ChevronRight,
             contentDescription = null,
             tint = if (focused) Color.Black.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.45f),
             modifier = Modifier.size(22.dp).padding(end = 2.dp)
@@ -1213,7 +1205,7 @@ fun BrowsePageDetailScreen(
                     if (!singleTracks.isNullOrEmpty()) {
                         TVActionPillButton(
                             title = I18n.t("Play All"),
-                            icon = Icons.Rounded.PlayArrow,
+                            icon = TVIcons.PlayFill,
                             prominent = true,
                             accent = accent,
                             modifier = Modifier.focusRequester(playAllFocus)
@@ -1221,7 +1213,7 @@ fun BrowsePageDetailScreen(
                             appState.player.playQueue(singleTracks, 0)
                             onOpenNowPlaying()
                         }
-                        TVActionPillButton(I18n.t("Shuffle"), Icons.Rounded.Shuffle, prominent = false, accent = accent) {
+                        TVActionPillButton(I18n.t("Shuffle"), TVIcons.Shuffle, prominent = false, accent = accent) {
                             appState.player.playShuffled(singleTracks)
                             onOpenNowPlaying()
                         }
@@ -1398,7 +1390,7 @@ private fun SimpleCollectionDetail(
                             if (headerArtistLink != null) {
                                 TVMetadataLinkPill(
                                     title = headerArtistLink.first,
-                                    icon = Icons.Rounded.Person,
+                                    icon = TVIcons.PersonFill,
                                     tint = coverGlow,
                                     compact = false,
                                     onClick = headerArtistLink.second
@@ -1415,7 +1407,7 @@ private fun SimpleCollectionDetail(
                                     if (tracks.isNotEmpty()) {
                                         TVActionPillButton(
                                             title = I18n.t("Play All"),
-                                            icon = Icons.Rounded.PlayArrow,
+                                            icon = TVIcons.PlayFill,
                                             prominent = true,
                                             accent = accent,
                                             modifier = Modifier.focusRequester(playAllFocus)
@@ -1423,7 +1415,7 @@ private fun SimpleCollectionDetail(
                                             appState.player.playQueue(tracks, 0)
                                             onOpenNowPlaying()
                                         }
-                                        TVActionPillButton(I18n.t("Shuffle"), Icons.Rounded.Shuffle, prominent = false, accent = accent) {
+                                        TVActionPillButton(I18n.t("Shuffle"), TVIcons.Shuffle, prominent = false, accent = accent) {
                                             appState.player.playShuffled(tracks)
                                             onOpenNowPlaying()
                                         }
@@ -1431,7 +1423,7 @@ private fun SimpleCollectionDetail(
                                     if (canSave && onToggleSave != null) {
                                         TVActionPillButton(
                                             title = if (isSaved) I18n.t("Saved") else I18n.tc("Save", "library"),
-                                            icon = if (isSaved) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                            icon = if (isSaved) TVIcons.HeartFill else TVIcons.Heart,
                                             prominent = false,
                                             accent = accent,
                                             onClick = onToggleSave
@@ -1459,7 +1451,7 @@ private fun SimpleCollectionDetail(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         TVEmptyStateCard(
-                            icon = Icons.Rounded.PlayArrow,
+                            icon = TVIcons.PlayFill,
                             title = I18n.t("Nothing here yet"),
                             subtitle = "当前列表暂时没有可播放曲目",
                             accent = accent

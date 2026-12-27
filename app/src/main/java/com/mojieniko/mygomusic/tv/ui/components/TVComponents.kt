@@ -31,20 +31,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.PlaylistAdd
-import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -106,6 +92,7 @@ import com.mojieniko.mygomusic.tv.core.model.I18n
 import com.mojieniko.mygomusic.tv.core.model.StreamInfo
 import com.mojieniko.mygomusic.tv.core.model.Track
 import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
+import com.mojieniko.mygomusic.tv.ui.theme.TVIcons
 
 /**
  * 订阅封面主色与 40×40 模糊底图：缓存未命中时自动后台拉取解码，完成后毫秒级驱动 UI 刷新。
@@ -240,7 +227,7 @@ fun TVArtworkImage(
         contentAlignment = Alignment.Center
     ) {
         Icon(
-            imageVector = if (circular) Icons.Rounded.Person else Icons.Rounded.MusicNote,
+            imageVector = if (circular) TVIcons.PersonFill else TVIcons.MusicNote,
             contentDescription = null,
             tint = Color.White.copy(alpha = 0.26f),
             modifier = Modifier.size(size * 0.34f)
@@ -386,7 +373,7 @@ fun TVMetadataLinkPill(
             overflow = TextOverflow.Ellipsis
         )
         Icon(
-            Icons.Rounded.ChevronRight,
+            TVIcons.ChevronRight,
             contentDescription = null,
             tint = fg.copy(alpha = if (focused) 0.82f else 0.50f),
             modifier = Modifier.size(if (compact) 11.dp else 14.dp)
@@ -524,7 +511,7 @@ fun TVGradientPosterCard(
     title: String,
     subtitle: String? = null,
     tag: String = "",
-    icon: ImageVector = Icons.Rounded.MusicNote,
+    icon: ImageVector = TVIcons.MusicNote,
     size: Dp = TVDesign.AlbumCardSize,
     onClick: () -> Unit
 ) {
@@ -739,7 +726,7 @@ fun TVTrackRow(
             Box(modifier = Modifier.width(21.dp), contentAlignment = Alignment.Center) {
                 if (isCurrent && !showArtwork) {
                     Icon(
-                        if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Pause,
+                        if (isPlaying) TVIcons.Waveform else TVIcons.PauseFill,
                         contentDescription = null,
                         tint = if (focused) Color.Black else accent,
                         modifier = Modifier.size(12.dp)
@@ -766,7 +753,7 @@ fun TVTrackRow(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Pause,
+                            if (isPlaying) TVIcons.Waveform else TVIcons.PauseFill,
                             contentDescription = null,
                             tint = accent,
                             modifier = Modifier.size(14.dp)
@@ -798,7 +785,7 @@ fun TVTrackRow(
         }
         if (isLiked) {
             Icon(
-                Icons.Rounded.Favorite,
+                TVIcons.HeartFill,
                 contentDescription = null,
                 tint = if (focused) accent else accent.copy(alpha = 0.90f),
                 modifier = Modifier.size(11.dp)
@@ -1104,7 +1091,7 @@ fun TVAudioFormatBadge(
             )
         } else {
             Icon(
-                Icons.Rounded.GraphicEq,
+                TVIcons.Waveform,
                 contentDescription = null,
                 tint = tint,
                 modifier = Modifier.size(if (compact) 11.dp else 12.dp)
@@ -1221,7 +1208,7 @@ fun TVColorSwatchButton(
         Text(title, color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
         if (isSelected) {
             Icon(
-                Icons.Rounded.Check,
+                TVIcons.Checkmark,
                 contentDescription = null,
                 tint = if (focused) Color.Black else swatchColor,
                 modifier = Modifier.size(13.dp)
@@ -1357,7 +1344,7 @@ fun TVSettingsActionRow(
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(valueText, color = if (focused) Color.Black.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.72f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = if (focused) Color.Black.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.40f), modifier = Modifier.size(16.dp))
+            Icon(TVIcons.ChevronRight, contentDescription = null, tint = if (focused) Color.Black.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.40f), modifier = Modifier.size(16.dp))
         }
     }
 }
@@ -1412,7 +1399,7 @@ fun TVNowPlayingMiniPill(
             )
         }
         Icon(
-            if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow,
+            if (isPlaying) TVIcons.Waveform else TVIcons.PlayFill,
             contentDescription = null,
             tint = if (focused) Color.Black else accent,
             modifier = Modifier.size(14.dp)
@@ -1556,14 +1543,14 @@ fun TVTrackActionDialog(
             }
 
             if (onPlay != null) {
-                TrackMenuItem(I18n.t("Play"), Icons.Rounded.PlayArrow, accent, modifier = Modifier.focusRequester(firstFocus)) {
+                TrackMenuItem(I18n.t("Play"), TVIcons.PlayFill, accent, modifier = Modifier.focusRequester(firstFocus)) {
                     onPlay(); onDismiss()
                 }
             }
             if (onPlayNext != null) {
                 TrackMenuItem(
                     I18n.t("Play Next"),
-                    Icons.Rounded.QueuePlayNext,
+                    TVIcons.TextInsert,
                     accent,
                     modifier = if (onPlay == null) Modifier.focusRequester(firstFocus) else Modifier
                 ) {
@@ -1571,31 +1558,31 @@ fun TVTrackActionDialog(
                 }
             }
             if (onEnqueue != null) {
-                TrackMenuItem(I18n.t("Add to Up Next"), Icons.Rounded.PlaylistAdd, accent) {
+                TrackMenuItem(I18n.t("Add to Up Next"), TVIcons.TextAppend, accent) {
                     onEnqueue(); onDismiss()
                 }
             }
             if (onToggleLike != null) {
                 TrackMenuItem(
                     if (isLiked) I18n.t("Unlike") else I18n.t("Like"),
-                    if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    if (isLiked) TVIcons.HeartFill else TVIcons.Heart,
                     accent
                 ) {
                     onToggleLike(); onDismiss()
                 }
             }
             if (onOpenAlbum != null && track.album.id.isNotBlank()) {
-                TrackMenuItem(I18n.t("Go to Album"), Icons.Rounded.Album, accent) {
+                TrackMenuItem(I18n.t("Go to Album"), TVIcons.OpticalDisc, accent) {
                     onOpenAlbum(); onDismiss()
                 }
             }
             if (onOpenArtist != null && track.resolvedArtistsForNavigation.isNotEmpty()) {
-                TrackMenuItem(I18n.t("Go to Artist"), Icons.Rounded.Person, accent) {
+                TrackMenuItem(I18n.t("Go to Artist"), TVIcons.PersonFill, accent) {
                     onOpenArtist(); onDismiss()
                 }
             }
             if (onRemoveFromQueue != null) {
-                TrackMenuItem(I18n.t("Remove from Up Next"), Icons.Rounded.Delete, Color(0xFFFF6961), destructive = true) {
+                TrackMenuItem(I18n.t("Remove from Up Next"), TVIcons.Trash, Color(0xFFFF6961), destructive = true) {
                     onRemoveFromQueue(); onDismiss()
                 }
             }

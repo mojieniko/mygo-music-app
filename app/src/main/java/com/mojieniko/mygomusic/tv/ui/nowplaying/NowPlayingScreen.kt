@@ -674,12 +674,14 @@ private fun InteractiveProgressBar(
                     TVDesign.formatDuration(pos),
                     color = Color.White.copy(alpha = if (focused) 1f else 0.66f),
                     fontSize = if (compact) 10.sp else 11.sp,
+                    fontWeight = FontWeight.SemiBold,
                     style = TVDesign.TabularTextStyle
                 )
                 Text(
                     "-${TVDesign.formatDuration((dur - pos).coerceAtLeast(0.0))}",
                     color = Color.White.copy(alpha = if (focused) 1f else 0.66f),
                     fontSize = if (compact) 10.sp else 11.sp,
+                    fontWeight = FontWeight.SemiBold,
                     style = TVDesign.TabularTextStyle
                 )
             }

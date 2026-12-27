@@ -805,7 +805,7 @@ fun TVTrackRow(
                 TVDesign.formatDuration(track.durationSeconds),
                 color = subColor,
                 fontSize = 10.5.sp,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
                 style = TVDesign.TabularTextStyle
             )
         }

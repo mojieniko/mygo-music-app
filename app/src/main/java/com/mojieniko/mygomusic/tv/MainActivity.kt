@@ -1,0 +1,63 @@
+package com.mojieniko.mygomusic.tv
+
+import android.os.Bundle
+import android.view.KeyEvent
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import com.mojieniko.mygomusic.tv.ui.root.TVMainRootScreen
+
+class MainActivity : ComponentActivity() {
+    private val myGoApp: MyGoTVApp
+        get() = application as MyGoTVApp
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            TVMainRootScreen(
+                appState = myGoApp.appState,
+                companion = myGoApp.companionServer,
+                onKeepScreenOnChanged = { keepOn ->
+                    if (keepOn) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                }
+            )
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        myGoApp.companionServer.ensureHealthy(preferredPort = 8790)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                    myGoApp.playerEngine.togglePlay()
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                    if (!myGoApp.playerEngine.isPlaying.value) myGoApp.playerEngine.togglePlay()
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                    if (myGoApp.playerEngine.isPlaying.value) myGoApp.playerEngine.togglePlay()
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                    myGoApp.playerEngine.next()
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                    myGoApp.playerEngine.previous()
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+}

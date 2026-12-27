@@ -1,0 +1,604 @@
+package com.mojieniko.mygomusic.tv.core.state
+
+import android.os.Build
+import com.mojieniko.mygomusic.tv.companion.TVCompanionDelegate
+import com.mojieniko.mygomusic.tv.core.artwork.ArtworkLoader
+import com.mojieniko.mygomusic.tv.core.local.LocalMusicSource
+import com.mojieniko.mygomusic.tv.core.model.Account
+import com.mojieniko.mygomusic.tv.core.model.Album
+import com.mojieniko.mygomusic.tv.core.model.AlbumPage
+import com.mojieniko.mygomusic.tv.core.model.AppSettings
+import com.mojieniko.mygomusic.tv.core.model.ArtistPage
+import com.mojieniko.mygomusic.tv.core.model.Browse
+import com.mojieniko.mygomusic.tv.core.model.Comment
+import com.mojieniko.mygomusic.tv.core.model.CommunityPluginEntry
+import com.mojieniko.mygomusic.tv.core.model.I18n
+import com.mojieniko.mygomusic.tv.core.model.MusicSource
+import com.mojieniko.mygomusic.tv.core.model.Playlist
+import com.mojieniko.mygomusic.tv.core.model.PluginLoadFailure
+import com.mojieniko.mygomusic.tv.core.model.PluginOrigin
+import com.mojieniko.mygomusic.tv.core.model.PluginRequestHeaders
+import com.mojieniko.mygomusic.tv.core.model.SavedPlaybackSession
+import com.mojieniko.mygomusic.tv.core.model.SearchKind
+import com.mojieniko.mygomusic.tv.core.model.SearchResult
+import com.mojieniko.mygomusic.tv.core.model.Show
+import com.mojieniko.mygomusic.tv.core.model.SignInPrompt
+import com.mojieniko.mygomusic.tv.core.model.Station
+import com.mojieniko.mygomusic.tv.core.model.Track
+import com.mojieniko.mygomusic.tv.core.model.WebSignInRequest
+import com.mojieniko.mygomusic.tv.core.player.PlayerEngine
+import com.mojieniko.mygomusic.tv.core.plugin.PluginInstaller
+import com.mojieniko.mygomusic.tv.core.plugin.QuickJSPluginSource
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.io.File
+
+/**
+ * 全局应用状态中心：承载插件、账号、首页、搜索、音乐库、评论、扫码与伴侣网页 Cookie 登录。
+ */
+class AppState(
+    val baseDataDir: File,
+    val localSource: LocalMusicSource,
+    val player: PlayerEngine
+) : TVCompanionDelegate {
+
+    override val deviceName: String
+        get() = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android TV"
+
+    override val pluginsDir: File = File(baseDataDir, "plugins").apply { mkdirs() }
+    override val pluginDataDir: File = File(baseDataDir, "plugin-data").apply { mkdirs() }
+    override val sessionFile: File = File(baseDataDir, "session.json")
+    private val settingsFile: File = File(baseDataDir, "settings.json")
+
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private val _settings = MutableStateFlow(loadSettings())
+    val settings: StateFlow<AppSettings> = _settings.asStateFlow()
+
+    private val _pluginSources = MutableStateFlow<List<QuickJSPluginSource>>(emptyList())
+    val pluginSources: StateFlow<List<QuickJSPluginSource>> = _pluginSources.asStateFlow()
+
+    private val _pluginOrigins = MutableStateFlow<Map<String, PluginOrigin>>(emptyMap())
+    val pluginOrigins: StateFlow<Map<String, PluginOrigin>> = _pluginOrigins.asStateFlow()
+
+    private val _pluginLoadFailures = MutableStateFlow<List<PluginLoadFailure>>(emptyList())
+    val pluginLoadFailures: StateFlow<List<PluginLoadFailure>> = _pluginLoadFailures.asStateFlow()
+
+    private val _activeSourceId = MutableStateFlow(_settings.value.source)
+    val activeSourceId: StateFlow<String> = _activeSourceId.asStateFlow()
+
+    private val _accountsBySource = MutableStateFlow<Map<String, Account>>(emptyMap())
+    val accountsBySource: StateFlow<Map<String, Account>> = _accountsBySource.asStateFlow()
+
+    private val _homeBrowse = MutableStateFlow<Browse?>(null)
+    val homeBrowse: StateFlow<Browse?> = _homeBrowse.asStateFlow()
+
+    private val _isLoadingHome = MutableStateFlow(false)
+    val isLoadingHome: StateFlow<Boolean> = _isLoadingHome.asStateFlow()
+
+    private val _homeError = MutableStateFlow<String?>(null)
+    val homeError: StateFlow<String?> = _homeError.asStateFlow()
+
+    private val _recentTracks = MutableStateFlow<List<Track>>(emptyList())
+    val recentTracks: StateFlow<List<Track>> = _recentTracks.asStateFlow()
+
+    private val _likedTracks = MutableStateFlow<List<Track>>(emptyList())
+    val likedTracks: StateFlow<List<Track>> = _likedTracks.asStateFlow()
+
+    private val _myPlaylists = MutableStateFlow<List<Playlist>>(emptyList())
+    val myPlaylists: StateFlow<List<Playlist>> = _myPlaylists.asStateFlow()
+
+    private val _savedAlbums = MutableStateFlow<List<Album>>(emptyList())
+    val savedAlbums: StateFlow<List<Album>> = _savedAlbums.asStateFlow()
+
+    private val _stations = MutableStateFlow<List<Station>>(emptyList())
+    val stations: StateFlow<List<Station>> = _stations.asStateFlow()
+
+    private val _shows = MutableStateFlow<List<Show>>(emptyList())
+    val shows: StateFlow<List<Show>> = _shows.asStateFlow()
+
+    private val _likedMap = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    val likedMap: StateFlow<Map<String, Boolean>> = _likedMap.asStateFlow()
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _searchKind = MutableStateFlow(SearchKind.TRACKS)
+    val searchKind: StateFlow<SearchKind> = _searchKind.asStateFlow()
+
+    private val _searchResult = MutableStateFlow(SearchResult())
+    val searchResult: StateFlow<SearchResult> = _searchResult.asStateFlow()
+
+    private val _searchSuggestions = MutableStateFlow<List<String>>(emptyList())
+    val searchSuggestions: StateFlow<List<String>> = _searchSuggestions.asStateFlow()
+
+    private val _isSearching = MutableStateFlow(false)
+    val isSearching: StateFlow<Boolean> = _isSearching.asStateFlow()
+
+    private val _comments = MutableStateFlow<List<Comment>>(emptyList())
+    val comments: StateFlow<List<Comment>> = _comments.asStateFlow()
+
+    private val _commentTotal = MutableStateFlow(0)
+    val commentTotal: StateFlow<Int> = _commentTotal.asStateFlow()
+
+    private val _isLoadingComments = MutableStateFlow(false)
+    val isLoadingComments: StateFlow<Boolean> = _isLoadingComments.asStateFlow()
+
+    private val _communityPlugins = MutableStateFlow<List<CommunityPluginEntry>>(emptyList())
+    val communityPlugins: StateFlow<List<CommunityPluginEntry>> = _communityPlugins.asStateFlow()
+
+    private val _isLoadingCommunity = MutableStateFlow(false)
+    val isLoadingCommunity: StateFlow<Boolean> = _isLoadingCommunity.asStateFlow()
+
+    private val _isInstallingPlugin = MutableStateFlow(false)
+    val isInstallingPlugin: StateFlow<Boolean> = _isInstallingPlugin.asStateFlow()
+
+    private val _installError = MutableStateFlow<String?>(null)
+    val installError: StateFlow<String?> = _installError.asStateFlow()
+
+    private val _toastMessage = MutableStateFlow<String?>(null)
+    val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
+
+    // 登录状态
+    private val _isSigningIn = MutableStateFlow(false)
+    val isSigningIn: StateFlow<Boolean> = _isSigningIn.asStateFlow()
+
+    private val _signInPrompt = MutableStateFlow<SignInPrompt?>(null)
+    val signInPrompt: StateFlow<SignInPrompt?> = _signInPrompt.asStateFlow()
+
+    private val _signInError = MutableStateFlow<String?>(null)
+    val signInError: StateFlow<String?> = _signInError.asStateFlow()
+
+    private val _signInTargetSourceId = MutableStateFlow<String?>(null)
+    val signInTargetSourceId: StateFlow<String?> = _signInTargetSourceId.asStateFlow()
+
+    private val _activeWebSignInRequest = MutableStateFlow<WebSignInRequest?>(null)
+    val activeWebSignInRequest: StateFlow<WebSignInRequest?> = _activeWebSignInRequest.asStateFlow()
+
+    private val _activeExternalAuthUrl = MutableStateFlow<String?>(null)
+    val activeExternalAuthUrl: StateFlow<String?> = _activeExternalAuthUrl.asStateFlow()
+
+    private var webSignInDeferred: CompletableDeferred<String>? = null
+
+    init {
+        I18n.setLanguage(_settings.value.language)
+        player.updateGapless(_settings.value.gaplessPlayback)
+        ArtworkLoader.headersProvider = { url -> imageHeaders(url) }
+        reloadPlugins()
+        scope.launch { refreshActiveSource() }
+        restoreLastSession()
+    }
+
+    private fun loadSettings(): AppSettings = runCatching {
+        if (settingsFile.isFile) json.decodeFromString<AppSettings>(settingsFile.readText(Charsets.UTF_8))
+        else AppSettings()
+    }.getOrDefault(AppSettings())
+
+    override fun currentSettings(): AppSettings = _settings.value
+
+    override fun applySettings(settings: AppSettings) {
+        _settings.value = settings
+        I18n.setLanguage(settings.language)
+        player.updateGapless(settings.gaplessPlayback)
+        runCatching {
+            settingsFile.parentFile?.mkdirs()
+            settingsFile.writeText(json.encodeToString(settings), Charsets.UTF_8)
+        }
+    }
+
+    fun updateSettings(block: (AppSettings) -> AppSettings) {
+        applySettings(block(_settings.value))
+    }
+
+    val activeSource: MusicSource
+        get() = sourceForId(_activeSourceId.value) ?: localSource
+
+    val enabledSources: List<MusicSource>
+        get() = _pluginSources.value.filter { isSourceEnabled(it.manifest.id) } + localSource
+
+    fun isSourceEnabled(id: String): Boolean =
+        id == LocalMusicSource.SOURCE_ID || id !in _settings.value.disabledPlugins
+
+    fun sourceForId(id: String?): MusicSource? {
+        if (id.isNullOrEmpty() || id == LocalMusicSource.SOURCE_ID) return localSource
+        return _pluginSources.value.firstOrNull { it.manifest.id == id }
+    }
+
+    fun imageHeaders(url: String): Map<String, String> {
+        val merged = LinkedHashMap<String, String>()
+        for (p in _pluginSources.value) {
+            merged.putAll(p.headersFor(url, PluginRequestHeaders.KIND_IMAGE))
+        }
+        return merged
+    }
+
+    override fun reloadPlugins() {
+        _pluginSources.value.forEach { it.dispose() }
+        val loaded = mutableListOf<QuickJSPluginSource>()
+        val origins = LinkedHashMap<String, PluginOrigin>()
+        val failures = mutableListOf<PluginLoadFailure>()
+
+        pluginsDir.listFiles()
+            ?.filter { it.isDirectory && !it.name.startsWith(".") }
+            ?.sortedBy { it.name }
+            ?.forEach { folder ->
+                try {
+                    val src = QuickJSPluginSource(folder, pluginDataDir)
+                    src.onSignInPrompt = { prompt -> _signInPrompt.value = prompt }
+                    src.onOpenURL = { url -> _activeExternalAuthUrl.value = url }
+                    src.onWebSignIn = { req -> awaitWebSignInFromCompanion(req) }
+                    loaded.add(src)
+                    val originFile = File(folder, ".origin.json")
+                    if (originFile.isFile) {
+                        runCatching {
+                            origins[src.manifest.id] = json.decodeFromString(originFile.readText(Charsets.UTF_8))
+                        }
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.e("MyGoPlugins", "Failed to load plugin ${folder.name}", e)
+                    failures.add(PluginLoadFailure(folder.name, folder.path, e.message ?: "Load failed"))
+                }
+            }
+
+        _pluginSources.value = loaded
+        _pluginOrigins.value = origins
+        _pluginLoadFailures.value = failures
+
+        val curId = _activeSourceId.value
+        if (sourceForId(curId) == null || !isSourceEnabled(curId)) {
+            val firstEnabled = loaded.firstOrNull { isSourceEnabled(it.manifest.id) }?.manifest?.id
+                ?: LocalMusicSource.SOURCE_ID
+            _activeSourceId.value = firstEnabled
+        }
+
+        // 异步刷新各插件账号信息
+        scope.launch(Dispatchers.IO) {
+            val map = LinkedHashMap<String, Account>()
+            for (p in loaded) {
+                if (!p.can("account")) continue
+                runCatching { p.account() }.getOrNull()?.let { map[p.manifest.id] = it }
+            }
+            _accountsBySource.value = map
+        }
+    }
+
+    override fun switchSource(sourceId: String): Boolean {
+        val src = sourceForId(sourceId) ?: return false
+        if (!isSourceEnabled(sourceId)) return false
+        _activeSourceId.value = src.info().id
+        updateSettings { it.copy(source = src.info().id) }
+        _homeBrowse.value = null
+        _searchResult.value = SearchResult()
+        scope.launch { refreshActiveSource() }
+        return true
+    }
+
+    override fun togglePlugin(pluginId: String, enabled: Boolean) {
+        updateSettings { s ->
+            val set = s.disabledPlugins.toMutableSet()
+            if (enabled) set.remove(pluginId) else set.add(pluginId)
+            s.copy(disabledPlugins = set.sorted())
+        }
+        if (!enabled && _activeSourceId.value == pluginId) {
+            val next = enabledSources.firstOrNull()?.info()?.id ?: LocalMusicSource.SOURCE_ID
+            switchSource(next)
+        }
+    }
+
+    fun removePlugin(pluginId: String) {
+        _pluginSources.value.firstOrNull { it.manifest.id == pluginId }?.dispose()
+        File(pluginsDir, pluginId).deleteRecursively()
+        reloadPlugins()
+        showToast("已移除插件")
+    }
+
+    suspend fun refreshActiveSource() {
+        val src = activeSource
+        _isLoadingHome.value = true
+        _homeError.value = null
+        try {
+            if (src.can("home")) _homeBrowse.value = src.home()
+            if (src.can("recent")) _recentTracks.value = runCatching { src.recent() }.getOrDefault(emptyList())
+            if (src.can("liked")) _likedTracks.value = runCatching { src.liked(0).tracks.orEmpty() }.getOrDefault(emptyList())
+            if (src.can("playlists")) _myPlaylists.value = runCatching { src.playlists() }.getOrDefault(emptyList())
+            if (src.can("savedAlbums")) _savedAlbums.value = runCatching { src.savedAlbums(0).albums.orEmpty() }.getOrDefault(emptyList())
+            if (src.can("stations")) _stations.value = runCatching { src.stations() }.getOrDefault(emptyList())
+            if (src.can("shows")) _shows.value = runCatching { src.shows() }.getOrDefault(emptyList())
+        } catch (e: Exception) {
+            _homeError.value = e.message ?: I18n.t("Nothing here yet")
+        } finally {
+            _isLoadingHome.value = false
+        }
+    }
+
+    fun setSearchQuery(q: String) { _searchQuery.value = q }
+    fun setSearchKind(k: SearchKind) { _searchKind.value = k }
+
+    suspend fun updateSuggestions(q: String) {
+        val trimmed = q.trim()
+        if (trimmed.isEmpty() || !activeSource.can("suggest")) {
+            _searchSuggestions.value = emptyList()
+            return
+        }
+        _searchSuggestions.value = runCatching { activeSource.suggest(trimmed) }.getOrDefault(emptyList())
+    }
+
+    suspend fun performSearch() {
+        val q = _searchQuery.value.trim()
+        if (q.isEmpty()) return
+        _isSearching.value = true
+        try {
+            val res = activeSource.search(q, _searchKind.value, 0)
+            _searchResult.value = res
+            val hist = (listOf(q) + _settings.value.searchHistory.filterNot { it == q }).take(12)
+            updateSettings { it.copy(searchHistory = hist) }
+        } catch (_: Exception) {
+            _searchResult.value = SearchResult()
+        } finally {
+            _isSearching.value = false
+        }
+    }
+
+    fun isTrackLiked(track: Track): Boolean = _likedMap.value[track.compositeKey] == true
+
+    suspend fun toggleLike(track: Track) {
+        val src = sourceForId(track.source) ?: activeSource
+        if (!src.can("like")) return
+        val next = !isTrackLiked(track)
+        runCatching { src.like(track.id, next) }.onSuccess {
+            _likedMap.value = _likedMap.value + (track.compositeKey to next)
+        }
+    }
+
+    suspend fun loadComments(track: Track) {
+        val src = sourceForId(track.source) ?: activeSource
+        if (!src.can("comments")) {
+            _comments.value = emptyList(); _commentTotal.value = 0; return
+        }
+        _isLoadingComments.value = true
+        try {
+            val page = src.comments(track.id, 0)
+            _comments.value = page.comments.orEmpty()
+            _commentTotal.value = page.total ?: page.comments?.size ?: 0
+        } catch (_: Exception) {
+            _comments.value = emptyList()
+        } finally {
+            _isLoadingComments.value = false
+        }
+    }
+
+    suspend fun loadAlbumPage(albumId: String, sourceId: String?): AlbumPage? {
+        val src = sourceForId(sourceId) ?: activeSource
+        return runCatching { src.album(albumId) }.getOrNull()
+    }
+
+    suspend fun loadArtistPage(artistId: String, fallbackName: String, sourceId: String?): ArtistPage? {
+        val src = sourceForId(sourceId) ?: activeSource
+        if (artistId.isNotEmpty() && src.can("artist")) {
+            runCatching { src.artist(artistId) }.getOrNull()?.let { return it }
+        }
+        if (fallbackName.isNotEmpty() && src.can("search")) {
+            val found = runCatching { src.search(fallbackName, SearchKind.ARTISTS, 0).artists?.firstOrNull() }.getOrNull()
+            if (found != null && found.id.isNotEmpty()) {
+                return runCatching { src.artist(found.id) }.getOrNull()
+            }
+        }
+        return null
+    }
+
+    suspend fun loadCommunityPlugins() {
+        _isLoadingCommunity.value = true
+        runCatching { PluginInstaller.fetchCommunityPlugins(githubToken = _settings.value.githubToken) }
+            .onSuccess { _communityPlugins.value = it }
+            .onFailure { _installError.value = it.message }
+        _isLoadingCommunity.value = false
+    }
+
+    override suspend fun installPluginFromGitHub(repo: String): Result<Unit> {
+        _isInstallingPlugin.value = true
+        _installError.value = null
+        return try {
+            PluginInstaller.installFromGitHub(repo, pluginsDir, githubToken = _settings.value.githubToken)
+            reloadPlugins()
+            showToast("已安装插件：$repo")
+            Result.success(Unit)
+        } catch (e: Exception) {
+            _installError.value = e.message
+            Result.failure(e)
+        } finally {
+            _isInstallingPlugin.value = false
+        }
+    }
+
+    override suspend fun importPluginZip(bytes: ByteArray, fileName: String): Result<Unit> {
+        val tmp = File.createTempFile("mygo-zip-", ".zip")
+        return try {
+            tmp.writeBytes(bytes)
+            PluginInstaller.installFromZip(tmp, pluginsDir)
+            reloadPlugins()
+            showToast("已导入插件：$fileName")
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    override fun savePluginSettings(pluginId: String, values: Map<String, String>): Result<Unit> {
+        val src = sourceForId(pluginId) ?: return Result.failure(IllegalArgumentException("Plugin not found"))
+        return runCatching {
+            values.forEach { (k, v) -> src.setSetting(k, v) }
+            if (_activeSourceId.value == pluginId) scope.launch { refreshActiveSource() }
+        }
+    }
+
+    override fun startSignIn(pluginId: String) {
+        val src = sourceForId(pluginId) ?: return
+        _signInTargetSourceId.value = pluginId
+        _signInError.value = null
+        _signInPrompt.value = null
+        _isSigningIn.value = true
+        scope.launch {
+            try {
+                val acc = src.signIn()
+                if (acc != null) {
+                    _accountsBySource.value = _accountsBySource.value + (pluginId to acc)
+                    showToast("${src.info().name} 登录成功")
+                }
+                if (_activeSourceId.value == pluginId) refreshActiveSource()
+            } catch (e: Exception) {
+                _signInError.value = e.message ?: "登录失败"
+            } finally {
+                _isSigningIn.value = false
+                _signInTargetSourceId.value = null
+            }
+        }
+    }
+
+    fun dismissSignIn() {
+        _isSigningIn.value = false
+        _signInPrompt.value = null
+        _signInError.value = null
+        _signInTargetSourceId.value = null
+    }
+
+    private suspend fun awaitWebSignInFromCompanion(req: WebSignInRequest): String {
+        val def = CompletableDeferred<String>()
+        webSignInDeferred = def
+        _activeWebSignInRequest.value = req
+        return try {
+            def.await()
+        } finally {
+            _activeWebSignInRequest.value = null
+            webSignInDeferred = null
+        }
+    }
+
+    override fun completeWebSignIn(cookie: String, requestId: String?) {
+        webSignInDeferred?.complete(cookie)
+        _activeWebSignInRequest.value = null
+    }
+
+    override fun cancelWebSignIn(requestId: String?) {
+        webSignInDeferred?.cancel()
+        _activeWebSignInRequest.value = null
+    }
+
+    override fun clearExternalAuthUrl() {
+        _activeExternalAuthUrl.value = null
+    }
+
+    override fun importLocalAudio(bytes: ByteArray, fileName: String): Result<String> = runCatching {
+        val saved = localSource.importAudioFile(bytes, fileName)
+        saved.name
+    }
+
+    override fun restoreSession(session: SavedPlaybackSession) {
+        player.restoreSession(session)
+    }
+
+    private fun restoreLastSession() {
+        runCatching {
+            if (sessionFile.isFile) {
+                val session = json.decodeFromString<SavedPlaybackSession>(sessionFile.readText(Charsets.UTF_8))
+                if (session.queue.isNotEmpty()) player.restoreSession(session)
+            }
+        }
+    }
+
+    override fun controlPlayer(action: String): Boolean {
+        when (action) {
+            "toggle" -> player.togglePlay()
+            "next" -> player.next()
+            "previous", "prev" -> player.previous()
+        }
+        return player.isPlaying.value
+    }
+
+    override fun showToast(message: String) {
+        _toastMessage.value = message
+        scope.launch {
+            delay(2800)
+            if (_toastMessage.value == message) _toastMessage.value = null
+        }
+    }
+
+    override fun buildStatusJson(): JsonObject = buildJsonObject {
+        put("deviceName", deviceName)
+        put("protocolVersion", 2)
+        put("supportsAppSync", true)
+        put("activeSourceId", _activeSourceId.value)
+        put("activeSourceName", activeSource.info().name)
+        put("isSigningIn", _isSigningIn.value)
+        put("localTrackCount", localSource.trackCount())
+        put("sources", buildJsonArray {
+            enabledSources.forEach { s ->
+                val i = s.info()
+                add(buildJsonObject {
+                    put("id", i.id); put("name", i.name); put("active", _activeSourceId.value == i.id)
+                })
+            }
+        })
+        put("plugins", buildJsonArray {
+            _pluginSources.value.forEach { p ->
+                val info = p.info()
+                add(buildJsonObject {
+                    put("id", info.id)
+                    put("name", info.name)
+                    put("version", info.version.orEmpty())
+                    put("enabled", isSourceEnabled(info.id))
+                    put("active", _activeSourceId.value == info.id)
+                    put("canSignIn", p.can("signIn"))
+                    put("canSignOut", p.can("signOut"))
+                    _accountsBySource.value[info.id]?.let { acc ->
+                        put("account", buildJsonObject { put("id", acc.id); put("name", acc.name) })
+                    }
+                    _pluginOrigins.value[info.id]?.let { put("repo", it.repo) }
+                    put("settings", buildJsonArray {
+                        info.settings.orEmpty().forEach { sp ->
+                            add(buildJsonObject {
+                                put("key", sp.key)
+                                put("label", sp.label)
+                                put("type", sp.type ?: "text")
+                                put("value", p.setting(sp.key))
+                            })
+                        }
+                    })
+                })
+            }
+        })
+        _activeWebSignInRequest.value?.let { req ->
+            put("webSignIn", buildJsonObject {
+                put("id", req.id); put("pluginId", req.pluginId.orEmpty())
+                put("pluginName", req.pluginName.orEmpty()); put("url", req.url)
+                put("cookiesOf", req.cookiesOf)
+                put("until", buildJsonArray { req.until.forEach { add(JsonPrimitive(it)) } })
+            })
+        }
+        _activeExternalAuthUrl.value?.let { put("externalAuthUrl", it) }
+        player.currentTrack.value?.let { cur ->
+            put("nowPlaying", buildJsonObject {
+                put("name", cur.name)
+                put("artist", cur.artistNames)
+                put("album", cur.album.name)
+                put("isPlaying", player.isPlaying.value)
+            })
+        }
+    }
+}

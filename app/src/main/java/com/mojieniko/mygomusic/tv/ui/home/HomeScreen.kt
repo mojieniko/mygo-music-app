@@ -1,0 +1,524 @@
+package com.mojieniko.mygomusic.tv.ui.home
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.FormatListBulleted
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.mojieniko.mygomusic.tv.core.artwork.ArtworkLoader
+import com.mojieniko.mygomusic.tv.core.lyrics.BackdropFogMath
+import com.mojieniko.mygomusic.tv.core.lyrics.DailyFeatureCardMath
+import com.mojieniko.mygomusic.tv.core.model.Album
+import com.mojieniko.mygomusic.tv.core.model.Artist
+import com.mojieniko.mygomusic.tv.core.model.I18n
+import com.mojieniko.mygomusic.tv.core.model.MusicSection
+import com.mojieniko.mygomusic.tv.core.model.Playlist
+import com.mojieniko.mygomusic.tv.core.model.Show
+import com.mojieniko.mygomusic.tv.core.model.Station
+import com.mojieniko.mygomusic.tv.core.model.Track
+import com.mojieniko.mygomusic.tv.core.state.AppState
+import com.mojieniko.mygomusic.tv.ui.components.TVActionPillButton
+import com.mojieniko.mygomusic.tv.ui.components.TVArtworkImage
+import com.mojieniko.mygomusic.tv.ui.components.TVGradientPosterCard
+import com.mojieniko.mygomusic.tv.ui.components.TVPosterCard
+import com.mojieniko.mygomusic.tv.ui.components.TVSectionHeader
+import com.mojieniko.mygomusic.tv.ui.components.TVTrackRow
+import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
+import kotlinx.coroutines.launch
+
+sealed interface TVRoute {
+    data class AlbumDetail(val album: Album, val sourceId: String? = null) : TVRoute
+    data class PlaylistDetail(val playlist: Playlist) : TVRoute
+    data class ArtistDetail(val artist: Artist, val sourceId: String? = null) : TVRoute
+    data class ShowDetail(val show: Show) : TVRoute
+    data class SectionTracks(val title: String, val subtitle: String?, val tracks: List<Track>) : TVRoute
+}
+
+@Composable
+fun HomeScreen(
+    appState: AppState,
+    onNavigate: (TVRoute) -> Unit,
+    onOpenNowPlaying: () -> Unit
+) {
+    val homeBrowse by appState.homeBrowse.collectAsState()
+    val isLoading by appState.isLoadingHome.collectAsState()
+    val homeError by appState.homeError.collectAsState()
+    val recentTracks by appState.recentTracks.collectAsState()
+    val likedTracks by appState.likedTracks.collectAsState()
+    val myPlaylists by appState.myPlaylists.collectAsState()
+    val savedAlbums by appState.savedAlbums.collectAsState()
+    val stations by appState.stations.collectAsState()
+    val settings by appState.settings.collectAsState()
+    val currentTrack by appState.player.currentTrack.collectAsState()
+    val isPlaying by appState.player.isPlaying.collectAsState()
+    val queue by appState.player.queue.collectAsState()
+    val accent = TVDesign.accentColor(settings.accentPreset)
+    val scope = rememberCoroutineScope()
+
+    val leadPair = remember(homeBrowse, recentTracks, likedTracks) {
+        val secs = homeBrowse?.sections.orEmpty()
+        val idx = secs.indexOfFirst { !it.tracks.isNullOrEmpty() }
+        when {
+            idx >= 0 -> secs[idx] to idx
+            recentTracks.isNotEmpty() -> MusicSection(title = I18n.t("Recently Played"), tracks = recentTracks) to null
+            likedTracks.isNotEmpty() -> MusicSection(title = I18n.t("Liked Songs"), tracks = likedTracks) to null
+            else -> null
+        }
+    }
+
+    val sections = homeBrowse?.sections.orEmpty()
+    val isEmpty = sections.all { it.isEmpty } && recentTracks.isEmpty() && myPlaylists.isEmpty() && savedAlbums.isEmpty() && stations.isEmpty()
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = 8.dp, bottom = TVDesign.BottomInset),
+        verticalArrangement = Arrangement.spacedBy(TVDesign.SectionSpacing)
+    ) {
+        // 1. 标志性「每日推荐」3 封面错落黑胶 Hero 大卡
+        if (leadPair != null) {
+            item(key = "hero") {
+                val section = leadPair.first
+                val tracks = section.tracks.orEmpty()
+                val isQueueActive = DailyFeatureCardMath.isQueueActive(queue, currentTrack, tracks)
+                DailyHeroCard(
+                    section = section,
+                    isPlayingFromCard = isQueueActive && isPlaying,
+                    accent = accent,
+                    onPlay = {
+                        if (isQueueActive) {
+                            appState.player.togglePlay()
+                        } else if (tracks.isNotEmpty()) {
+                            appState.player.playQueue(tracks, 0)
+                            onOpenNowPlaying()
+                        }
+                    },
+                    onOpen = {
+                        onNavigate(
+                            TVRoute.SectionTracks(
+                                title = section.pageTitle ?: section.title ?: I18n.t("Daily Picks"),
+                                subtitle = section.subtitle,
+                                tracks = tracks
+                            )
+                        )
+                    }
+                )
+            }
+        }
+
+        // 2. 加载 / 错误 / 空态
+        if (isLoading && isEmpty) {
+            item(key = "loading") {
+                Row(
+                    modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset, vertical = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(color = accent, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                    Text(I18n.t("Loading…"), color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp)
+                }
+            }
+        } else if (!homeError.isNullOrBlank() && isEmpty) {
+            item(key = "error") {
+                Column(
+                    modifier = Modifier
+                        .padding(horizontal = TVDesign.HorizontalInset)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(TVDesign.GlassSurface)
+                        .border(1.dp, TVDesign.GlassBorder, RoundedCornerShape(14.dp))
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(homeError.orEmpty(), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    TVActionPillButton(I18n.t("Retry"), Icons.Rounded.Refresh, prominent = true, accent = accent) {
+                        scope.launch { appState.refreshActiveSource() }
+                    }
+                }
+            }
+        } else if (isEmpty) {
+            item(key = "empty") {
+                Column(
+                    modifier = Modifier
+                        .padding(horizontal = TVDesign.HorizontalInset)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(TVDesign.GlassSurface)
+                        .border(1.dp, TVDesign.GlassBorder, RoundedCornerShape(14.dp))
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(I18n.t("Nothing here yet"), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        I18n.t("Scan QR code with your iPhone to install plugins, enter settings or complete web sign-in"),
+                        color = Color.White.copy(alpha = 0.68f),
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+
+        // 3. Home Browse 其余分区
+        sections.forEachIndexed { idx, rawSec ->
+            val sec = if (idx == leadPair?.second) rawSec.copy(tracks = null) else rawSec
+            if (!sec.isEmpty) {
+                item(key = "sec-$idx-${sec.title.orEmpty()}") {
+                    BrowseSectionBlock(
+                        section = sec,
+                        currentTrackKey = currentTrack?.compositeKey,
+                        isPlaying = isPlaying,
+                        accent = accent,
+                        onPlayTracks = { list, i ->
+                            appState.player.playQueue(list, i)
+                            onOpenNowPlaying()
+                        },
+                        onNavigate = onNavigate
+                    )
+                }
+            }
+        }
+
+        // 4. 补充歌单 / 专辑 / 电台货架
+        if (myPlaylists.isNotEmpty() && sections.none { !it.playlists.isNullOrEmpty() }) {
+            item(key = "playlists-shelf") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TVSectionHeader(I18n.t("Playlists"))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
+                    ) {
+                        items(myPlaylists, key = { it.id }) { pl ->
+                            TVPosterCard(pl.name, pl.owner, pl.imageUrl) {
+                                onNavigate(TVRoute.PlaylistDetail(pl))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (savedAlbums.isNotEmpty() && sections.none { !it.albums.isNullOrEmpty() }) {
+            item(key = "albums-shelf") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TVSectionHeader(I18n.t("Albums"))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
+                    ) {
+                        items(savedAlbums, key = { it.id }) { alb ->
+                            TVPosterCard(alb.name, alb.artistNames, alb.imageUrl) {
+                                onNavigate(TVRoute.AlbumDetail(alb))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (stations.isNotEmpty()) {
+            item(key = "stations-shelf") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TVSectionHeader(I18n.t("Stations"))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
+                    ) {
+                        items(stations, key = { it.id }) { st ->
+                            TVGradientPosterCard(st.name, st.description, tag = "FM", icon = Icons.Rounded.Radio) {
+                                scope.launch {
+                                    val tracks = runCatching { appState.activeSource.stationNext(st.id) }.getOrDefault(emptyList())
+                                    if (tracks.isNotEmpty()) {
+                                        appState.player.playQueue(tracks, 0)
+                                        onOpenNowPlaying()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DailyHeroCard(
+    section: MusicSection,
+    isPlayingFromCard: Boolean,
+    accent: Color,
+    onPlay: () -> Unit,
+    onOpen: () -> Unit
+) {
+    val tracks = section.tracks.orEmpty()
+    val covers = remember(tracks) { DailyFeatureCardMath.featuredCoverURLs(tracks, 3) }
+    val primaryUrl = covers.firstOrNull()
+    val rgb = remember(primaryUrl) { ArtworkLoader.cachedRGB(primaryUrl) }
+    val (deep, rich, glow) = remember(rgb) {
+        val (d, r, g) = BackdropFogMath.dailyCardColors(rgb)
+        Triple(
+            Color(d.safeR.toFloat(), d.safeG.toFloat(), d.safeB.toFloat()),
+            Color(r.safeR.toFloat(), r.safeG.toFloat(), r.safeB.toFloat()),
+            Color(g.safeR.toFloat(), g.safeG.toFloat(), g.safeB.toFloat())
+        )
+    }
+    val shape = RoundedCornerShape(TVDesign.HeroCornerRadius)
+
+    Box(
+        modifier = Modifier
+            .padding(horizontal = TVDesign.HorizontalInset)
+            .fillMaxWidth()
+            .height(176.dp)
+            .shadow(16.dp, shape)
+            .clip(shape)
+            .background(Brush.linearGradient(listOf(deep, rich, deep.copy(alpha = 0.94f))))
+            .border(1.dp, Color.White.copy(alpha = 0.16f), shape)
+    ) {
+        // 黑胶同心涟漪与氛围光晕
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val center = Offset(size.width - 110.dp.toPx(), size.height * 0.5f)
+            drawCircle(
+                brush = Brush.radialGradient(listOf(glow.copy(alpha = 0.34f), Color.Transparent), center, 150.dp.toPx()),
+                radius = 150.dp.toPx(),
+                center = center
+            )
+            var r = 64.dp.toPx()
+            repeat(6) { idx ->
+                drawCircle(
+                    color = Color.White.copy(alpha = (0.09f - idx * 0.012f).coerceAtLeast(0.01f)),
+                    radius = r,
+                    center = center,
+                    style = Stroke(width = 1.dp.toPx())
+                )
+                r += 16.dp.toPx()
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 26.dp, vertical = 18.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(I18n.today(), color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    section.title ?: I18n.t("Daily Picks"),
+                    color = Color.White,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    DailyFeatureCardMath.artistSummary(tracks),
+                    color = Color.White.copy(alpha = 0.84f),
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TVActionPillButton(
+                        title = if (isPlayingFromCard) I18n.t("Pause") else I18n.t("Play"),
+                        icon = if (isPlayingFromCard) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        prominent = true,
+                        accent = accent,
+                        onClick = onPlay
+                    )
+                    TVActionPillButton(
+                        title = I18n.t("See All"),
+                        icon = Icons.Rounded.FormatListBulleted,
+                        prominent = false,
+                        accent = accent,
+                        onClick = onOpen
+                    )
+                }
+            }
+
+            // 右侧 3 封面错落 + 半抽出黑胶唱盘
+            Box(modifier = Modifier.width(230.dp).height(132.dp), contentAlignment = Alignment.Center) {
+                if (covers.size >= 3) {
+                    TVArtworkImage(
+                        covers[2],
+                        size = 96.dp,
+                        cornerRadius = 10.dp,
+                        modifier = Modifier.offset(x = (-54).dp, y = 4.dp).rotate(-11f)
+                    )
+                }
+                if (covers.size >= 2) {
+                    TVArtworkImage(
+                        covers[1],
+                        size = 108.dp,
+                        cornerRadius = 10.dp,
+                        modifier = Modifier.offset(x = (-26).dp, y = 2.dp).rotate(-5.4f)
+                    )
+                }
+                // 半抽出黑胶
+                Box(
+                    modifier = Modifier
+                        .size(112.dp)
+                        .offset(x = 46.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF0E0E11))
+                        .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(accent.copy(alpha = 0.85f))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black)
+                    )
+                }
+                TVArtworkImage(
+                    covers.firstOrNull(),
+                    size = 120.dp,
+                    cornerRadius = 12.dp,
+                    modifier = Modifier
+                        .offset(x = 8.dp)
+                        .shadow(14.dp, RoundedCornerShape(12.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(12.dp))
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrowseSectionBlock(
+    section: MusicSection,
+    currentTrackKey: String?,
+    isPlaying: Boolean,
+    accent: Color,
+    onPlayTracks: (List<Track>, Int) -> Unit,
+    onNavigate: (TVRoute) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (!section.title.isNullOrBlank()) {
+            TVSectionHeader(section.title, section.subtitle)
+        }
+        section.playlists?.takeIf { it.isNotEmpty() }?.let { list ->
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
+            ) {
+                items(list) { pl ->
+                    TVPosterCard(pl.name, pl.owner, pl.imageUrl) { onNavigate(TVRoute.PlaylistDetail(pl)) }
+                }
+            }
+        }
+        section.albums?.takeIf { it.isNotEmpty() }?.let { list ->
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
+            ) {
+                items(list) { alb ->
+                    TVPosterCard(alb.name, alb.artistNames, alb.imageUrl) { onNavigate(TVRoute.AlbumDetail(alb)) }
+                }
+            }
+        }
+        section.artists?.takeIf { it.isNotEmpty() }?.let { list ->
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
+            ) {
+                items(list) { art ->
+                    TVPosterCard(art.name, null, art.imageUrl, size = TVDesign.ArtistCardSize, circular = true) {
+                        onNavigate(TVRoute.ArtistDetail(art))
+                    }
+                }
+            }
+        }
+        section.links?.takeIf { it.isNotEmpty() }?.let { list ->
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
+            ) {
+                items(list) { link ->
+                    if (!link.imageUrl.isNullOrBlank()) {
+                        TVPosterCard(link.title, link.subtitle, link.imageUrl) {}
+                    } else {
+                        TVGradientPosterCard(link.title, link.subtitle, icon = Icons.Rounded.AutoAwesome) {}
+                    }
+                }
+            }
+        }
+        section.tracks?.takeIf { it.isNotEmpty() }?.let { list ->
+            Column(
+                modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                list.take(8).chunked(2).forEachIndexed { rowIdx, pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        pair.forEachIndexed { colIdx, tr ->
+                            val realIdx = rowIdx * 2 + colIdx
+                            Box(modifier = Modifier.weight(1f)) {
+                                TVTrackRow(
+                                    track = tr,
+                                    isCurrent = tr.compositeKey == currentTrackKey,
+                                    isPlaying = isPlaying,
+                                    accent = accent,
+                                    onClick = { onPlayTracks(list, realIdx) }
+                                )
+                            }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}

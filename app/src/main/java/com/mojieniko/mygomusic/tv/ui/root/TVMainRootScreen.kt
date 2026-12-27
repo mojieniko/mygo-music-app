@@ -24,11 +24,15 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.ui.draw.shadow
@@ -54,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.mojieniko.mygomusic.tv.companion.TVCompanionServer
 import com.mojieniko.mygomusic.tv.core.model.I18n
 import com.mojieniko.mygomusic.tv.core.state.AppState
@@ -105,7 +110,9 @@ fun TVMainRootScreen(
     val signInPrompt by appState.signInPrompt.collectAsState()
     val isSigningIn by appState.isSigningIn.collectAsState()
     val signInError by appState.signInError.collectAsState()
+    val signInTargetSourceId by appState.signInTargetSourceId.collectAsState()
     val webSignIn by appState.activeWebSignInRequest.collectAsState()
+    val externalAuthUrl by appState.activeExternalAuthUrl.collectAsState()
     val companionStatus by companion.status.collectAsState()
     val accent = TVDesign.accentColor(settings.accentPreset)
 
@@ -288,53 +295,191 @@ fun TVMainRootScreen(
         }
     }
 
-    // 扫码登录弹窗
-    if ((isSigningIn || signInPrompt != null || !signInError.isNullOrBlank()) && webSignIn == null) {
-        Dialog(onDismissRequest = { appState.dismissSignIn() }) {
+    // 大屏原生扫码登录弹窗（支持酷狗 / 网易云 / B站 / 汽水等直出二维码秒登）
+    if ((isSigningIn || signInPrompt != null || !signInError.isNullOrBlank()) &&
+        webSignIn == null && externalAuthUrl.isNullOrBlank()
+    ) {
+        val sourceName = remember(signInTargetSourceId) {
+            signInTargetSourceId?.let { appState.sourceForId(it)?.info()?.name }
+                ?: appState.activeSource.info().name
+        }
+        val primaryFocus = remember { FocusRequester() }
+        LaunchedEffect(signInError) {
+            runCatching { primaryFocus.requestFocus() }
+        }
+        Dialog(
+            onDismissRequest = { appState.dismissSignIn() },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xFF14161D))
-                    .border(1.dp, TVDesign.GlassBorder, RoundedCornerShape(18.dp))
-                    .padding(24.dp),
+                    .padding(horizontal = TVDesign.HorizontalInset)
+                    .size(width = 680.dp, height = 286.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color(0xF5141720))
+                    .border(1.dp, TVDesign.GlassTopHighlightBorder, RoundedCornerShape(22.dp))
+                    .padding(28.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(24.dp)
+                horizontalArrangement = Arrangement.spacedBy(32.dp)
             ) {
                 val qr = signInPrompt?.qr
                 if (!qr.isNullOrBlank()) {
-                    TVQRCodeView(qr, size = 180.dp)
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(signInPrompt?.text ?: I18n.t("Preparing sign-in…"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    if (!signInError.isNullOrBlank()) {
-                        Text(signInError.orEmpty(), color = Color(0xFFFF9F0A), fontSize = 12.sp)
+                    TVQRCodeView(qr, size = 220.dp)
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(220.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isSigningIn) {
+                            CircularProgressIndicator(color = accent, modifier = Modifier.size(38.dp), strokeWidth = 3.dp)
+                        } else {
+                            Icon(
+                                Icons.Rounded.QrCode2,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.45f),
+                                modifier = Modifier.size(72.dp)
+                            )
+                        }
                     }
-                    TVActionPillButton(I18n.t("Cancel"), prominent = false, accent = accent) { appState.dismissSignIn() }
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(sourceName, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                    Text(
+                        signInPrompt?.text ?: I18n.t("Preparing sign-in…"),
+                        color = Color.White.copy(alpha = 0.86f),
+                        fontSize = 15.sp,
+                        lineHeight = 22.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    if (!signInError.isNullOrBlank()) {
+                        Text(
+                            signInError.orEmpty(),
+                            color = Color(0xFFFF9F0A),
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0x28FF9F0A))
+                                .border(1.dp, Color(0x55FF9F0A), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (!signInError.isNullOrBlank() && !isSigningIn && !signInTargetSourceId.isNullOrBlank()) {
+                            TVActionPillButton(
+                                title = I18n.t("Retry"),
+                                icon = Icons.Rounded.Refresh,
+                                prominent = true,
+                                accent = accent,
+                                modifier = Modifier.focusRequester(primaryFocus)
+                            ) { appState.retrySignIn() }
+                            TVActionPillButton(
+                                title = I18n.t("Cancel"),
+                                icon = Icons.Rounded.Close,
+                                prominent = false,
+                                accent = accent
+                            ) { appState.dismissSignIn() }
+                        } else {
+                            TVActionPillButton(
+                                title = I18n.t("Cancel"),
+                                icon = Icons.Rounded.Close,
+                                prominent = false,
+                                accent = accent,
+                                modifier = Modifier.focusRequester(primaryFocus)
+                            ) { appState.dismissSignIn() }
+                        }
+                    }
                 }
             }
         }
     }
 
-    // 手机伴侣网页 Cookie 接管弹窗
+    // 手机伴侣网页 Cookie / 外部 OAuth 接管弹窗（纯网页登录插件兜底）
     val ws = webSignIn
-    if (ws != null) {
-        Dialog(onDismissRequest = { appState.cancelWebSignIn(ws.id) }) {
+    val extUrl = externalAuthUrl
+    if (ws != null || !extUrl.isNullOrBlank()) {
+        val pluginName = remember(ws?.pluginName, signInTargetSourceId) {
+            ws?.pluginName?.takeIf { it.isNotBlank() }
+                ?: signInTargetSourceId?.let { appState.sourceForId(it)?.info()?.name }
+                ?: appState.activeSource.info().name
+        }
+        val cancelFocus = remember { FocusRequester() }
+        LaunchedEffect(ws?.id, extUrl) {
+            companion.ensureHealthy()
+            runCatching { cancelFocus.requestFocus() }
+        }
+        Dialog(
+            onDismissRequest = { appState.dismissSignIn() },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xFF14161D))
-                    .border(1.dp, TVDesign.GlassBorder, RoundedCornerShape(18.dp))
-                    .padding(24.dp),
+                    .padding(horizontal = TVDesign.HorizontalInset)
+                    .size(width = 700.dp, height = 300.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color(0xF5141720))
+                    .border(1.dp, TVDesign.GlassTopHighlightBorder, RoundedCornerShape(22.dp))
+                    .padding(28.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(24.dp)
+                horizontalArrangement = Arrangement.spacedBy(32.dp)
             ) {
-                TVQRCodeView(companionStatus.baseURLString.ifEmpty { ws.url }, size = 180.dp)
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(I18n.t("Complete Sign-In on iPhone"), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text(companionStatus.baseURLString, color = accent, fontSize = 12.sp)
-                    Text("Required: ${ws.until.joinToString(", ")}", color = Color.White.copy(alpha = 0.65f), fontSize = 11.sp)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TVQRCodeView(
+                        companionStatus.baseURLString.ifEmpty { extUrl ?: ws?.url.orEmpty() },
+                        size = 210.dp
+                    )
+                    Text(
+                        I18n.t("Scan with iPhone on Same Wi-Fi"),
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(I18n.t("Complete Sign-In on iPhone"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("$pluginName · ${I18n.t("Web Sign-In Relay")}", color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    if (companionStatus.baseURLString.isNotBlank()) {
+                        Text(
+                            companionStatus.baseURLString,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color.White.copy(alpha = 0.09f))
+                                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                    if (!ws?.until.isNullOrEmpty()) {
+                        Text(
+                            "Required: ${ws?.until.orEmpty().joinToString(", ")}",
+                            color = Color.White.copy(alpha = 0.62f),
+                            fontSize = 11.sp
+                        )
+                    }
                     Spacer(Modifier.height(4.dp))
-                    TVActionPillButton(I18n.t("Cancel"), prominent = false, accent = accent) { appState.cancelWebSignIn(ws.id) }
+                    TVActionPillButton(
+                        title = I18n.t("Cancel"),
+                        icon = Icons.Rounded.Close,
+                        prominent = false,
+                        accent = accent,
+                        modifier = Modifier.focusRequester(cancelFocus)
+                    ) { appState.dismissSignIn() }
                 }
             }
         }

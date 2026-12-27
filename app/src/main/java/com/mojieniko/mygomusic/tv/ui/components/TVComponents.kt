@@ -1,6 +1,7 @@
 package com.mojieniko.mygomusic.tv.ui.components
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.QueuePlayNext
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -837,9 +839,46 @@ fun TVSectionHeader(
     }
 }
 
+/**
+ * 解码插件传入的 `data:image/...;base64,...` 二维码图片字节（纯 JVM 可测）。
+ */
+fun decodeQRCodeDataUri(content: String): ByteArray? {
+    val trimmed = content.trim()
+    if (!trimmed.startsWith("data:image/", ignoreCase = true)) return null
+    val comma = trimmed.indexOf(',')
+    if (comma <= 0 || comma >= trimmed.lastIndex) return null
+    val b64 = trimmed.substring(comma + 1).trim()
+    if (b64.isEmpty()) return null
+    return runCatching { java.util.Base64.getMimeDecoder().decode(b64) }.getOrNull()
+        ?.takeIf { it.isNotEmpty() }
+}
+
+/**
+ * 判断字符串是否为远程二维码图片直链（而非需 ZXing 编码的扫码 URL）。
+ */
+fun isDirectQRImageUrl(content: String): Boolean {
+    val trimmed = content.trim()
+    if (!trimmed.startsWith("http://", ignoreCase = true) &&
+        !trimmed.startsWith("https://", ignoreCase = true)
+    ) return false
+    val path = trimmed.substringBefore('#').substringBefore('?').lowercase()
+    return path.endsWith(".png") || path.endsWith(".jpg") || path.endsWith(".jpeg") ||
+        path.endsWith(".webp") || path.endsWith(".gif")
+}
+
 @Composable
 fun TVQRCodeView(content: String, size: Dp = 170.dp) {
-    val bitmap = remember(content) { generateQrBitmap(content, 512) }
+    val context = LocalContext.current
+    val isRemoteImg = remember(content) { isDirectQRImageUrl(content) }
+    val decodedDataUri = remember(content) {
+        if (isRemoteImg) null else decodeQRCodeDataUri(content)?.let { bytes ->
+            runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+        }
+    }
+    val generatedBitmap = remember(content, isRemoteImg, decodedDataUri) {
+        if (isRemoteImg || decodedDataUri != null) null else generateQrBitmap(content, 512)
+    }
+
     Box(
         modifier = Modifier
             .size(size)
@@ -849,13 +888,43 @@ fun TVQRCodeView(content: String, size: Dp = 170.dp) {
             .padding(12.dp),
         contentAlignment = Alignment.Center
     ) {
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap.asImageBitmap(),
-                contentDescription = "QR Code",
-                filterQuality = FilterQuality.None,
-                modifier = Modifier.fillMaxSize()
-            )
+        when {
+            isRemoteImg -> {
+                AsyncImage(
+                    model = ImageRequest.Builder(context)
+                        .data(content.trim())
+                        .size(512)
+                        .build(),
+                    imageLoader = remember(context) { ArtworkLoader.get(context) },
+                    contentDescription = "QR Code",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            decodedDataUri != null -> {
+                Image(
+                    bitmap = decodedDataUri.asImageBitmap(),
+                    contentDescription = "QR Code",
+                    contentScale = ContentScale.Fit,
+                    filterQuality = FilterQuality.Medium,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            generatedBitmap != null -> {
+                Image(
+                    bitmap = generatedBitmap.asImageBitmap(),
+                    contentDescription = "QR Code",
+                    filterQuality = FilterQuality.None,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            else -> {
+                CircularProgressIndicator(
+                    color = Color.Black.copy(alpha = 0.72f),
+                    modifier = Modifier.size(30.dp),
+                    strokeWidth = 2.5.dp
+                )
+            }
         }
     }
 }

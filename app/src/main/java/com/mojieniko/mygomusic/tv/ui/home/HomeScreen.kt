@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QrCode
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
@@ -110,6 +111,8 @@ fun HomeScreen(
     val shows by appState.shows.collectAsState()
     val likedMap by appState.likedMap.collectAsState()
     val settings by appState.settings.collectAsState()
+    val accountsBySource by appState.accountsBySource.collectAsState()
+    val activeSourceId by appState.activeSourceId.collectAsState()
     val currentTrack by appState.player.currentTrack.collectAsState()
     val isPlaying by appState.player.isPlaying.collectAsState()
     val queue by appState.player.queue.collectAsState()
@@ -212,6 +215,7 @@ fun HomeScreen(
             }
         } else if (!homeError.isNullOrBlank() && isEmpty) {
             item(key = "error") {
+                val canSignIn = appState.activeSource.can("signIn") && accountsBySource[activeSourceId] == null
                 Column(
                     modifier = Modifier
                         .padding(horizontal = TVDesign.HorizontalInset)
@@ -223,13 +227,21 @@ fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(homeError.orEmpty(), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    TVActionPillButton(I18n.t("Retry"), Icons.Rounded.Refresh, prominent = true, accent = accent) {
-                        scope.launch { appState.refreshActiveSource() }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (canSignIn) {
+                            TVActionPillButton(I18n.t("Sign In"), Icons.Rounded.QrCode, prominent = true, accent = accent) {
+                                appState.startSignIn(activeSourceId)
+                            }
+                        }
+                        TVActionPillButton(I18n.t("Retry"), Icons.Rounded.Refresh, prominent = !canSignIn, accent = accent) {
+                            scope.launch { appState.refreshActiveSource() }
+                        }
                     }
                 }
             }
         } else if (isEmpty) {
             item(key = "empty") {
+                val canSignIn = appState.activeSource.can("signIn") && accountsBySource[activeSourceId] == null
                 Column(
                     modifier = Modifier
                         .padding(horizontal = TVDesign.HorizontalInset)
@@ -238,7 +250,7 @@ fun HomeScreen(
                         .background(TVDesign.GlassSurface)
                         .border(1.dp, TVDesign.GlassBorder, RoundedCornerShape(14.dp))
                         .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(I18n.t("Nothing here yet"), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Text(
@@ -246,6 +258,11 @@ fun HomeScreen(
                         color = Color.White.copy(alpha = 0.68f),
                         fontSize = 12.sp
                     )
+                    if (canSignIn) {
+                        TVActionPillButton(I18n.t("Sign In"), Icons.Rounded.QrCode, prominent = true, accent = accent) {
+                            appState.startSignIn(activeSourceId)
+                        }
+                    }
                 }
             }
         }

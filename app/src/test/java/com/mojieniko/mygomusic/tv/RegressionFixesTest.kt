@@ -2,10 +2,15 @@ package com.mojieniko.mygomusic.tv
 
 import com.mojieniko.mygomusic.tv.core.model.AppLanguage
 import com.mojieniko.mygomusic.tv.core.model.I18n
+import com.mojieniko.mygomusic.tv.core.plugin.QuickJSPluginSource
 import com.mojieniko.mygomusic.tv.core.state.AppState
+import com.mojieniko.mygomusic.tv.ui.components.decodeQRCodeDataUri
+import com.mojieniko.mygomusic.tv.ui.components.isDirectQRImageUrl
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -46,5 +51,49 @@ class RegressionFixesTest {
         val installing = setOf(k1)
         assertTrue(k2 in installing)
         assertFalse(k3 in installing)
+    }
+
+    @Test
+    fun decodeQRCodeDataUriHandlesValidBase64AndRejectsNonDataUris() {
+        val sample = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A)
+        val b64 = java.util.Base64.getEncoder().encodeToString(sample)
+        val decoded = decodeQRCodeDataUri("data:image/png;base64,$b64")
+        assertArrayEquals(sample, decoded)
+
+        val withNewlines = decodeQRCodeDataUri("  data:image/png;base64,\n${b64.take(4)}\n${b64.drop(4)}  ")
+        assertArrayEquals(sample, withNewlines)
+
+        assertNull(decodeQRCodeDataUri("https://h5.kugou.com/apps/loginQRCode/index.html?qrcode=abc"))
+        assertNull(decodeQRCodeDataUri("data:image/png;base64,"))
+    }
+
+    @Test
+    fun isDirectQRImageUrlDistinguishesImageLinksFromLoginPages() {
+        assertTrue(isDirectQRImageUrl("https://cdn.example.com/qr/login.png"))
+        assertTrue(isDirectQRImageUrl("https://cdn.example.com/qr/code.JPG?token=123#top"))
+        assertTrue(isDirectQRImageUrl("http://192.168.31.1/login.webp"))
+        assertFalse(isDirectQRImageUrl("https://music.163.com/login?codekey=abcdef"))
+        assertFalse(isDirectQRImageUrl("https://passport.bilibili.com/h5-app/passport/login/scan?navhide=1"))
+    }
+
+    @Test
+    fun detectNativeQRSignInSupportPrefersNativeQRForDualModePlugins() {
+        val bilibiliStyle = """
+            export async function signIn() {
+                if (typeof host.webSignIn === "function") return signInOnPage();
+                return signInWithQR();
+            }
+            async function signInWithQR() {
+                host.signInPrompt({ qr: "https://passport.bilibili.com/...", text: "Scan" });
+            }
+        """.trimIndent()
+        val youtubeStyle = """
+            export async function signIn() {
+                const { cookie } = await host.webSignIn({ url: "https://accounts.google.com" });
+                return cookie;
+            }
+        """.trimIndent()
+        assertTrue(QuickJSPluginSource.detectNativeQRSignInSupport(bilibiliStyle))
+        assertFalse(QuickJSPluginSource.detectNativeQRSignInSupport(youtubeStyle))
     }
 }

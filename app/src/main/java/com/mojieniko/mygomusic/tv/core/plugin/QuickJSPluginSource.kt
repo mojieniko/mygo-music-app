@@ -90,11 +90,19 @@ class QuickJSPluginSource(
             isLenient = true
             encodeDefaults = true
         }
+
+        /**
+         * 判断插件是否原生实现了大屏二维码提示（`host.signInPrompt`）。
+         * 在无内置浏览器的 Android TV 上，对同时支持 QR 与 `webSignIn` 的双模式插件（如 B站），
+         * 隐藏 `host.webSignIn` 即可让其自动优先走电视原生扫码登录。
+         */
+        fun detectNativeQRSignInSupport(code: String): Boolean = code.contains("signInPrompt")
     }
 
     val manifest: PluginManifest
     val dataDir: File
     private val transpiled: PluginModuleTranspiler.TranspiledModule
+    val supportsNativeQRSignIn: Boolean
     private val locales: Map<String, Map<String, String>>
 
     private val lock = Any()
@@ -159,6 +167,7 @@ class QuickJSPluginSource(
 
         val cacheFile = File(dataDir, ".transpiled-cache-v2.json")
         transpiled = PluginModuleTranspiler.bundleEntryCached(mainFile, canonicalDir, cacheFile)
+        supportsNativeQRSignIn = detectNativeQRSignInSupport(transpiled.code)
         locales = loadLocales(canonicalDir)
         loadPersistedState()
     }
@@ -298,6 +307,10 @@ class QuickJSPluginSource(
         }
         if (missing) return null
         return if (filled.contains('\r') || filled.contains('\n')) null else filled
+    }
+
+    fun cancelActiveSignIn() {
+        resetRuntime()
     }
 
     fun resetRuntime() {
@@ -627,6 +640,7 @@ class QuickJSPluginSource(
             null
         }
         qjs.bindFn("__hostSignInPrompt") { args ->
+            if (disposed) return@bindFn null
             val raw = args.getOrNull(0)?.toString().orEmpty()
             android.util.Log.d("MyGoJS", "[${manifest.id}] signInPrompt: $raw")
             runCatching {
@@ -703,6 +717,19 @@ class QuickJSPluginSource(
             null
         }
 
+        val webSignInSnippet = if (supportsNativeQRSignIn) {
+            ""
+        } else {
+            """
+                    webSignIn(opts) {
+                        const id = 'w_' + (__hseq++);
+                        return new Promise((resolve, reject) => {
+                            __hp.set(id, { resolve, reject });
+                            __hostWebSignIn(id, JSON.stringify(opts || {}));
+                        });
+                    },
+            """
+        }
         val hostSetup = """
             (function() {
                 const __hp = new Map();
@@ -741,13 +768,7 @@ class QuickJSPluginSource(
                     signInPrompt(p) { __hostSignInPrompt(JSON.stringify(p || {})); },
                     removeDataDir(n) { __hostRemoveDataDir(String(n)); },
                     spawn() { throw new Error('External programs (spawn/ffmpeg) cannot run on Android'); },
-                    webSignIn(opts) {
-                        const id = 'w_' + (__hseq++);
-                        return new Promise((resolve, reject) => {
-                            __hp.set(id, { resolve, reject });
-                            __hostWebSignIn(id, JSON.stringify(opts || {}));
-                        });
-                    },
+                    $webSignInSnippet
                     waitForRedirect(opts) {
                         const id = 'r_' + (__hseq++);
                         const o = typeof opts === 'number' ? { port: opts } : (opts || {});

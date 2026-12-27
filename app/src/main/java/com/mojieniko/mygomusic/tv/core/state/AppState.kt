@@ -195,6 +195,8 @@ class AppState(
     val activeExternalAuthUrl: StateFlow<String?> = _activeExternalAuthUrl.asStateFlow()
 
     private var webSignInDeferred: CompletableDeferred<String>? = null
+    private var signInJob: Job? = null
+    private var signInGeneration: Long = 0L
 
     init {
         I18n.setLanguage(_settings.value.language)
@@ -293,8 +295,19 @@ class AppState(
             ?.forEach { folder ->
                 try {
                     val src = QuickJSPluginSource(folder, pluginDataDir)
-                    src.onSignInPrompt = { prompt -> _signInPrompt.value = prompt }
-                    src.onOpenURL = { url -> _activeExternalAuthUrl.value = url }
+                    val pid = src.manifest.id
+                    src.onSignInPrompt = { prompt ->
+                        if (_signInTargetSourceId.value == pid || _signInTargetSourceId.value == null) {
+                            _signInTargetSourceId.value = pid
+                            _signInPrompt.value = prompt
+                        }
+                    }
+                    src.onOpenURL = { url ->
+                        if (_signInTargetSourceId.value == pid || _signInTargetSourceId.value == null) {
+                            _signInTargetSourceId.value = pid
+                            _activeExternalAuthUrl.value = url
+                        }
+                    }
                     src.onWebSignIn = { req -> awaitWebSignInFromCompanion(req) }
                     loaded.add(src)
                     val originFile = File(folder, ".origin.json")
@@ -872,28 +885,68 @@ class AppState(
 
     override fun startSignIn(pluginId: String) {
         val src = sourceForId(pluginId) ?: return
+        val prevId = _signInTargetSourceId.value
+        signInJob?.cancel()
+        if (_isSigningIn.value && !prevId.isNullOrBlank()) {
+            (sourceForId(prevId) as? QuickJSPluginSource)?.cancelActiveSignIn()
+        }
+        val gen = ++signInGeneration
         _signInTargetSourceId.value = pluginId
         _signInError.value = null
         _signInPrompt.value = null
+        _activeExternalAuthUrl.value = null
         _isSigningIn.value = true
-        scope.launch {
+        signInJob = scope.launch {
             try {
-                val acc = src.signIn()
+                var acc = src.signIn()
+                if (gen != signInGeneration) return@launch
+                if (acc == null && src.can("account")) {
+                    acc = runCatching { src.account() }.getOrNull()
+                    if (gen != signInGeneration) return@launch
+                }
                 if (acc != null) {
                     _accountsBySource.value = _accountsBySource.value + (pluginId to acc)
+                    showToast("${src.info().name} 登录成功 · ${acc.name}")
+                } else {
                     showToast("${src.info().name} 登录成功")
                 }
-                if (_activeSourceId.value == pluginId) refreshActiveSource()
-            } catch (e: Exception) {
-                _signInError.value = e.message ?: "登录失败"
-            } finally {
+                _signInPrompt.value = null
+                _activeExternalAuthUrl.value = null
+                _signInError.value = null
                 _isSigningIn.value = false
                 _signInTargetSourceId.value = null
+                clearPageCaches()
+                if (_activeSourceId.value == pluginId) refreshActiveSource()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (gen == signInGeneration) {
+                    _signInPrompt.value = null
+                    _activeExternalAuthUrl.value = null
+                    _isSigningIn.value = false
+                    _signInError.value = e.message ?: "登录失败"
+                }
             }
         }
     }
 
+    fun retrySignIn() {
+        val target = _signInTargetSourceId.value ?: return
+        startSignIn(target)
+    }
+
     fun dismissSignIn() {
+        signInGeneration++
+        signInJob?.cancel()
+        signInJob = null
+        val targetId = _signInTargetSourceId.value
+        if (!targetId.isNullOrBlank()) {
+            (sourceForId(targetId) as? QuickJSPluginSource)?.cancelActiveSignIn()
+        }
+        webSignInDeferred?.cancel()
+        webSignInDeferred = null
+        _activeWebSignInRequest.value = null
+        _activeExternalAuthUrl.value = null
         _isSigningIn.value = false
         _signInPrompt.value = null
         _signInError.value = null
@@ -918,8 +971,7 @@ class AppState(
     }
 
     override fun cancelWebSignIn(requestId: String?) {
-        webSignInDeferred?.cancel()
-        _activeWebSignInRequest.value = null
+        dismissSignIn()
     }
 
     override fun clearExternalAuthUrl() {

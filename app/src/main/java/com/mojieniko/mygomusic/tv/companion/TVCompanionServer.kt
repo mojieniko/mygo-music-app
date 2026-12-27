@@ -507,8 +507,16 @@ class TVCompanionServer(
   </div>
   <div class="card hidden" id="wsCard">
     <h2>等待网页 Cookie 登录</h2><p class="pmeta" id="wsHint"></p>
+    <p class="pmeta hidden" id="wsUrlWrap"><a id="wsOpenLink" href="#" target="_blank" rel="noopener" style="color:#fa2d48;text-decoration:none;font-weight:600">在手机浏览器打开登录页 ↗</a></p>
     <textarea id="wsCookie" placeholder="粘贴 Cookie"></textarea>
     <div class="row"><button onclick="submitWs()">提交</button><button class="sec" onclick="cancelWs()">取消</button></div>
+  </div>
+  <div class="card hidden" id="oauthCard">
+    <h2>外部 OAuth 授权回调中继</h2>
+    <p class="pmeta">点击下方打开授权页，完成后把跳转的 <code>http://127.0.0.1:...</code> 地址粘贴回这里提交。</p>
+    <p class="pmeta"><a id="oauthOpenLink" href="#" target="_blank" rel="noopener" style="color:#fa2d48;text-decoration:none;font-weight:600">在手机浏览器打开授权页 ↗</a></p>
+    <input id="oauthRedirectUrl" placeholder="粘贴回调地址 http://127.0.0.1:...">
+    <button onclick="submitOAuth()">提交回调地址</button>
   </div>
   <div class="card">
     <h2>安装插件</h2>
@@ -529,12 +537,13 @@ let reqId = null;
 function toast(m){const t=document.getElementById('toast');t.textContent=m;t.style.display='block';setTimeout(()=>t.style.display='none',2800);}
 function launchSync(){location.href='mygo-music://tv-sync?url='+encodeURIComponent(location.origin+BASE);}
 async function api(p,o){const r=await fetch(BASE+p,o||{});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j;}
-async function refresh(){try{const s=await api('/api/status');document.getElementById('statusLine').textContent='已连接 '+s.deviceName+' · 音源：'+s.activeSourceName+' · 插件数：'+(s.plugins||[]).length;const np=document.getElementById('npCard');if(s.nowPlaying){np.classList.remove('hidden');document.getElementById('npTitle').textContent=s.nowPlaying.name;document.getElementById('npSub').textContent=s.nowPlaying.artist||'';document.getElementById('npBtn').textContent=s.nowPlaying.isPlaying?'暂停':'播放';}else np.classList.add('hidden');const ws=document.getElementById('wsCard');if(s.webSignIn){reqId=s.webSignIn.id;document.getElementById('wsHint').textContent=s.webSignIn.cookiesOf;ws.classList.remove('hidden');}else{reqId=null;ws.classList.add('hidden');}}catch(e){document.getElementById('statusLine').textContent='连接断开：'+e.message;}}
+async function refresh(){try{const s=await api('/api/status');document.getElementById('statusLine').textContent='已连接 '+s.deviceName+' · 音源：'+s.activeSourceName+' · 插件数：'+(s.plugins||[]).length;const np=document.getElementById('npCard');if(s.nowPlaying){np.classList.remove('hidden');document.getElementById('npTitle').textContent=s.nowPlaying.name;document.getElementById('npSub').textContent=s.nowPlaying.artist||'';document.getElementById('npBtn').textContent=s.nowPlaying.isPlaying?'暂停':'播放';}else np.classList.add('hidden');const ws=document.getElementById('wsCard');if(s.webSignIn){reqId=s.webSignIn.id;document.getElementById('wsHint').textContent=s.webSignIn.cookiesOf;const uw=document.getElementById('wsUrlWrap');if(s.webSignIn.url){document.getElementById('wsOpenLink').href=s.webSignIn.url;uw.classList.remove('hidden');}else uw.classList.add('hidden');ws.classList.remove('hidden');}else{reqId=null;ws.classList.add('hidden');}const oc=document.getElementById('oauthCard');if(s.externalAuthUrl){document.getElementById('oauthOpenLink').href=s.externalAuthUrl;oc.classList.remove('hidden');}else{oc.classList.add('hidden');}}catch(e){document.getElementById('statusLine').textContent='连接断开：'+e.message;}}
 async function ctrl(a){await api('/api/player/control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:a})});setTimeout(refresh,250);}
 async function installGh(){const r=document.getElementById('repo').value.trim();if(!r)return toast('请输入仓库');try{await api('/api/plugins/install-github',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({repo:r})});toast('安装成功');refresh();}catch(e){toast(e.message);}}
 async function uploadZip(){const f=document.getElementById('zipFile').files[0];if(!f)return toast('请选择 ZIP');try{await api('/api/plugins/upload-zip',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-File-Name':encodeURIComponent(f.name)},body:await f.arrayBuffer()});toast('导入成功');refresh();}catch(e){toast(e.message);}}
 async function submitWs(){const c=document.getElementById('wsCookie').value.trim();if(!c)return toast('请粘贴 Cookie');try{await api('/api/signin/web-complete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requestId:reqId,cookie:c})});document.getElementById('wsCookie').value='';toast('已提交');refresh();}catch(e){toast(e.message);}}
 async function cancelWs(){await api('/api/signin/web-cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requestId:reqId})});refresh();}
+async function submitOAuth(){const u=document.getElementById('oauthRedirectUrl').value.trim();if(!u)return toast('请粘贴回调地址');try{await api('/api/signin/redirect-relay',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:u})});document.getElementById('oauthRedirectUrl').value='';toast('已中继回调');refresh();}catch(e){toast(e.message);}}
 async function uploadAudio(){const fs=Array.from(document.getElementById('audioFiles').files||[]);for(const f of fs){try{await api('/api/local/upload',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-File-Name':encodeURIComponent(f.name)},body:await f.arrayBuffer()});}catch(e){toast(e.message);}}toast('上传完成');refresh();}
 refresh();setInterval(refresh,3500);
 </script></body></html>"""

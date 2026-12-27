@@ -684,7 +684,7 @@ fun TVTrackRow(
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        if (focused) 1.022f else 1f,
+        if (focused) 1.025f else 1f,
         spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium),
         label = "rowScale"
     )
@@ -692,7 +692,7 @@ fun TVTrackRow(
     val bg = when {
         focused -> Color.White
         isCurrent -> Color.White.copy(alpha = 0.11f)
-        else -> Color.White.copy(alpha = 0.045f)
+        else -> Color.White.copy(alpha = 0.05f)
     }
     val titleColor = when {
         focused -> Color.Black
@@ -700,13 +700,13 @@ fun TVTrackRow(
         else -> Color.White
     }
     val subColor = if (focused) Color.Black.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.56f)
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(9.dp)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .scale(scale)
-            .shadow(if (focused) 12.dp else 0.dp, shape)
+            .shadow(if (focused) 14.dp else 0.dp, shape)
             .alpha(if (unavailable && !focused) 0.48f else 1f)
             .clip(shape)
             .background(bg)
@@ -735,19 +735,19 @@ fun TVTrackRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (index != null) {
-            Box(modifier = Modifier.width(22.dp), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.width(21.dp), contentAlignment = Alignment.Center) {
                 if (isCurrent && !showArtwork) {
                     Icon(
                         if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Pause,
                         contentDescription = null,
                         tint = if (focused) Color.Black else accent,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(12.dp)
                     )
                 } else {
                     Text(
                         "${index + 1}",
                         color = if (focused) Color.Black.copy(alpha = 0.6f) else if (isCurrent) accent else Color.White.copy(alpha = 0.45f),
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium
                     )
                 }
@@ -755,12 +755,12 @@ fun TVTrackRow(
         }
         if (showArtwork) {
             Box(contentAlignment = Alignment.Center) {
-                TVArtworkImage(track.album.imageUrl, size = 38.dp, cornerRadius = 7.dp)
+                TVArtworkImage(track.album.imageUrl, size = 37.dp, cornerRadius = 6.dp)
                 if (isCurrent) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(7.dp))
+                            .size(37.dp)
+                            .clip(RoundedCornerShape(6.dp))
                             .background(Color.Black.copy(alpha = 0.45f)),
                         contentAlignment = Alignment.Center
                     ) {
@@ -768,27 +768,27 @@ fun TVTrackRow(
                             if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Pause,
                             contentDescription = null,
                             tint = accent,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                 }
             }
         }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(track.name, color = titleColor, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+            Text(track.name, color = titleColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val sub = listOfNotNull(
                 track.artistNames.takeIf { it.isNotBlank() },
                 track.album.name.takeIf { it.isNotBlank() }
             ).joinToString(" · ")
             if (sub.isNotEmpty()) {
-                Text(sub, color = subColor, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(sub, color = subColor, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         if (unavailable) {
             Text(
                 I18n.t("Unavailable"),
                 color = subColor,
-                fontSize = 10.sp,
+                fontSize = 9.5.sp,
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(if (focused) Color.Black.copy(alpha = 0.1f) else Color.White.copy(alpha = 0.12f))
@@ -800,14 +800,15 @@ fun TVTrackRow(
                 Icons.Rounded.Favorite,
                 contentDescription = null,
                 tint = if (focused) accent else accent.copy(alpha = 0.90f),
-                modifier = Modifier.size(14.dp)
+                modifier = Modifier.size(11.dp)
             )
         }
         if (track.duration > 0) {
             Text(
                 TVDesign.formatDuration(track.durationSeconds),
                 color = subColor,
-                fontSize = 11.sp
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium
             )
         }
     }

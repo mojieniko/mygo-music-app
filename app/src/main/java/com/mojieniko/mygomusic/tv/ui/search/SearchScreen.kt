@@ -374,10 +374,10 @@ fun SearchScreen(
                 item {
                     Column(
                         modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         tracks.chunked(2).forEachIndexed { rIdx, pair ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                 pair.forEachIndexed { cIdx, tr ->
                                     val idx = rIdx * 2 + cIdx
                                     Box(modifier = Modifier.weight(1f)) {

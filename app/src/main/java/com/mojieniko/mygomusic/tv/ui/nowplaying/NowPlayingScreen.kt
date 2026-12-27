@@ -1049,7 +1049,7 @@ private fun QueuePane(appState: AppState, accent: Color, onNavigate: (TVRoute) -
             }
         }
         LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(bottom = 36.dp),
             modifier = Modifier.fillMaxSize().fadingVerticalEdges(0.04f, 0.14f)
         ) {

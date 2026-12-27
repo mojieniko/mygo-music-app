@@ -628,10 +628,10 @@ fun BrowseSectionBlock(
         section.tracks?.takeIf { it.isNotEmpty() }?.let { list ->
             Column(
                 modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 list.take(8).chunked(2).forEachIndexed { rowIdx, pair ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         pair.forEachIndexed { colIdx, tr ->
                             val realIdx = rowIdx * 2 + colIdx
                             Box(modifier = Modifier.weight(1f)) {

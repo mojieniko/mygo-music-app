@@ -119,12 +119,83 @@ data class StageQuietCommentResult(
 )
 
 /**
+ * 云阶（Partita / Steps）单行结构（对照 `StageMath.swift`）。
+ */
+data class PartitaRow(
+    val from: Int,
+    val to: Int,
+    val x: Double,
+    val y: Double,
+    val scale: Double,
+    val left: Boolean
+)
+
+enum class PartitaGuideState {
+    UPCOMING,
+    SINGING,
+    PAST
+}
+
+data class StagePartitaRowMotion(
+    val offsetX: Double,
+    val offsetY: Double,
+    val scale: Double,
+    val opacity: Double,
+    val guideProgress: Double,
+    val guideState: PartitaGuideState,
+    val guideAlpha: Double
+)
+
+/**
+ * 倾诉（Tilt）分段结构（对照 `StageMath.swift`）。
+ */
+data class TiltPart(
+    val from: Int,
+    val to: Int,
+    var lean: Boolean = false,
+    var tail: Boolean = false
+)
+
+data class StageTiltLayout(
+    val parts: List<TiltPart>,
+    val fontSize: Double,
+    val fittedLineRatio: Double
+)
+
+data class StageTiltPartMotion(
+    val opacity: Double,
+    val riseOffsetY: Double,
+    val scale: Double,
+    val fontSize: Double,
+    val isLightWeight: Boolean,
+    val isItalic: Boolean,
+    val tracking: Double,
+    val spaceWidth: Double,
+    val useAccentColor: Boolean
+)
+
+data class StageTiltCharMotion(
+    val opacity: Double,
+    val scale: Double,
+    val waveOffsetY: Double,
+    val highlightStrength: Double
+)
+
+data class StageInterludeDotsState(
+    val progress: Double,
+    val dotLit: List<Double>,
+    val breathScale: Double,
+    val preCuePulse: Double
+)
+
+/**
  * 1:1 移植自 `StageMath.swift` + `StageVisualizerEngine.swift`。
  */
 object StageMath {
     const val SPARK_TIME = 0.6
     const val WORD_LOOKAHEAD = 0.08
     const val LINE_EXIT_DURATION = 0.40
+    const val TILT_LEAD = 0.25
 
     fun lineRandom(seed: Double, offset: Double): Double {
         val x = sin(seed + offset) * 10000.0
@@ -172,16 +243,401 @@ object StageMath {
             )
         }
         val clampedSpread = max(0.25, spreadScale)
-        val gap = fontSize * 0.08
+        spaceWords(shapes, widths, fontSize * 0.08, clampedSpread)
+        if (shapes.isNotEmpty()) shapes.last().last = true
+        return shapes
+    }
+
+    /**
+     * 词间距补偿（防止放大或彼此相向随机偏移时重叠压字）。
+     */
+    fun spaceWords(shapes: List<WordShape>, widths: List<Double>, gap: Double, spreadScale: Double = 1.0) {
+        val clampedSpread = max(0.25, spreadScale)
         for (i in shapes.indices) {
-            val grow = widths[i] * (shapes[i].scale * 1.12 - 1.0) / 2.0
-            val next = if (i + 1 < shapes.size) widths[i + 1] * (shapes[i + 1].scale * 1.12 - 1.0) / 2.0 else 0.0
+            val grow = widths.getOrElse(i) { 0.0 } * (shapes[i].scale * 1.12 - 1.0) / 2.0
+            val next = if (i + 1 < shapes.size) widths.getOrElse(i + 1) { 0.0 } * (shapes[i + 1].scale * 1.12 - 1.0) / 2.0 else 0.0
             val toward = if (i + 1 < shapes.size) (shapes[i].x - shapes[i + 1].x) * clampedSpread else 0.0
             val effective = max(gap * 0.85, grow + next + toward + gap * 0.8)
             shapes[i].margin = if (i == shapes.lastIndex) 0.0 else min(gap * 7.5, effective)
         }
-        if (shapes.isNotEmpty()) shapes.last().last = true
-        return shapes
+    }
+
+    private fun isPunctuationOrSpace(ch: Char): Boolean {
+        if (ch.isWhitespace()) return true
+        val type = Character.getType(ch)
+        return type == Character.CONNECTOR_PUNCTUATION.toInt() ||
+            type == Character.DASH_PUNCTUATION.toInt() ||
+            type == Character.START_PUNCTUATION.toInt() ||
+            type == Character.END_PUNCTUATION.toInt() ||
+            type == Character.INITIAL_QUOTE_PUNCTUATION.toInt() ||
+            type == Character.FINAL_QUOTE_PUNCTUATION.toInt() ||
+            type == Character.OTHER_PUNCTUATION.toInt()
+    }
+
+    /**
+     * 将歌词行按语义与标点切分为短语单元（对应 `StageMath.swift` `stageUnits`）。
+     */
+    fun stageUnits(words: List<LyricWord>): List<Pair<Int, Int>> {
+        val units = mutableListOf<Pair<Int, Int>>()
+        fun addPhrase(from: Int, to: Int) {
+            val n = if (to - from <= 6) 1 else (to - from + 3) / 4
+            for (k in 0 until n) {
+                val start = from + (to - from) * k / n
+                val end = from + (to - from) * (k + 1) / n
+                units.add(start to end)
+            }
+        }
+
+        var from = 0
+        for ((i, w) in words.withIndex()) {
+            val trimmed = w.text.trim { isPunctuationOrSpace(it) }
+            if (i == from && units.isNotEmpty() && trimmed.isEmpty()) {
+                val last = units.last()
+                units[units.lastIndex] = last.first to (i + 1)
+                from = i + 1
+                continue
+            }
+            val lastCh = w.text.lastOrNull()
+            val isBreak = lastCh != null && isPunctuationOrSpace(lastCh) && lastCh != '\'' && lastCh != '’' && lastCh != '-'
+            if (i + 1 == words.size || isBreak) {
+                addPhrase(from, i + 1)
+                from = i + 1
+            }
+        }
+        return units
+    }
+
+    /**
+     * 云阶（Partita / Steps）分行算法（1:1 移植自 `StageMath.swift`）。
+     */
+    fun partitaRows(line: LyricLine, height: Double): List<PartitaRow> {
+        val units = stageUnits(line.words)
+        if (units.isEmpty()) return emptyList()
+
+        val seed = floor(line.at * 1000.0) / 1000.0
+        var k = 0.0
+        fun random(): Double {
+            k += 1.0
+            return lineRandom(seed, k)
+        }
+
+        val count = min(units.size, max(1, (height * 0.65 / 100.0).toInt()))
+        val rows = ArrayList<PartitaRow>(count)
+        var left = units.size
+        var unit = 0
+        for (i in 0 until count) {
+            var n = left
+            if (i < count - 1) {
+                val avg = left.toDouble() / (count - i).toDouble()
+                val jitter = avg + (random() - 0.5) * avg
+                n = min(ceil(avg * 1.5).toInt(), max(1, jitter.roundToInt()))
+            }
+            n = max(1, min(n, left - (count - i - 1)))
+            val stagger = 20.0 + random() * 80.0
+            val isLeft = (i % 2 == 0)
+            rows.add(
+                PartitaRow(
+                    from = units[unit].first,
+                    to = units[unit + n - 1].second,
+                    x = if (isLeft) -stagger else stagger,
+                    y = (i.toDouble() - (count - 1).toDouble() / 2.0) * 2.5,
+                    scale = 0.8 + random() * 0.9,
+                    left = isLeft
+                )
+            )
+            unit += n
+            left -= n
+        }
+        return rows
+    }
+
+    /**
+     * 云阶（Partita / Steps）整排运动与直角导标状态。
+     */
+    fun partitaRowMotion(
+        words: List<LyricWord>,
+        row: PartitaRow,
+        pos: Double,
+        rhythm: AudioRhythmState = AudioRhythmState.idle
+    ): StagePartitaRowMotion {
+        val first = words.firstOrNull()
+        val last = words.lastOrNull()
+        if (first == null || last == null) {
+            return StagePartitaRowMotion(
+                offsetX = row.x,
+                offsetY = row.y,
+                scale = 1.0,
+                opacity = 1.0,
+                guideProgress = 0.0,
+                guideState = PartitaGuideState.UPCOMING,
+                guideAlpha = 0.14
+            )
+        }
+
+        val since = pos - (first.start - WORD_LOOKAHEAD)
+        val lastEnd = max(last.end, last.start + 0.15)
+        val endAfter = pos - lastEnd
+        val baseX = row.x * 0.62
+        val side = if (row.left) -36.0 else 36.0
+
+        var x = baseX + side
+        var scale = 0.85
+        var opacity = 0.0
+
+        if (since > 0.0) {
+            val e = springStep(since)
+            x = lerp(baseX + side, baseX, e)
+            scale = lerp(0.85, 1.0, e)
+            opacity = clamp01(since / 0.10)
+        }
+
+        val guideProgress = if (since > 0.0) easeOutCubic(since / 0.40) else 0.0
+        val guideState: PartitaGuideState
+        val guideAlpha: Double
+        if (endAfter > 0.0) {
+            guideState = PartitaGuideState.PAST
+            guideAlpha = 0.22
+        } else if (since > 0.0) {
+            guideState = PartitaGuideState.SINGING
+            guideAlpha = min(1.0, 0.90 + 0.10 * rhythm.vocal + 0.10 * rhythm.beatPulse)
+        } else {
+            guideState = PartitaGuideState.UPCOMING
+            guideAlpha = 0.0
+        }
+
+        val bassLift = if (guideState == PartitaGuideState.SINGING) -2.5 * rhythm.beatPulse else 0.0
+        return StagePartitaRowMotion(
+            offsetX = x,
+            offsetY = row.y + bassLift,
+            scale = scale,
+            opacity = opacity,
+            guideProgress = guideProgress,
+            guideState = guideState,
+            guideAlpha = guideAlpha
+        )
+    }
+
+    /**
+     * 倾诉（Tilt）自适应拆段与防折行字号缩放（1:1 移植自 `StageVisualizerEngine.swift`）。
+     */
+    fun fitTiltLayout(
+        line: LyricLine,
+        maxWidth: Double,
+        baseFontSize: Double
+    ): StageTiltLayout {
+        val units = stageUnits(line.words)
+        if (units.isEmpty()) {
+            return StageTiltLayout(emptyList(), baseFontSize, 1.0)
+        }
+
+        val seed = (line.at * 1000.0).roundToInt().toDouble() / 1000.0
+        val chars = wordsLength(line.words)
+        val score = ln(chars.toDouble() + 4.0) / ln(24.0) * (lineRandom(seed, 1.0) * 0.6 + 0.7) * 0.75
+
+        var n = 4
+        val thresholds = doubleArrayOf(0.45, 1.05, 1.7)
+        for (i in thresholds.indices) {
+            if (score < thresholds[i]) {
+                n = i + 1
+                break
+            }
+        }
+
+        fun estimatePartWidth(part: TiltPart, size: Double): Double {
+            if (part.from >= part.to || part.to > line.words.size) return 0.0
+            val joined = line.words.subList(part.from, part.to).joinToString("") { it.text }.trim()
+            val spacing = if (part.lean) 0.15 else 0.08
+            val tailMul = if (part.tail) 1.18 else 1.0
+            val effectiveSize = size * tailMul
+            return wordWidth(joined, effectiveSize) + joined.length * effectiveSize * spacing + effectiveSize * 0.4
+        }
+
+        fun buildParts(count: Int): List<TiltPart> {
+            val parts = splitTiltParts(line.words, units, min(count, units.size)).toMutableList()
+            val leanCandidates = mutableListOf<Int>()
+            for (i in parts.indices) {
+                if (lineRandom(seed, 100.0 + i) < 0.35) {
+                    leanCandidates.add(i)
+                }
+            }
+            if (leanCandidates.isNotEmpty()) {
+                val pickIdx = (lineRandom(seed, 200.0) * leanCandidates.size).toInt().coerceIn(0, leanCandidates.lastIndex)
+                parts[leanCandidates[pickIdx]].lean = true
+            }
+            if (parts.size > 1 && !parts.last().lean) {
+                val lastPart = parts.last()
+                val prevPart = parts[parts.lastIndex - 1]
+                val lastLen = wordsLength(line.words.subList(lastPart.from, lastPart.to))
+                val prevLen = wordsLength(line.words.subList(prevPart.from, prevPart.to))
+                if (lastLen <= 2 && lastLen * 2 <= prevLen) {
+                    parts[parts.lastIndex].tail = true
+                }
+            }
+            return parts
+        }
+
+        val safeWidth = max(140.0, maxWidth)
+        var chosenParts = buildParts(n)
+        while (true) {
+            val widest = chosenParts.maxOfOrNull { estimatePartWidth(it, baseFontSize) } ?: 0.0
+            if (n >= 4 || n >= units.size || widest <= safeWidth) break
+            n += 1
+            chosenParts = buildParts(n)
+        }
+
+        val widest = chosenParts.maxOfOrNull { estimatePartWidth(it, baseFontSize) } ?: 0.0
+        val ratio = if (widest > safeWidth && widest > 0.0) max(0.48, safeWidth / widest) else 1.0
+        return StageTiltLayout(chosenParts, baseFontSize * ratio, ratio)
+    }
+
+    private fun splitTiltParts(words: List<LyricWord>, units: List<Pair<Int, Int>>, count: Int): List<TiltPart> {
+        if (count <= 1 || units.isEmpty()) {
+            return listOf(TiltPart(0, words.size))
+        }
+        val total = wordsLength(words).toDouble()
+        val before = DoubleArray(units.size + 1)
+        for (i in units.indices) {
+            val u = units[i]
+            before[i + 1] = before[i] + wordsLength(words.subList(u.first, u.second))
+        }
+        val parts = ArrayList<TiltPart>(count)
+        var from = 0
+        for (k in 1 until count) {
+            var bestCut = -1
+            var bestDist = 0.0
+            val maxCut = units.size - (count - k)
+            if (from + 1 <= maxCut) {
+                for (cut in (from + 1)..maxCut) {
+                    var dist = abs(before[cut] - total * k.toDouble() / count.toDouble())
+                    val prevLast = words[units[cut - 1].second - 1].text.trim()
+                    val lastCh = prevLast.lastOrNull()
+                    if (lastCh != null && isPunctuationOrSpace(lastCh)) {
+                        dist -= total * 0.15
+                    }
+                    if (bestCut < 0 || dist < bestDist) {
+                        bestCut = cut
+                        bestDist = dist
+                    }
+                }
+            }
+            val safeCut = max(from + 1, bestCut).coerceAtMost(units.size)
+            parts.add(TiltPart(units[from].first, units[safeCut - 1].second))
+            from = safeCut
+        }
+        parts.add(TiltPart(units[from].first, units.last().second))
+        return parts
+    }
+
+    /**
+     * 倾诉（Tilt）单段整体运动与排版样式参数。
+     */
+    fun tiltPartMotion(
+        words: List<LyricWord>,
+        part: TiltPart,
+        pos: Double,
+        size: Double,
+        rhythm: AudioRhythmState = AudioRhythmState.idle
+    ): StageTiltPartMotion {
+        val first = words.firstOrNull() ?: return StageTiltPartMotion(
+            opacity = 1.0,
+            riseOffsetY = 0.0,
+            scale = 1.0,
+            fontSize = size,
+            isLightWeight = part.lean,
+            isItalic = part.lean,
+            tracking = size * (if (part.lean) 0.15 else 0.08),
+            spaceWidth = size * (if (part.lean) 0.35 else 0.25),
+            useAccentColor = part.lean
+        )
+
+        val since = pos - (first.start - TILT_LEAD)
+        fun easeQuadOut(v: Double): Double {
+            val c = clamp01(v)
+            return 1.0 - (1.0 - c) * (1.0 - c)
+        }
+
+        val duration = if (part.lean) 0.60 else 0.55
+        val progress = if (since < 0.0) 0.0 else easeQuadOut(since / duration)
+        val rise = (if (part.lean) 24.0 else 20.0) * (1.0 - progress)
+        val baseScale = if (part.lean) 0.92 + 0.08 * progress else 1.0
+        val beatScale = if (part.tail && since > 0.0) 1.0 + 0.02 * rhythm.beatPulse else 1.0
+        val effectiveFont = if (!part.lean && part.tail) size * 1.18 else size
+
+        return StageTiltPartMotion(
+            opacity = progress,
+            riseOffsetY = rise,
+            scale = baseScale * beatScale,
+            fontSize = effectiveFont,
+            isLightWeight = part.lean,
+            isItalic = part.lean,
+            tracking = effectiveFont * (if (part.lean) 0.15 else 0.08),
+            spaceWidth = effectiveFont * (if (part.lean) 0.35 else 0.25),
+            useAccentColor = part.lean
+        )
+    }
+
+    /**
+     * 倾诉（Tilt）单字符逐字波浪形变计算。
+     */
+    fun tiltCharMotion(
+        partSince: Double,
+        charDuration: Double,
+        charStart: Double,
+        charOrderIndex: Int,
+        part: TiltPart,
+        size: Double,
+        pos: Double,
+        rhythm: AudioRhythmState = AudioRhythmState.idle
+    ): StageTiltCharMotion {
+        fun easeQuadOut(v: Double): Double {
+            val c = clamp01(v)
+            return 1.0 - (1.0 - c) * (1.0 - c)
+        }
+
+        val stagger = if (part.lean) 0.05 else 0.04
+        val shown = if (partSince < 0.0) 0.0 else easeQuadOut((partSince - charOrderIndex * stagger) / 0.50)
+
+        val d = charDuration.coerceIn(0.20, 0.90)
+        val t = pos - charStart
+        val swell = when {
+            t < 0.0 -> 0.0
+            t <= d -> sin((t / d) * PI)
+            else -> 0.25 * clamp01((t - d) / (d * 1.2))
+        }
+
+        val basePulse = if (part.lean) 0.18 else 0.15
+        val audioMod = 1.0 + 0.20 * rhythm.vocal + 0.16 * rhythm.beatPulse
+        val scale = 1.0 + swell * basePulse * audioMod
+
+        val waveOffsetY = if (part.lean) {
+            val amp = (size / 6.0) * (2.0 - shown)
+            val audioRipple = size * 0.015 * rhythm.vocal * sin(pos * 5.0 + charOrderIndex * 0.8)
+            (if (charOrderIndex % 2 == 0) -amp else amp) + audioRipple
+        } else {
+            0.0
+        }
+
+        val highlight = if (t in 0.0..d) sin((t / d) * PI) else 0.0
+        return StageTiltCharMotion(shown, scale, waveOffsetY, highlight)
+    }
+
+    /**
+     * 间奏三圆点呼吸充能状态（结合实时节奏脉冲与起唱预提醒）。
+     */
+    fun interludeDotsState(
+        pos: Double,
+        from: Double,
+        to: Double,
+        rhythm: AudioRhythmState = AudioRhythmState.idle
+    ): StageInterludeDotsState {
+        val span = max(0.1, to - from)
+        val progress = clamp01((pos - from) / span)
+        val lit = (0 until 3).map { i -> clamp01(progress * 3.0 - i.toDouble()) }
+        val wave = 0.06 * sin(pos * 2.4)
+        val breathScale = 1.0 + wave + 0.14 * rhythm.bass + 0.10 * rhythm.beatPulse
+        val remaining = max(0.0, to - pos)
+        val preCue = if (remaining <= 1.2) clamp01(1.0 - remaining / 1.2) else 0.0
+        return StageInterludeDotsState(progress, lit, breathScale, preCue)
     }
 
     fun flowRows(

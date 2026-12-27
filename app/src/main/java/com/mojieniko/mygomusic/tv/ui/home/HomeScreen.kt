@@ -62,12 +62,15 @@ import com.mojieniko.mygomusic.tv.core.model.Show
 import com.mojieniko.mygomusic.tv.core.model.Station
 import com.mojieniko.mygomusic.tv.core.model.Track
 import com.mojieniko.mygomusic.tv.core.state.AppState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import com.mojieniko.mygomusic.tv.ui.components.TVActionPillButton
 import com.mojieniko.mygomusic.tv.ui.components.TVArtworkImage
 import com.mojieniko.mygomusic.tv.ui.components.TVGradientPosterCard
 import com.mojieniko.mygomusic.tv.ui.components.TVPosterCard
 import com.mojieniko.mygomusic.tv.ui.components.TVSectionHeader
 import com.mojieniko.mygomusic.tv.ui.components.TVTrackRow
+import com.mojieniko.mygomusic.tv.ui.components.rememberArtworkBackdropData
 import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
 import kotlinx.coroutines.launch
 
@@ -303,8 +306,8 @@ private fun DailyHeroCard(
     val tracks = section.tracks.orEmpty()
     val covers = remember(tracks) { DailyFeatureCardMath.featuredCoverURLs(tracks, 3) }
     val primaryUrl = covers.firstOrNull()
-    val rgb = remember(primaryUrl) { ArtworkLoader.cachedRGB(primaryUrl) }
-    val (deep, rich, glow) = remember(rgb) {
+    val (rgb, _) = rememberArtworkBackdropData(primaryUrl)
+    val (targetDeep, targetRich, targetGlow) = remember(rgb) {
         val (d, r, g) = BackdropFogMath.dailyCardColors(rgb)
         Triple(
             Color(d.safeR.toFloat(), d.safeG.toFloat(), d.safeB.toFloat()),
@@ -312,17 +315,20 @@ private fun DailyHeroCard(
             Color(g.safeR.toFloat(), g.safeG.toFloat(), g.safeB.toFloat())
         )
     }
+    val deep by animateColorAsState(targetDeep, tween(600), label = "heroDeep")
+    val rich by animateColorAsState(targetRich, tween(600), label = "heroRich")
+    val glow by animateColorAsState(targetGlow, tween(600), label = "heroGlow")
     val shape = RoundedCornerShape(TVDesign.HeroCornerRadius)
 
     Box(
         modifier = Modifier
             .padding(horizontal = TVDesign.HorizontalInset)
             .fillMaxWidth()
-            .height(176.dp)
-            .shadow(16.dp, shape)
+            .height(178.dp)
+            .shadow(20.dp, shape)
             .clip(shape)
             .background(Brush.linearGradient(listOf(deep, rich, deep.copy(alpha = 0.94f))))
-            .border(1.dp, Color.White.copy(alpha = 0.16f), shape)
+            .border(1.dp, TVDesign.GlassTopHighlightBorder, shape)
     ) {
         // 黑胶同心涟漪与氛围光晕
         Canvas(modifier = Modifier.fillMaxSize()) {

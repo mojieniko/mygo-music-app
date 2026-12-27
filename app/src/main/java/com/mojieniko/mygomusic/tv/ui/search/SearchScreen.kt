@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -289,14 +290,14 @@ fun SearchScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     row1.forEach { ch ->
                         SearchKeyChip(ch, accent) {
                             appState.setSearchQuery(query + ch.lowercase())
                         }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     row2.forEach { ch ->
                         SearchKeyChip(ch, accent) {
                             appState.setSearchQuery(query + ch.lowercase())
@@ -425,12 +426,14 @@ fun SearchScreen(
 @Composable
 private fun SearchKeyChip(label: String, accent: Color, wide: Boolean = false, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
+    val scale by androidx.compose.animation.core.animateFloatAsState(if (focused) 1.08f else 1f, label = "keyScale")
     Box(
         modifier = Modifier
-            .width(if (wide) 52.dp else 40.dp)
+            .width(if (wide) 46.dp else 34.dp)
             .height(34.dp)
+            .scale(scale)
             .clip(RoundedCornerShape(9.dp))
-            .background(if (focused) Color.White else Color.White.copy(alpha = 0.12f))
+            .background(if (focused) Color.White else TVDesign.GlassCardFill)
             .border(
                 width = 1.dp,
                 color = if (focused) Color.White else Color.White.copy(alpha = 0.16f),

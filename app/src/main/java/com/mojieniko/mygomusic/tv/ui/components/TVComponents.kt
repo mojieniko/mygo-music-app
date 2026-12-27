@@ -3,8 +3,10 @@ package com.mojieniko.mygomusic.tv.ui.components
 import android.graphics.Bitmap
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -16,16 +18,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
@@ -33,6 +36,8 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,16 +46,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -68,6 +78,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.mojieniko.mygomusic.tv.core.artwork.ArtworkLoader
 import com.mojieniko.mygomusic.tv.core.lyrics.BackdropFogMath
+import com.mojieniko.mygomusic.tv.core.lyrics.BackdropRGBColor
 import com.mojieniko.mygomusic.tv.core.model.AccentColorPreset
 import com.mojieniko.mygomusic.tv.core.model.AudioSignalPathInfo
 import com.mojieniko.mygomusic.tv.core.model.I18n
@@ -76,7 +87,48 @@ import com.mojieniko.mygomusic.tv.core.model.Track
 import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
 
 /**
- * 全屏深邃弥散流光底幕：零软件模糊（兼容 Android 7.1.2 Mali-450 与 Android 9）。
+ * 订阅封面主色与 40×40 模糊底图：缓存未命中时自动后台拉取解码，完成后毫秒级驱动 UI 刷新。
+ */
+@Composable
+fun rememberArtworkBackdropData(artworkUrl: String?): Pair<BackdropRGBColor?, Bitmap?> {
+    val context = LocalContext.current
+    val version by ArtworkLoader.rgbVersion.collectAsState()
+    LaunchedEffect(artworkUrl) {
+        if (!artworkUrl.isNullOrBlank()) {
+            ArtworkLoader.ensureBackdrop(context, artworkUrl)
+        }
+    }
+    return remember(artworkUrl, version) {
+        ArtworkLoader.cachedRGB(artworkUrl) to ArtworkLoader.cachedBlurredBackdrop(artworkUrl)
+    }
+}
+
+/**
+ * 通用上下边缘柔和渐隐遮罩（兼容 Android 7.1.2 与 Android 9）。
+ */
+fun Modifier.fadingVerticalEdges(
+    topFraction: Float = 0.08f,
+    bottomFraction: Float = 0.14f
+): Modifier = this
+    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+    .drawWithContent {
+        drawContent()
+        val topStop = topFraction.coerceIn(0f, 0.4f)
+        val bottomStop = (1f - bottomFraction.coerceIn(0f, 0.4f)).coerceAtLeast(topStop + 0.01f)
+        drawRect(
+            brush = Brush.verticalGradient(
+                0f to Color.Transparent,
+                topStop to Color.Black,
+                bottomStop to Color.Black,
+                1f to Color.Transparent
+            ),
+            blendMode = BlendMode.DstIn
+        )
+    }
+
+/**
+ * 全屏深邃弥散封面流光底幕：
+ * 使用硬件双线性插值放大的 40×40 BoxBlur 专辑底图 + HSV 双色径向极光，零 RenderScript / API 31 依赖。
  */
 @Composable
 fun TVAmbientBackdrop(
@@ -86,41 +138,62 @@ fun TVAmbientBackdrop(
     modifier: Modifier = Modifier
 ) {
     val baseAccent = TVDesign.accentColor(accentPreset)
-    val rgb = remember(artworkUrl) { ArtworkLoader.cachedRGB(artworkUrl) }
-    val (primary, secondary) = remember(rgb, baseAccent) {
+    val (rgb, blurredBitmap) = rememberArtworkBackdropData(artworkUrl)
+    val (targetPrimary, targetSecondary) = remember(rgb, baseAccent) {
         if (rgb != null) {
             val pair = BackdropFogMath.backdropColors(rgb)
             Color(pair.first.safeR.toFloat(), pair.first.safeG.toFloat(), pair.first.safeB.toFloat()) to
                 Color(pair.second.safeR.toFloat(), pair.second.safeG.toFloat(), pair.second.safeB.toFloat())
         } else {
-            baseAccent.copy(alpha = 0.55f) to Color(0xFF1A1D2E)
+            baseAccent.copy(alpha = 0.60f) to Color(0xFF1A1D2E)
         }
     }
+    val primary by animateColorAsState(targetPrimary, tween(700), label = "bgPrimary")
+    val secondary by animateColorAsState(targetSecondary, tween(700), label = "bgSecondary")
+    val blurredImage = remember(blurredBitmap) { blurredBitmap?.takeIf { !it.isRecycled }?.asImageBitmap() }
 
-    Canvas(
-        modifier = modifier
-            .fillMaxSize()
-            .background(TVDesign.DeepBackground)
-    ) {
-        drawRect(
-            brush = Brush.radialGradient(
-                colors = listOf(primary.copy(alpha = 0.55f * intensity), primary.copy(alpha = 0.16f * intensity), Color.Transparent),
-                center = Offset(size.width * 0.22f, size.height * 0.18f),
-                radius = size.maxDimension * 0.56f
+    Box(modifier = modifier.fillMaxSize().background(TVDesign.DeepBackground)) {
+        if (blurredImage != null) {
+            Image(
+                bitmap = blurredImage,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.High,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .scale(1.18f)
+                    .alpha((0.28f * intensity).coerceIn(0f, 0.42f))
             )
-        )
-        drawRect(
-            brush = Brush.radialGradient(
-                colors = listOf(secondary.copy(alpha = 0.48f * intensity), secondary.copy(alpha = 0.12f * intensity), Color.Transparent),
-                center = Offset(size.width * 0.84f, size.height * 0.82f),
-                radius = size.maxDimension * 0.52f
+        }
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        primary.copy(alpha = (0.62f * intensity).coerceIn(0f, 0.85f)),
+                        primary.copy(alpha = (0.20f * intensity).coerceIn(0f, 0.40f)),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.22f, size.height * 0.18f),
+                    radius = size.maxDimension * 0.58f
+                )
             )
-        )
-        drawRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(Color.Black.copy(alpha = 0.18f), Color.Black.copy(alpha = 0.58f))
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        secondary.copy(alpha = (0.50f * intensity).coerceIn(0f, 0.80f)),
+                        secondary.copy(alpha = (0.14f * intensity).coerceIn(0f, 0.35f)),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.84f, size.height * 0.82f),
+                    radius = size.maxDimension * 0.54f
+                )
             )
-        )
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color.Black.copy(alpha = 0.20f), Color.Black.copy(alpha = 0.62f))
+                )
+            )
+        }
     }
 }
 
@@ -166,6 +239,139 @@ fun TVArtworkImage(
     }
 }
 
+/**
+ * 专用于顶栏/底栏液态玻璃容器内的无框胶囊标签（对齐 Apple tvOS `TVModeChipButton`，消除框套框）。
+ */
+@Composable
+fun TVGlassPillTab(
+    title: String,
+    icon: ImageVector? = null,
+    selected: Boolean = false,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        if (focused) 1.06f else 1f,
+        spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+        label = "glassTabScale"
+    )
+    val bg by animateColorAsState(
+        when {
+            focused -> Color.White
+            selected -> accent
+            else -> Color.Transparent
+        },
+        tween(180),
+        label = "glassTabBg"
+    )
+    val fg by animateColorAsState(
+        when {
+            focused -> Color.Black
+            selected -> Color.White
+            else -> Color.White.copy(alpha = 0.74f)
+        },
+        tween(180),
+        label = "glassTabFg"
+    )
+
+    Row(
+        modifier = modifier
+            .scale(scale)
+            .shadow(
+                elevation = if (focused) 10.dp else if (selected) 6.dp else 0.dp,
+                shape = CircleShape,
+                ambientColor = if (selected && !focused) accent else Color.Black,
+                spotColor = if (selected && !focused) accent else Color.Black
+            )
+            .clip(CircleShape)
+            .background(bg)
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 15.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp))
+        }
+        Text(
+            text = title,
+            color = fg,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+/**
+ * 精致可聚焦内联元数据跳转胶囊（对齐 Apple tvOS `TVMetadataLinkPill`）。
+ */
+@Composable
+fun TVMetadataLinkPill(
+    title: String,
+    icon: ImageVector? = null,
+    tint: Color = Color.White.copy(alpha = 0.82f),
+    compact: Boolean = false,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        if (focused) 1.05f else 1f,
+        spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium),
+        label = "metaScale"
+    )
+    val fg = if (focused) Color.Black else tint
+    val bg = if (focused) Color.White else Color.White.copy(alpha = 0.08f)
+
+    Row(
+        modifier = Modifier
+            .scale(scale)
+            .shadow(if (focused) 10.dp else 0.dp, CircleShape)
+            .clip(CircleShape)
+            .background(bg)
+            .border(
+                width = if (focused) 0.dp else 1.dp,
+                color = if (focused) Color.Transparent else Color.White.copy(alpha = 0.12f),
+                shape = CircleShape
+            )
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = if (compact) 9.dp else 12.dp, vertical = if (compact) 4.dp else 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 5.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(if (compact) 12.dp else 14.dp))
+        }
+        Text(
+            text = title,
+            color = fg,
+            fontSize = if (compact) 12.sp else 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Icon(
+            Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = fg.copy(alpha = if (focused) 0.82f else 0.50f),
+            modifier = Modifier.size(if (compact) 12.dp else 14.dp)
+        )
+    }
+}
+
 @Composable
 fun TVActionPillButton(
     title: String,
@@ -181,7 +387,7 @@ fun TVActionPillButton(
         when {
             focused -> Color.White
             prominent -> accent
-            else -> Color.White.copy(alpha = 0.14f)
+            else -> Color.White.copy(alpha = 0.13f)
         },
         label = "pillBg"
     )
@@ -190,13 +396,12 @@ fun TVActionPillButton(
     Row(
         modifier = modifier
             .scale(scale)
-            .shadow(if (focused) 10.dp else 0.dp, CircleShape)
+            .shadow(if (focused) 12.dp else if (prominent) 6.dp else 0.dp, CircleShape)
             .clip(CircleShape)
             .background(bg)
-            .border(
-                width = if (focused) 0.dp else 1.dp,
-                color = Color.White.copy(alpha = if (focused) 0f else 0.18f),
-                shape = CircleShape
+            .then(
+                if (focused) Modifier
+                else Modifier.border(1.dp, TVDesign.GlassTopHighlightBorder, CircleShape)
             )
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clickable(
@@ -211,14 +416,16 @@ fun TVActionPillButton(
         if (icon != null) {
             Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
         }
-        Text(
-            text = title,
-            color = fg,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            softWrap = false
-        )
+        if (title.isNotEmpty()) {
+            Text(
+                text = title,
+                color = fg,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
     }
 }
 
@@ -232,7 +439,12 @@ fun TVPosterCard(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.07f else 1f, spring(stiffness = Spring.StiffnessMedium), label = "cardScale")
+    val scale by animateFloatAsState(
+        if (focused) 1.07f else 1f,
+        spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium),
+        label = "cardScale"
+    )
+    val textOffsetY by animateDpAsState(if (focused) 6.dp else 0.dp, spring(dampingRatio = 0.82f), label = "cardTextY")
     val shape: Shape = if (circular) CircleShape else RoundedCornerShape(TVDesign.CardCornerRadius)
 
     Column(
@@ -249,34 +461,38 @@ fun TVPosterCard(
         Box(
             modifier = Modifier
                 .scale(scale)
-                .shadow(if (focused) 14.dp else 4.dp, shape)
+                .shadow(if (focused) 18.dp else 6.dp, shape)
                 .border(
-                    width = if (focused) 2.dp else 0.dp,
-                    color = if (focused) Color.White else Color.Transparent,
+                    width = if (focused) 2.dp else 0.6.dp,
+                    color = if (focused) Color.White else Color.White.copy(alpha = 0.12f),
                     shape = shape
                 )
         ) {
             TVArtworkImage(imageUrl, size = size, circular = circular)
         }
-        Spacer(Modifier.height(if (focused) 10.dp else 7.dp))
-        Text(
-            text = title,
-            color = if (focused) Color.White else Color.White.copy(alpha = 0.88f),
-            fontSize = 13.sp,
-            fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = if (circular) TextAlign.Center else TextAlign.Start,
-            modifier = Modifier.fillMaxWidth()
-        )
-        if (!subtitle.isNullOrBlank()) {
+        Spacer(Modifier.height(7.dp))
+        Column(modifier = Modifier.offset(y = textOffsetY).fillMaxWidth()) {
             Text(
-                text = subtitle,
-                color = Color.White.copy(alpha = if (focused) 0.78f else 0.54f),
-                fontSize = 11.sp,
+                text = title,
+                color = if (focused) Color.White else Color.White.copy(alpha = 0.88f),
+                fontSize = 13.sp,
+                fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                textAlign = if (circular) TextAlign.Center else TextAlign.Start,
+                modifier = Modifier.fillMaxWidth()
             )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    color = Color.White.copy(alpha = if (focused) 0.78f else 0.54f),
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = if (circular) TextAlign.Center else TextAlign.Start,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 }
@@ -291,9 +507,15 @@ fun TVGradientPosterCard(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.07f else 1f, spring(stiffness = Spring.StiffnessMedium), label = "gradScale")
+    val scale by animateFloatAsState(
+        if (focused) 1.07f else 1f,
+        spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium),
+        label = "gradScale"
+    )
+    val textOffsetY by animateDpAsState(if (focused) 6.dp else 0.dp, spring(dampingRatio = 0.82f), label = "gradTextY")
     val (c1, c2) = remember(title) { TVDesign.ThemePalettes[TVDesign.stablePaletteIndex(title)] }
     val shape = RoundedCornerShape(TVDesign.CardCornerRadius)
+    val isRadio = tag == "FM"
 
     Column(
         modifier = Modifier
@@ -309,70 +531,119 @@ fun TVGradientPosterCard(
             modifier = Modifier
                 .size(size)
                 .scale(scale)
-                .shadow(if (focused) 14.dp else 4.dp, shape)
+                .shadow(if (focused) 18.dp else 6.dp, shape)
                 .clip(shape)
                 .background(Brush.linearGradient(listOf(c1, c2)))
-                .border(
-                    width = if (focused) 2.dp else 1.dp,
-                    color = if (focused) Color.White else Color.White.copy(alpha = 0.18f),
-                    shape = shape
+                .then(
+                    if (focused) Modifier.border(2.dp, Color.White, shape)
+                    else Modifier.border(1.dp, TVDesign.GlassTopHighlightBorder, shape)
                 )
-                .padding(12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.18f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                }
-                if (tag.isNotEmpty()) {
-                    Text(
-                        text = tag,
-                        color = Color.White,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.2f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+            // 左上玻璃高光折射 + 电台同心电波装饰
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color.White.copy(alpha = 0.28f), Color.Transparent),
+                        center = Offset(this.size.width * 0.16f, this.size.height * 0.14f),
+                        radius = this.size.minDimension * 0.8f
                     )
+                )
+                if (isRadio) {
+                    val center = Offset(this.size.width * 0.5f, this.size.height * 0.5f)
+                    listOf(0.42f, 0.64f, 0.86f).forEach { r ->
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.14f),
+                            radius = this.size.minDimension * r * 0.5f,
+                            center = center,
+                            style = Stroke(width = 1.2.dp.toPx())
+                        )
+                    }
                 }
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0.36f to Color.Transparent,
+                        1.0f to Color.Black.copy(alpha = 0.36f)
+                    )
+                )
             }
+
+            // 右下低饱和巨幅装饰水印图标
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.12f),
+                modifier = Modifier
+                    .size(size * 0.56f)
+                    .align(Alignment.BottomEnd)
+                    .offset(x = size * 0.16f, y = size * 0.16f)
+            )
+
+            Box(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.20f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    }
+                    if (tag.isNotEmpty()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.20f))
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        ) {
+                            if (isRadio) {
+                                Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(Color.White))
+                            }
+                            Text(
+                                text = tag,
+                                color = Color.White,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = title,
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.BottomStart)
+                )
+            }
+        }
+        Spacer(Modifier.height(7.dp))
+        Column(modifier = Modifier.offset(y = textOffsetY)) {
             Text(
                 text = title,
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.BottomStart)
-            )
-        }
-        Spacer(Modifier.height(if (focused) 10.dp else 7.dp))
-        Text(
-            text = title,
-            color = if (focused) Color.White else Color.White.copy(alpha = 0.88f),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (!subtitle.isNullOrBlank()) {
-            Text(
-                text = subtitle,
-                color = Color.White.copy(alpha = 0.54f),
-                fontSize = 11.sp,
+                color = if (focused) Color.White else Color.White.copy(alpha = 0.88f),
+                fontSize = 13.sp,
+                fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    color = Color.White.copy(alpha = if (focused) 0.78f else 0.54f),
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -388,12 +659,16 @@ fun TVTrackRow(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.02f else 1f, spring(stiffness = Spring.StiffnessMedium), label = "rowScale")
+    val scale by animateFloatAsState(
+        if (focused) 1.022f else 1f,
+        spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium),
+        label = "rowScale"
+    )
     val unavailable = track.unavailable == true
     val bg = when {
         focused -> Color.White
-        isCurrent -> Color.White.copy(alpha = 0.12f)
-        else -> Color.White.copy(alpha = 0.05f)
+        isCurrent -> Color.White.copy(alpha = 0.11f)
+        else -> Color.White.copy(alpha = 0.045f)
     }
     val titleColor = when {
         focused -> Color.Black
@@ -401,14 +676,21 @@ fun TVTrackRow(
         else -> Color.White
     }
     val subColor = if (focused) Color.Black.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.56f)
+    val shape = RoundedCornerShape(12.dp)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .scale(scale)
+            .shadow(if (focused) 12.dp else 0.dp, shape)
             .alpha(if (unavailable && !focused) 0.48f else 1f)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(shape)
             .background(bg)
+            .border(
+                width = if (isCurrent && !focused) 0.8.dp else 0.dp,
+                color = if (isCurrent && !focused) Color.White.copy(alpha = 0.14f) else Color.Transparent,
+                shape = shape
+            )
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -440,12 +722,12 @@ fun TVTrackRow(
         }
         if (showArtwork) {
             Box(contentAlignment = Alignment.Center) {
-                TVArtworkImage(track.album.imageUrl, size = 38.dp, cornerRadius = 6.dp)
+                TVArtworkImage(track.album.imageUrl, size = 38.dp, cornerRadius = 7.dp)
                 if (isCurrent) {
                     Box(
                         modifier = Modifier
                             .size(38.dp)
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(7.dp))
                             .background(Color.Black.copy(alpha = 0.45f)),
                         contentAlignment = Alignment.Center
                     ) {
@@ -665,7 +947,7 @@ fun TVAudioFormatBadge(
             .background(bg)
             .border(
                 width = 1.dp,
-                color = if (focused) Color.Transparent else tint.copy(alpha = 0.28f),
+                color = if (focused) Color.Transparent else tint.copy(alpha = 0.30f),
                 shape = CircleShape
             )
             .onFocusChanged { focused = it.isFocused || it.hasFocus }

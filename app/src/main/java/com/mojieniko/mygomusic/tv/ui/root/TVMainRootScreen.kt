@@ -50,6 +50,7 @@ import com.mojieniko.mygomusic.tv.core.model.I18n
 import com.mojieniko.mygomusic.tv.core.state.AppState
 import com.mojieniko.mygomusic.tv.ui.components.TVActionPillButton
 import com.mojieniko.mygomusic.tv.ui.components.TVAmbientBackdrop
+import com.mojieniko.mygomusic.tv.ui.components.TVGlassPillTab
 import com.mojieniko.mygomusic.tv.ui.components.TVQRCodeView
 import com.mojieniko.mygomusic.tv.ui.detail.AlbumDetailScreen
 import com.mojieniko.mygomusic.tv.ui.detail.ArtistDetailScreen
@@ -169,16 +170,16 @@ fun TVMainRootScreen(
                         modifier = Modifier
                             .focusGroup()
                             .clip(CircleShape)
-                            .background(TVDesign.GlassSurface)
-                            .border(1.dp, TVDesign.GlassBorder, CircleShape)
-                            .padding(5.dp),
+                            .background(TVDesign.GlassCapsuleFill)
+                            .border(1.dp, TVDesign.GlassTopHighlightBorder, CircleShape)
+                            .padding(4.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         RootTab.entries.forEach { tab ->
-                            TVActionPillButton(
+                            TVGlassPillTab(
                                 title = I18n.t(tab.labelKey),
                                 icon = tab.icon,
-                                prominent = (tab == selectedTab),
+                                selected = (tab == selectedTab),
                                 accent = accent,
                                 modifier = Modifier.focusRequester(tabFocusRequesters.getValue(tab))
                             ) {

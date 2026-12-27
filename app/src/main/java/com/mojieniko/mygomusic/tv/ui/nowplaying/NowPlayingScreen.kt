@@ -1,6 +1,19 @@
 package com.mojieniko.mygomusic.tv.ui.nowplaying
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode as AnimRepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,7 +21,10 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,6 +42,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Favorite
@@ -32,6 +50,7 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
@@ -39,6 +58,7 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Square
+import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -47,35 +67,49 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.mojieniko.mygomusic.tv.core.lyrics.LyricHighlightTier
+import com.mojieniko.mygomusic.tv.core.lyrics.LyricInterludeWindow
+import com.mojieniko.mygomusic.tv.core.lyrics.LyricLine
 import com.mojieniko.mygomusic.tv.core.lyrics.LyricsEngine
 import com.mojieniko.mygomusic.tv.core.model.AudioSignalPathInfo
 import com.mojieniko.mygomusic.tv.core.model.I18n
@@ -86,12 +120,18 @@ import com.mojieniko.mygomusic.tv.core.state.AppState
 import com.mojieniko.mygomusic.tv.ui.components.TVActionPillButton
 import com.mojieniko.mygomusic.tv.ui.components.TVArtworkImage
 import com.mojieniko.mygomusic.tv.ui.components.TVAudioFormatBadge
+import com.mojieniko.mygomusic.tv.ui.components.TVGlassPillTab
 import com.mojieniko.mygomusic.tv.ui.components.TVLosslessGlyph
+import com.mojieniko.mygomusic.tv.ui.components.TVMetadataLinkPill
 import com.mojieniko.mygomusic.tv.ui.components.TVTrackRow
+import com.mojieniko.mygomusic.tv.ui.components.fadingVerticalEdges
+import com.mojieniko.mygomusic.tv.ui.components.rememberArtworkBackdropData
 import com.mojieniko.mygomusic.tv.ui.home.TVRoute
 import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.max
+import kotlin.math.sin
 
 enum class NowPlayingPane(val labelKey: String, val icon: ImageVector) {
     COVER("Cover", Icons.Rounded.Square),
@@ -112,11 +152,16 @@ fun NowPlayingScreen(
     val track by appState.player.currentTrack.collectAsState()
     val isPlaying by appState.player.isPlaying.collectAsState()
     val settings by appState.settings.collectAsState()
-    val accent = TVDesign.accentColor(settings.accentPreset)
+    val fallbackAccent = TVDesign.accentColor(settings.accentPreset)
+    val (domRgb, _) = rememberArtworkBackdropData(track?.album?.imageUrl)
+    val targetAccent = remember(domRgb, fallbackAccent) {
+        TVDesign.brightenedStageAccent(domRgb, fallbackAccent)
+    }
+    val accent by animateColorAsState(targetAccent, tween(600), label = "npAccent")
     var showSignalPath by remember { mutableStateOf(false) }
 
     // 仅在律动舞台视图开启 PCM FFT 频谱分析，避免其余页面占用音频线程 CPU
-    androidx.compose.runtime.DisposableEffect(selectedPane) {
+    DisposableEffect(selectedPane) {
         appState.player.setStageAnalysisEnabled(selectedPane == NowPlayingPane.STAGE)
         onDispose { appState.player.setStageAnalysisEnabled(false) }
     }
@@ -144,7 +189,7 @@ fun NowPlayingScreen(
                     color = Color.White.copy(alpha = 0.62f),
                     fontSize = 13.sp
                 )
-                TVActionPillButton(I18n.t("Home"), prominent = true, accent = accent, onClick = onGoHome)
+                TVActionPillButton(I18n.t("Home"), prominent = true, accent = fallbackAccent, onClick = onGoHome)
             }
         }
         return
@@ -157,7 +202,7 @@ fun NowPlayingScreen(
         appState.syncLikedState(cur)
     }
 
-    val chromeAlpha by animateFloatAsState(if (chromeHidden) 0f else 1f, label = "chromeAlpha")
+    val chromeAlpha by animateFloatAsState(if (chromeHidden) 0f else 1f, tween(280), label = "chromeAlpha")
 
     Box(
         modifier = Modifier
@@ -166,7 +211,6 @@ fun NowPlayingScreen(
                 if (it.type == KeyEventType.KeyDown) {
                     lastActivityMs = System.currentTimeMillis()
                     if (chromeHidden) {
-                        // 隐退状态下首键仅唤醒控制栏，消费事件防止盲按误切模式
                         chromeHidden = false
                         return@onPreviewKeyEvent true
                     }
@@ -175,7 +219,11 @@ fun NowPlayingScreen(
             }
     ) {
         if (selectedPane == NowPlayingPane.STAGE) {
-            StageVisualizerCanvas(appState, cur)
+            StageVisualizerCanvas(
+                appState = appState,
+                track = cur,
+                onOpenComments = { onSelectPane(NowPlayingPane.COMMENTS) }
+            )
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
@@ -183,19 +231,19 @@ fun NowPlayingScreen(
                 when (selectedPane) {
                     NowPlayingPane.COVER -> CoverHeroPane(appState, cur, accent, onShowSignal = { showSignalPath = true }, onNavigate = onNavigate)
                     NowPlayingPane.LYRICS -> SplitAnchorPane(appState, cur, accent, onShowSignal = { showSignalPath = true }) {
-                        SynchronizedLyricsPane(appState, accent)
+                        SynchronizedLyricsPane(appState, cur.compositeKey, accent)
                     }
                     NowPlayingPane.STAGE -> Unit
                     NowPlayingPane.QUEUE -> SplitAnchorPane(appState, cur, accent, onShowSignal = { showSignalPath = true }) {
                         QueuePane(appState, accent)
                     }
                     NowPlayingPane.COMMENTS -> SplitAnchorPane(appState, cur, accent, onShowSignal = { showSignalPath = true }) {
-                        CommentsPane(appState)
+                        CommentsPane(appState, accent)
                     }
                 }
             }
 
-            // 底部居中悬浮模式栏（单一恒定节点）
+            // 底部居中悬浮液态玻璃模式栏（无框套框）
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -207,27 +255,34 @@ fun NowPlayingScreen(
                         .align(Alignment.Center)
                         .focusGroup()
                         .clip(CircleShape)
-                        .background(TVDesign.GlassSurface)
-                        .border(1.dp, TVDesign.GlassBorder, CircleShape)
-                        .padding(5.dp),
+                        .background(TVDesign.GlassCapsuleFill)
+                        .border(1.dp, TVDesign.GlassTopHighlightBorder, CircleShape)
+                        .padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     NowPlayingPane.entries.forEach { pane ->
-                        TVActionPillButton(
+                        TVGlassPillTab(
                             title = I18n.t(pane.labelKey),
                             icon = pane.icon,
-                            prominent = (pane == selectedPane),
-                            accent = accent,
+                            selected = (pane == selectedPane),
+                            accent = fallbackAccent,
                             onClick = { onSelectPane(pane) }
                         )
                     }
                 }
                 if (selectedPane == NowPlayingPane.STAGE) {
-                    Box(modifier = Modifier.align(Alignment.CenterEnd)) {
-                        TVActionPillButton(
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .clip(CircleShape)
+                            .background(TVDesign.GlassCapsuleFill)
+                            .border(1.dp, TVDesign.GlassTopHighlightBorder, CircleShape)
+                            .padding(3.dp)
+                    ) {
+                        TVGlassPillTab(
                             title = I18n.t(settings.stageStyle.labelKey),
                             icon = Icons.Rounded.AutoAwesome,
-                            prominent = false,
+                            selected = false,
                             accent = accent
                         ) {
                             val all = StageStyle.entries
@@ -245,7 +300,7 @@ fun NowPlayingScreen(
         SignalPathDialog(
             info = appState.player.currentAudioSignalPath(sourceName, refreshOutput = true),
             track = cur,
-            accent = accent,
+            accent = fallbackAccent,
             onDismiss = { showSignalPath = false }
         )
     }
@@ -267,7 +322,12 @@ private fun CoverHeroPane(
     val errMsg by appState.player.errorMessage.collectAsState()
     val likedMap by appState.likedMap.collectAsState()
     val isLiked = likedMap[track.compositeKey] == true
-    val coverScale by animateFloatAsState(if (isPlaying) 1f else 0.93f, label = "coverScale")
+    val coverScale by animateFloatAsState(
+        if (isPlaying) 1f else 0.92f,
+        spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+        label = "coverScale"
+    )
+    val glowAlpha by animateFloatAsState(if (isPlaying) 0.34f else 0.12f, tween(500), label = "coverGlow")
     val scope = rememberCoroutineScope()
     val playBtnFocus = remember { FocusRequester() }
 
@@ -280,63 +340,130 @@ private fun CoverHeroPane(
             .fillMaxSize()
             .padding(horizontal = TVDesign.HorizontalInset),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(42.dp)
+        horizontalArrangement = Arrangement.spacedBy(48.dp)
     ) {
-        TVArtworkImage(
-            track.album.imageUrl,
-            size = 240.dp,
-            cornerRadius = 18.dp,
-            modifier = Modifier.scale(coverScale).shadow(22.dp, RoundedCornerShape(18.dp))
-        )
+        // 左侧带主色呼吸光晕的影院级大封面
+        Box(
+            modifier = Modifier.size(300.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val r = size.minDimension * 0.52f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(accent.copy(alpha = glowAlpha), accent.copy(alpha = glowAlpha * 0.25f), Color.Transparent),
+                        center = center,
+                        radius = r
+                    ),
+                    radius = r,
+                    center = center
+                )
+            }
+            TVArtworkImage(
+                track.album.imageUrl,
+                size = 264.dp,
+                cornerRadius = 20.dp,
+                modifier = Modifier
+                    .scale(coverScale)
+                    .shadow(28.dp, RoundedCornerShape(20.dp))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
+            )
+        }
 
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(track.name, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val firstArtist = track.resolvedArtistsForNavigation.firstOrNull()
-                if (firstArtist != null) {
-                    TVActionPillButton(track.artistNames, prominent = false, accent = accent) {
-                        onNavigate(TVRoute.ArtistDetail(firstArtist, track.source))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    track.name,
+                    color = Color.White,
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 2,
+                    lineHeight = 36.sp,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val firstArtist = track.resolvedArtistsForNavigation.firstOrNull()
+                    val artistLabel = track.artistNames.ifBlank {
+                        appState.sourceForId(track.source)?.info()?.name ?: appState.activeSource.info().name
                     }
-                }
-                if (track.album.name.isNotBlank() && track.album.id.isNotBlank()) {
-                    TVActionPillButton(track.album.name, prominent = false, accent = accent) {
-                        onNavigate(TVRoute.AlbumDetail(track.album, track.source))
+                    if (firstArtist != null) {
+                        TVMetadataLinkPill(
+                            title = artistLabel,
+                            icon = Icons.Rounded.Person,
+                            tint = accent
+                        ) {
+                            onNavigate(TVRoute.ArtistDetail(firstArtist, track.source))
+                        }
+                    } else {
+                        Text(artistLabel, color = Color.White.copy(alpha = 0.78f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
-                }
-                Spacer(Modifier.weight(1f))
-                CircleIconBtn(if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, isLiked, accent, 38.dp) {
-                    scope.launch { appState.toggleLike(track) }
+                    if (track.album.name.isNotBlank()) {
+                        if (track.album.id.isNotBlank()) {
+                            TVMetadataLinkPill(
+                                title = track.album.name,
+                                icon = Icons.Rounded.Album,
+                                tint = Color.White.copy(alpha = 0.78f)
+                            ) {
+                                onNavigate(TVRoute.AlbumDetail(track.album, track.source))
+                            }
+                        } else {
+                            Text(
+                                track.album.name,
+                                color = Color.White.copy(alpha = 0.54f),
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    CircleIconBtn(if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, isLiked, accent, 38.dp) {
+                        scope.launch { appState.toggleLike(track) }
+                    }
                 }
             }
 
             if (!errMsg.isNullOrBlank()) {
-                Text(errMsg.orEmpty(), color = Color(0xFFFFB74D), fontSize = 12.sp, maxLines = 2)
+                Text(
+                    errMsg.orEmpty(),
+                    color = Color(0xFFFFC163),
+                    fontSize = 12.sp,
+                    maxLines = 2,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0x33F55B3D))
+                        .border(1.dp, Color(0x55F55B3D), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                )
             }
 
-            InteractiveProgressBar(appState, track, accent, onShowSignal, compact = true)
+            InteractiveProgressBar(appState, track, accent, onShowSignal, compact = false)
 
-            // 5 键镜像对称播控（独立 focusGroup，循环键禁止向右斜跳到右上角心形）
+            // 严格 5 键镜像对称播控
             Row(
                 modifier = Modifier.fillMaxWidth().focusGroup(),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircleIconBtn(Icons.Rounded.Shuffle, shuffle, accent, 40.dp) { appState.player.toggleShuffle() }
-                    CircleIconBtn(Icons.Rounded.SkipPrevious, false, accent, 40.dp) { appState.player.previous() }
+                Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircleIconBtn(Icons.Rounded.Shuffle, shuffle, accent, 42.dp) { appState.player.toggleShuffle() }
+                    CircleIconBtn(Icons.Rounded.SkipPrevious, false, accent, 42.dp) { appState.player.previous() }
                     PrimaryPlayBtn(
                         isPlaying = isPlaying,
                         isLoading = isLoading,
                         accent = accent,
-                        size = 52.dp,
+                        size = 56.dp,
                         modifier = Modifier.focusRequester(playBtnFocus)
                     ) { appState.player.togglePlay() }
-                    CircleIconBtn(Icons.Rounded.SkipNext, false, accent, 40.dp) { appState.player.next() }
+                    CircleIconBtn(Icons.Rounded.SkipNext, false, accent, 42.dp) { appState.player.next() }
                     CircleIconBtn(
                         if (repeat == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                         repeat != RepeatMode.OFF,
                         accent,
-                        40.dp,
+                        42.dp,
                         modifier = Modifier.focusProperties { right = FocusRequester.Cancel }
                     ) { appState.player.cycleRepeat() }
                 }
@@ -355,27 +482,53 @@ private fun SplitAnchorPane(
 ) {
     val isPlaying by appState.player.isPlaying.collectAsState()
     val isLoading by appState.player.isLoading.collectAsState()
+    val likedMap by appState.likedMap.collectAsState()
+    val isLiked = likedMap[track.compositeKey] == true
+    val coverScale by animateFloatAsState(if (isPlaying) 1f else 0.94f, spring(dampingRatio = 0.8f), label = "splitCoverScale")
+    val scope = rememberCoroutineScope()
+
     Row(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = TVDesign.HorizontalInset, vertical = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(32.dp)
+            .padding(horizontal = TVDesign.HorizontalInset, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(36.dp)
     ) {
         Column(
-            modifier = Modifier.width(230.dp).fillMaxHeight(),
+            modifier = Modifier.width(228.dp).fillMaxHeight(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            TVArtworkImage(track.album.imageUrl, size = 186.dp, cornerRadius = 14.dp)
+            TVArtworkImage(
+                track.album.imageUrl,
+                size = 202.dp,
+                cornerRadius = 16.dp,
+                modifier = Modifier
+                    .scale(coverScale)
+                    .shadow(22.dp, RoundedCornerShape(16.dp))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.width(202.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(track.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(track.artistNames, color = Color.White.copy(alpha = 0.68f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                CircleIconBtn(if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, isLiked, accent, 32.dp) {
+                    scope.launch { appState.toggleLike(track) }
+                }
+            }
             Spacer(Modifier.height(12.dp))
-            Text(track.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(track.artistNames, color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(10.dp))
-            InteractiveProgressBar(appState, track, accent, onShowSignal, compact = true)
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(modifier = Modifier.width(202.dp)) {
+                InteractiveProgressBar(appState, track, accent, onShowSignal, compact = true)
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircleIconBtn(Icons.Rounded.SkipPrevious, false, accent, 34.dp) { appState.player.previous() }
-                PrimaryPlayBtn(isPlaying, isLoading, accent, 42.dp) { appState.player.togglePlay() }
+                PrimaryPlayBtn(isPlaying, isLoading, accent, 44.dp) { appState.player.togglePlay() }
                 CircleIconBtn(Icons.Rounded.SkipNext, false, accent, 34.dp) { appState.player.next() }
             }
         }
@@ -410,37 +563,61 @@ private fun InteractiveProgressBar(
     var focused by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(if (focused) 10.dp else 6.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = if (focused) 0.28f else 0.18f))
-                .onFocusChanged { focused = it.isFocused || it.hasFocus }
-                .onPreviewKeyEvent { ev ->
-                    if (focused && ev.type == KeyEventType.KeyDown) {
-                        when (ev.key) {
-                            Key.DirectionLeft -> { appState.player.seek((appState.player.livePlaybackPosition() - 10.0).coerceAtLeast(0.0)); true }
-                            Key.DirectionRight -> { appState.player.seek((appState.player.livePlaybackPosition() + 10.0).coerceAtMost(dur)); true }
-                            else -> false
-                        }
-                    } else false
-                }
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) { appState.player.togglePlay() }
-        ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = focused,
+                enter = fadeIn(tween(140)),
+                exit = fadeOut(tween(140)),
+                modifier = Modifier.align(Alignment.TopCenter).offset(y = (-22).dp)
+            ) {
+                Text(
+                    I18n.t("Seek Hint"),
+                    color = Color.White.copy(alpha = 0.90f),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.62f))
+                        .padding(horizontal = 10.dp, vertical = 2.dp)
+                )
+            }
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(ratio)
-                    .fillMaxHeight()
+                    .fillMaxWidth()
+                    .height(if (focused) 10.dp else 6.dp)
+                    .shadow(if (focused) 8.dp else 0.dp, CircleShape, ambientColor = Color.White, spotColor = Color.White)
                     .clip(CircleShape)
-                    .background(Brush.horizontalGradient(if (focused) listOf(Color.White, Color.White) else listOf(Color.White, accent)))
-            )
+                    .background(Color.White.copy(alpha = if (focused) 0.28f else 0.18f))
+                    .onFocusChanged { focused = it.isFocused || it.hasFocus }
+                    .onPreviewKeyEvent { ev ->
+                        if (focused && ev.type == KeyEventType.KeyDown) {
+                            when (ev.key) {
+                                Key.DirectionLeft -> { appState.player.seek((appState.player.livePlaybackPosition() - 10.0).coerceAtLeast(0.0)); true }
+                                Key.DirectionRight -> { appState.player.seek((appState.player.livePlaybackPosition() + 10.0).coerceAtMost(dur)); true }
+                                else -> false
+                            }
+                        } else false
+                    }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { appState.player.togglePlay() }
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(ratio)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .background(
+                            Brush.horizontalGradient(
+                                if (focused) listOf(Color.White, Color.White)
+                                else listOf(Color.White.copy(alpha = 0.95f), accent.copy(alpha = 0.92f))
+                            )
+                        )
+                )
+            }
         }
         if (compact) {
-            // 窄栏双行排版：第一行时间左右对齐，第二行无损徽章居中，杜绝相撞
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(TVDesign.formatDuration(pos), color = Color.White.copy(alpha = 0.65f), fontSize = 10.sp)
                 Text("-${TVDesign.formatDuration((dur - pos).coerceAtLeast(0.0))}", color = Color.White.copy(alpha = 0.65f), fontSize = 10.sp)
@@ -450,9 +627,9 @@ private fun InteractiveProgressBar(
             }
         } else {
             Box(modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(TVDesign.formatDuration(pos), color = Color.White.copy(alpha = 0.65f), fontSize = 10.sp)
-                    Text("-${TVDesign.formatDuration((dur - pos).coerceAtLeast(0.0))}", color = Color.White.copy(alpha = 0.65f), fontSize = 10.sp)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(TVDesign.formatDuration(pos), color = Color.White.copy(alpha = if (focused) 1f else 0.66f), fontSize = 11.sp)
+                    Text("-${TVDesign.formatDuration((dur - pos).coerceAtLeast(0.0))}", color = Color.White.copy(alpha = if (focused) 1f else 0.66f), fontSize = 11.sp)
                 }
                 Box(modifier = Modifier.align(Alignment.Center)) {
                     TVAudioFormatBadge(signalPath, stream, onClick = onShowSignal)
@@ -463,71 +640,359 @@ private fun InteractiveProgressBar(
 }
 
 @Composable
-private fun SynchronizedLyricsPane(appState: AppState, accent: Color) {
+private fun SynchronizedLyricsPane(
+    appState: AppState,
+    trackKey: String,
+    accent: Color
+) {
     val lines by appState.player.lyrics.collectAsState()
     val loaded by appState.player.lyricsLoaded.collectAsState()
-    val pos by appState.player.positionSec.collectAsState()
+    val isPlaying by appState.player.isPlaying.collectAsState()
+    val fallbackPos by appState.player.positionSec.collectAsState()
     val listState = rememberLazyListState()
-    val curIdx = remember(lines, pos) { LyricsEngine.index(lines, pos) }
+    val density = LocalDensity.current
 
-    LaunchedEffect(curIdx) {
-        if (curIdx >= 0 && curIdx < lines.size) {
-            listState.animateScrollToItem((curIdx - 2).coerceAtLeast(0))
+    var livePos by remember(trackKey) { mutableDoubleStateOf(appState.player.livePlaybackPosition()) }
+    LaunchedEffect(isPlaying, trackKey, fallbackPos) {
+        livePos = appState.player.livePlaybackPosition()
+        if (!isPlaying) return@LaunchedEffect
+        while (true) {
+            withFrameNanos {
+                livePos = appState.player.livePlaybackPosition()
+            }
         }
     }
 
+    val curIdx = remember(lines, livePos) { LyricsEngine.index(lines, livePos) }
+    val interlude = remember(lines, livePos, curIdx) { LyricsEngine.activeInterlude(lines, livePos, curIdx) }
+
     if (lines.isEmpty()) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(
-                if (!loaded) I18n.t("Loading lyrics…") else I18n.t("No lyrics. Enjoy the music."),
-                color = Color.White.copy(alpha = 0.5f),
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold
-            )
+        if (!loaded) {
+            LyricsSkeletonView(accent = accent)
+        } else {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    I18n.t("No lyrics. Enjoy the music."),
+                    color = Color.White.copy(alpha = 0.48f),
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
         return
     }
 
-    LazyColumn(
-        state = listState,
-        contentPadding = PaddingValues(vertical = 48.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        modifier = Modifier.fillMaxSize()
-    ) {
-        itemsIndexed(lines) { idx, line ->
-            val pres = LyricsEngine.linePresentation(idx, curIdx, LyricsEngine.isCredit(line.text))
-            var focused by remember { mutableStateOf(false) }
-            val alpha = if (focused) 1f else pres.primaryOpacity.toFloat()
-            val scale = if (focused) 1.03f else pres.scale.toFloat()
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val anchorOffsetPx = remember(maxHeight, density) {
+            with(density) { (maxHeight * 0.28f).toPx().toInt() }
+        }
+        val hasIntroSlot = lines.firstOrNull()?.at?.let { it >= 2.2 } == true
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .scale(scale)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (focused) Color.White.copy(alpha = 0.14f) else Color.Transparent)
-                    .onFocusChanged { focused = it.isFocused || it.hasFocus }
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { appState.player.seek(line.at) }
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-            ) {
-                Text(
-                    line.text,
-                    color = if (idx == curIdx) Color.White else Color.White.copy(alpha = alpha),
-                    fontSize = 24.sp,
-                    fontWeight = if (idx == curIdx) FontWeight.ExtraBold else FontWeight.Bold
-                )
-                if (line.translation.isNotBlank()) {
-                    Text(
-                        line.translation,
-                        color = Color.White.copy(alpha = if (focused) 0.88f else pres.translationOpacity.toFloat()),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium
+        LaunchedEffect(curIdx, lines.size, hasIntroSlot) {
+            if (curIdx >= 0 && curIdx < lines.size) {
+                val targetIndex = if (hasIntroSlot) curIdx + 1 else curIdx
+                listState.animateScrollToItem(targetIndex, scrollOffset = -anchorOffsetPx)
+            } else if (hasIntroSlot) {
+                listState.animateScrollToItem(0, scrollOffset = -anchorOffsetPx)
+            }
+        }
+
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(top = 54.dp, bottom = 220.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .fadingVerticalEdges(topFraction = 0.11f, bottomFraction = 0.16f)
+        ) {
+            if (hasIntroSlot) {
+                item(key = "intro-interlude") {
+                    val showIntro = interlude?.insertAfterLineIndex == -1
+                    LyricsInterludeDotsRow(
+                        window = if (showIntro) interlude else null,
+                        isVisible = showIntro,
+                        position = livePos
                     )
                 }
             }
+
+            itemsIndexed(lines, key = { idx, l -> "$idx-${l.id}" }) { idx, line ->
+                val isCredit = remember(line.text) { LyricsEngine.isCredit(line.text) }
+                val pres = LyricsEngine.linePresentation(idx, curIdx, isCredit)
+                val showGapAfter = idx + 1 < lines.size && lines[idx + 1].at - line.end >= 4.0
+                val isGapActive = showGapAfter && interlude?.insertAfterLineIndex == idx
+
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LyricLineRow(
+                        line = line,
+                        isCurrent = (pres.tier == LyricHighlightTier.CURRENT),
+                        isNear = (pres.tier == LyricHighlightTier.NEAR1),
+                        targetScale = pres.scale.toFloat(),
+                        targetPrimaryAlpha = pres.primaryOpacity.toFloat(),
+                        targetTransAlpha = pres.translationOpacity.toFloat(),
+                        isCredit = isCredit,
+                        livePos = livePos,
+                        accent = accent,
+                        onSeek = { appState.player.seek(line.at) }
+                    )
+
+                    if (showGapAfter) {
+                        LyricsInterludeDotsRow(
+                            window = if (isGapActive) interlude else null,
+                            isVisible = isGapActive,
+                            position = livePos
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LyricsSkeletonView(accent: Color) {
+    val transition = rememberInfiniteTransition(label = "lyricSkel")
+    val pulse by transition.animateFloat(
+        initialValue = 0.08f,
+        targetValue = 0.22f,
+        animationSpec = infiniteRepeatable(tween(950, easing = LinearEasing), AnimRepeatMode.Reverse),
+        label = "lyricSkelPulse"
+    )
+    Column(
+        modifier = Modifier.fillMaxSize().padding(top = 80.dp, start = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        val widths = listOf(0.56f, 0.78f, 0.44f, 0.68f, 0.36f)
+        widths.forEachIndexed { i, w ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(w)
+                    .height(if (i == 1) 26.dp else 20.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (i == 1) accent.copy(alpha = pulse * 1.2f)
+                        else Color.White.copy(alpha = pulse)
+                    )
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            I18n.t("Loading lyrics…"),
+            color = Color.White.copy(alpha = 0.46f),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+private fun LyricsInterludeDotsRow(
+    window: LyricInterludeWindow?,
+    isVisible: Boolean,
+    position: Double
+) {
+    val targetH = if (isVisible) 26f else 0f
+    val heightFactor by animateFloatAsState(targetH, tween(220), label = "interludeH")
+    if (heightFactor <= 0.5f) return
+
+    val progress = if (window != null) {
+        val span = max(0.1, window.to - window.from)
+        ((position - window.from) / span).coerceIn(0.0, 1.0)
+    } else 0.0
+    val tailScale = if (window != null) {
+        val rem = max(0.0, window.to - position)
+        if (rem < 0.45) max(0.65, rem / 0.45).toFloat() else 1f
+    } else 1f
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(heightFactor.dp)
+            .padding(horizontal = 14.dp)
+            .alpha((heightFactor / 26f).coerceIn(0f, 1f)),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        repeat(3) { idx ->
+            val lit = (progress * 3.0 - idx.toDouble()).coerceIn(0.0, 1.0).toFloat()
+            val pulse = (0.90 + 0.20 * (0.5 + 0.5 * sin(position * 3.6 - idx * 0.85))).toFloat()
+            Box(
+                modifier = Modifier
+                    .size(9.dp)
+                    .scale(pulse * tailScale)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.28f + 0.68f * lit))
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LyricLineRow(
+    line: LyricLine,
+    isCurrent: Boolean,
+    isNear: Boolean,
+    targetScale: Float,
+    targetPrimaryAlpha: Float,
+    targetTransAlpha: Float,
+    isCredit: Boolean,
+    livePos: Double,
+    accent: Color,
+    onSeek: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        if (focused) 1.03f else targetScale,
+        spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
+        label = "lyricScale"
+    )
+    val primaryAlpha = if (focused) 1f else targetPrimaryAlpha
+    val transAlpha = if (focused) 0.88f else targetTransAlpha
+    val fontSize = 27.sp
+    val fontWeight = if (isCredit) FontWeight.SemiBold else FontWeight.ExtraBold
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                transformOrigin = TransformOrigin(0f, 0.5f)
+            }
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (focused) Color.White.copy(alpha = 0.14f) else Color.Transparent)
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onSeek
+            )
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        if (isCurrent) {
+            val words = remember(line.id) { LyricsEngine.displayWords(line) }
+            if (words.size > 120) {
+                Text(
+                    line.text,
+                    color = Color.White,
+                    fontSize = fontSize,
+                    fontWeight = fontWeight,
+                    lineHeight = 34.sp
+                )
+            } else {
+                FlowRow(
+                    horizontalArrangement = Arrangement.Start,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    words.forEach { word ->
+                        val motion = LyricsEngine.wordMotion(word, livePos)
+                        val wipe = motion.wipeProgress.toFloat().coerceIn(0f, 1f)
+                        val glow = motion.glowIntensity.toFloat().coerceIn(0f, 1f)
+                        val liftDp = (motion.liftY * 1.4).toFloat()
+                        val wScale = motion.scale.toFloat().coerceIn(0.95f, 1.15f)
+
+                        if (wipe <= 0.001f) {
+                            Text(
+                                word.text,
+                                color = Color.White.copy(alpha = 0.34f),
+                                fontSize = fontSize,
+                                fontWeight = fontWeight,
+                                lineHeight = 34.sp
+                            )
+                        } else if (wipe >= 0.999f) {
+                            Text(
+                                word.text,
+                                color = Color.White,
+                                fontSize = fontSize,
+                                fontWeight = fontWeight,
+                                lineHeight = 34.sp,
+                                style = if (glow > 0.04f) {
+                                    TextStyle(
+                                        shadow = Shadow(
+                                            color = Color.White.copy(alpha = 0.28f * glow),
+                                            offset = Offset.Zero,
+                                            blurRadius = 10f
+                                        )
+                                    )
+                                } else TextStyle.Default,
+                                modifier = Modifier.graphicsLayer {
+                                    scaleX = wScale
+                                    scaleY = wScale
+                                    translationY = liftDp.dp.toPx()
+                                }
+                            )
+                        } else {
+                            // 仅正在擦亮的单字启用离屏渐变羽化擦拭遮罩
+                            val feather = 0.24f
+                            val lead = (wipe * (1f + feather) - feather).coerceIn(0f, 1f)
+                            val tail = (lead + feather).coerceIn(lead + 0.001f, 1f)
+                            Box(
+                                modifier = Modifier.graphicsLayer {
+                                    scaleX = wScale
+                                    scaleY = wScale
+                                    translationY = liftDp.dp.toPx()
+                                }
+                            ) {
+                                Text(
+                                    word.text,
+                                    color = Color.White.copy(alpha = 0.34f),
+                                    fontSize = fontSize,
+                                    fontWeight = fontWeight,
+                                    lineHeight = 34.sp
+                                )
+                                Text(
+                                    word.text,
+                                    color = Color.White,
+                                    fontSize = fontSize,
+                                    fontWeight = fontWeight,
+                                    lineHeight = 34.sp,
+                                    style = TextStyle(
+                                        shadow = Shadow(
+                                            color = accent.copy(alpha = 0.42f * glow),
+                                            offset = Offset.Zero,
+                                            blurRadius = 14f
+                                        )
+                                    ),
+                                    modifier = Modifier
+                                        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                                        .drawWithContent {
+                                            drawContent()
+                                            drawRect(
+                                                brush = Brush.horizontalGradient(
+                                                    0f to Color.Black,
+                                                    lead to Color.Black,
+                                                    tail to Color.Transparent,
+                                                    1f to Color.Transparent
+                                                ),
+                                                blendMode = BlendMode.DstIn
+                                            )
+                                        }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            Text(
+                line.text,
+                color = Color.White.copy(alpha = primaryAlpha),
+                fontSize = fontSize,
+                fontWeight = if (isNear) FontWeight.Bold else FontWeight.SemiBold,
+                lineHeight = 34.sp
+            )
+        }
+
+        if (line.translation.isNotBlank()) {
+            Text(
+                line.translation,
+                color = Color.White.copy(alpha = transAlpha),
+                fontSize = if (isCurrent) 16.sp else 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = 20.sp
+            )
         }
     }
 }
@@ -540,7 +1005,7 @@ private fun QueuePane(appState: AppState, accent: Color) {
 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("${I18n.t("Up Next")} · ${queue.size}", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("${I18n.t("Up Next")} · ${queue.size}", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             if (queue.size > 1) {
                 TVActionPillButton(I18n.t("Clear Queue"), prominent = false, accent = accent) {
                     appState.player.clearQueueKeepingCurrent()
@@ -548,7 +1013,11 @@ private fun QueuePane(appState: AppState, accent: Color) {
                 }
             }
         }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(bottom = 36.dp),
+            modifier = Modifier.fillMaxSize().fadingVerticalEdges(0.04f, 0.14f)
+        ) {
             itemsIndexed(queue) { idx, tr ->
                 TVTrackRow(tr, index = idx, isCurrent = (idx == curOrderIdx), isPlaying = isPlaying, accent = accent) {
                     appState.player.jumpToOrderIndex(idx)
@@ -559,41 +1028,71 @@ private fun QueuePane(appState: AppState, accent: Color) {
 }
 
 @Composable
-private fun CommentsPane(appState: AppState) {
+private fun CommentsPane(appState: AppState, accent: Color) {
     val comments by appState.comments.collectAsState()
     val total by appState.commentTotal.collectAsState()
     val loading by appState.isLoadingComments.collectAsState()
 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("${I18n.t("Comments")}${if (total > 0) " · $total" else ""}", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("${I18n.t("Comments")}${if (total > 0) " · $total" else ""}", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         if (loading && comments.isEmpty()) {
-            CircularProgressIndicator(color = Color.White)
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Color.White)
+            }
         } else if (comments.isEmpty()) {
             Text(I18n.t("No comments yet"), color = Color.White.copy(alpha = 0.5f), fontSize = 14.sp)
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 36.dp),
+                modifier = Modifier.fillMaxSize().fadingVerticalEdges(0.04f, 0.14f)
+            ) {
                 itemsIndexed(comments) { _, c ->
                     var focused by remember { mutableStateOf(false) }
+                    val shape = RoundedCornerShape(14.dp)
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color.White.copy(alpha = if (focused) 0.16f else 0.08f))
+                            .clip(shape)
+                            .background(if (focused) Color.White.copy(alpha = 0.16f) else TVDesign.GlassCardFill)
                             .border(
-                                width = if (focused) 1.dp else 0.dp,
-                                color = if (focused) Color.White.copy(alpha = 0.72f) else Color.Transparent,
-                                shape = RoundedCornerShape(10.dp)
+                                width = 1.dp,
+                                color = if (focused) Color.White.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.12f),
+                                shape = shape
                             )
                             .onFocusChanged { focused = it.isFocused || it.hasFocus }
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
                             ) {}
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(c.author, color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text(c.text.trim(), color = Color.White, fontSize = 13.sp)
+                        Text(
+                            c.text.trim(),
+                            color = Color.White.copy(alpha = 0.94f),
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            TVArtworkImage(c.avatarUrl, size = 22.dp, cornerRadius = 11.dp, circular = true)
+                            Text(c.author, color = Color.White.copy(alpha = 0.68f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Spacer(Modifier.weight(1f))
+                            val likes = c.likes ?: 0
+                            if (likes > 0) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Rounded.ThumbUp, contentDescription = null, tint = accent.copy(alpha = 0.85f), modifier = Modifier.size(12.dp))
+                                    Text("$likes", color = Color.White.copy(alpha = 0.62f), fontSize = 11.sp)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -611,12 +1110,12 @@ private fun PrimaryPlayBtn(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.1f else 1f, label = "playScale")
+    val scale by animateFloatAsState(if (focused) 1.1f else 1f, spring(dampingRatio = 0.76f), label = "playScale")
     Box(
         modifier = modifier
             .size(size)
             .scale(scale)
-            .shadow(10.dp, CircleShape)
+            .shadow(if (focused) 18.dp else 12.dp, CircleShape, ambientColor = accent, spotColor = accent)
             .clip(CircleShape)
             .background(if (focused) Color.White else accent)
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
@@ -646,16 +1145,16 @@ private fun CircleIconBtn(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.09f else 1f, label = "iconScale")
+    val scale by animateFloatAsState(if (focused) 1.09f else 1f, spring(dampingRatio = 0.78f), label = "iconScale")
     val bg = when {
         focused -> Color.White
         active -> accent.copy(alpha = 0.28f)
-        else -> Color.White.copy(alpha = 0.14f)
+        else -> Color.White.copy(alpha = 0.13f)
     }
     val tint = when {
         focused -> Color.Black
         active -> accent
-        else -> Color.White
+        else -> Color.White.copy(alpha = 0.90f)
     }
     Box(
         modifier = modifier
@@ -685,7 +1184,7 @@ private fun SignalPathDialog(
                 .width(560.dp)
                 .clip(RoundedCornerShape(18.dp))
                 .background(Color(0xFF14161D))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+                .border(1.dp, TVDesign.GlassTopHighlightBorder, RoundedCornerShape(18.dp))
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {

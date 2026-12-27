@@ -1,5 +1,6 @@
 package com.mojieniko.mygomusic.tv.ui.theme
 
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.mojieniko.mygomusic.tv.core.lyrics.BackdropRGBColor
@@ -10,9 +11,17 @@ import kotlin.math.max
  * 10-Foot 客厅设计常量（Android TV 960×540 dp 基准，对照 Apple tvOS `TVDesign` 1920×1080 pt）。
  */
 object TVDesign {
-    val DeepBackground = Color(0xFF0B0D12)
-    val GlassSurface = Color(0x18FFFFFF)
+    val DeepBackground = Color(0xFF0A0C12)
+    val GlassSurface = Color(0x20161922)
+    val GlassCapsuleFill = Color(0x46151821)
+    val GlassCardFill = Color(0x28181B24)
     val GlassBorder = Color(0x28FFFFFF)
+    val GlassTopHighlightBorder = Brush.verticalGradient(
+        listOf(
+            Color.White.copy(alpha = 0.28f),
+            Color.White.copy(alpha = 0.08f)
+        )
+    )
     val LosslessGold = Color(0xFFFAD980)
 
     val HorizontalInset = 40.dp
@@ -33,6 +42,9 @@ object TVDesign {
         val (r, g, b) = preset.rgb()
         return Color(r, g, b)
     }
+
+    fun stageGlowColor(accent: Color, alpha: Float): Color =
+        accent.copy(alpha = alpha.coerceIn(0f, 1f))
 
     fun brightenedStageAccent(rgb: BackdropRGBColor?, fallback: Color): Color {
         if (rgb == null) return fallback

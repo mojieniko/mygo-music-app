@@ -232,7 +232,7 @@ fun NowPlayingScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = TVDesign.HorizontalInset, vertical = 10.dp)
+                    .padding(horizontal = TVDesign.HorizontalInset, vertical = 8.dp)
                     .alpha(chromeAlpha)
             ) {
                 Row(
@@ -241,9 +241,9 @@ fun NowPlayingScreen(
                         .focusGroup()
                         .clip(CircleShape)
                         .background(TVDesign.GlassCapsuleFill)
-                        .border(1.dp, TVDesign.GlassTopHighlightBorder, CircleShape)
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        .border(0.8.dp, TVDesign.GlassTopHighlightBorder, CircleShape)
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     NowPlayingPane.entries.forEach { pane ->
                         TVGlassPillTab(
@@ -360,10 +360,10 @@ private fun CoverHeroPane(
                 Text(
                     track.name,
                     color = Color.White,
-                    fontSize = 30.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 27.sp,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 2,
-                    lineHeight = 36.sp,
+                    lineHeight = 33.sp,
                     overflow = TextOverflow.Ellipsis
                 )
                 Row(
@@ -665,7 +665,11 @@ private fun InteractiveProgressBar(
             }
         }
         Box(modifier = Modifier.fillMaxWidth()) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth().align(Alignment.Center),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
                     TVDesign.formatDuration(pos),
                     color = Color.White.copy(alpha = if (focused) 1f else 0.66f),
@@ -897,7 +901,7 @@ private fun LyricLineRow(
     val primaryAlpha = if (focused) 1f else targetPrimaryAlpha
     val transAlpha = if (focused) 0.88f else targetTransAlpha
     val fontSize = 27.sp
-    val fontWeight = if (isCredit) FontWeight.SemiBold else FontWeight.ExtraBold
+    val fontWeight = if (isCredit) FontWeight.Medium else FontWeight.Bold
 
     Column(
         modifier = Modifier
@@ -1235,7 +1239,7 @@ private fun PrimaryPlayBtn(
         modifier = modifier
             .size(size)
             .scale(scale)
-            .shadow(if (focused) 18.dp else 12.dp, CircleShape, ambientColor = accent, spotColor = accent)
+            .shadow(if (focused) 14.dp else 8.dp, CircleShape, ambientColor = accent.copy(alpha = 0.5f), spotColor = accent.copy(alpha = 0.5f))
             .clip(CircleShape)
             .background(if (focused) Color.White else accent)
             .onFocusChanged { focused = it.isFocused || it.hasFocus }

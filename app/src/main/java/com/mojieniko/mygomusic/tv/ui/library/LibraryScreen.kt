@@ -127,7 +127,7 @@ fun LibraryScreen(
             Text(
                 I18n.t("Library"),
                 color = Color.White,
-                fontSize = 20.sp,
+                fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
             )
@@ -284,12 +284,12 @@ fun SidebarItemRow(
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 11.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(9.dp)
     ) {
-        Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(16.dp))
-        Text(title, color = fg, fontSize = 13.sp, fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium)
+        Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(14.dp))
+        Text(title, color = fg, fontSize = 12.5.sp, fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium)
     }
 }
 

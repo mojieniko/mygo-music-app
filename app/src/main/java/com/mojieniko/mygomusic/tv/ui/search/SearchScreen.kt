@@ -163,7 +163,7 @@ fun SearchScreen(
                                     appState.triggerSearch(debounceMs = 350L, withSuggestions = true)
                                 },
                                 singleLine = true,
-                                textStyle = TextStyle(color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium),
+                                textStyle = TextStyle(color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, fontFamily = TVDesign.AppFontFamily, platformStyle = TVDesign.CleanPlatformTextStyle),
                                 cursorBrush = SolidColor(accent),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(

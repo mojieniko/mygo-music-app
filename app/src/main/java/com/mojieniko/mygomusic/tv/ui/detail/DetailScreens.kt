@@ -659,12 +659,16 @@ fun ArtistDetailScreen(
                         Text(
                             displayArtist.name,
                             color = Color.White,
-                            fontSize = 40.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = (-0.6).sp,
+                            fontSize = 38.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.5).sp,
                             maxLines = 2,
-                            lineHeight = 46.sp,
-                            style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, 3f), 14f))
+                            lineHeight = 44.sp,
+                            style = TextStyle(
+                                fontFamily = TVDesign.AppFontFamily,
+                                platformStyle = TVDesign.CleanPlatformTextStyle,
+                                shadow = Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, 3f), 14f)
+                            )
                         )
 
                         val stats = buildList {
@@ -1197,7 +1201,7 @@ fun BrowsePageDetailScreen(
                         browse?.title?.takeIf { it.isNotBlank() } ?: fallbackTitle,
                         color = Color.White,
                         fontSize = 28.sp,
-                        fontWeight = FontWeight.ExtraBold,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
@@ -1382,7 +1386,7 @@ private fun SimpleCollectionDetail(
                                 title,
                                 color = Color.White,
                                 fontSize = 30.sp,
-                                fontWeight = FontWeight.ExtraBold,
+                                fontWeight = FontWeight.Bold,
                                 lineHeight = 36.sp,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis

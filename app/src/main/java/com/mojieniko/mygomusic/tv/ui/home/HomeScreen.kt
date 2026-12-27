@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -169,11 +170,11 @@ fun HomeScreen(
         // 1.5 插件自定义导航「探索」横排
         if (customNavItems.isNotEmpty()) {
             item(key = "explore-nav") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     TVSectionHeader(I18n.t("Explore"))
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
                         items(customNavItems) { nav ->
                             val pageId = nav.page.orEmpty()
@@ -407,11 +408,11 @@ private fun DailyHeroCard(
         modifier = Modifier
             .padding(horizontal = TVDesign.HorizontalInset)
             .fillMaxWidth()
-            .height(178.dp)
-            .shadow(20.dp, shape)
+            .heightIn(min = 168.dp)
+            .shadow(18.dp, shape)
             .clip(shape)
             .background(Brush.linearGradient(listOf(deep, rich, deep.copy(alpha = 0.94f))))
-            .border(1.dp, TVDesign.GlassTopHighlightBorder, shape)
+            .border(0.8.dp, Color.White.copy(alpha = 0.16f), shape)
     ) {
         // 黑胶同心涟漪与氛围光晕
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -441,21 +442,23 @@ private fun DailyHeroCard(
         ) {
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Text(I18n.today(), color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 Text(
                     section.title ?: I18n.t("Daily Picks"),
                     color = Color.White,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.4).sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     DailyFeatureCardMath.artistSummary(tracks),
                     color = Color.White.copy(alpha = 0.84f),
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -496,16 +499,24 @@ private fun DailyHeroCard(
                         modifier = Modifier.offset(x = (-26).dp, y = 2.dp).rotate(-5.4f)
                     )
                 }
-                // 半抽出黑胶
+                // 半抽出黑胶（带细微沟槽高光，避免死黑一团）
                 Box(
                     modifier = Modifier
                         .size(112.dp)
                         .offset(x = 46.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF0E0E11))
+                        .background(
+                            Brush.radialGradient(
+                                listOf(Color(0xFF222228), Color(0xFF101014), Color(0xFF18181D))
+                            )
+                        )
                         .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawCircle(Color.White.copy(alpha = 0.07f), radius = size.minDimension * 0.42f, style = Stroke(0.8.dp.toPx()))
+                        drawCircle(Color.White.copy(alpha = 0.07f), radius = size.minDimension * 0.34f, style = Stroke(0.8.dp.toPx()))
+                    }
                     Box(
                         modifier = Modifier
                             .size(40.dp)

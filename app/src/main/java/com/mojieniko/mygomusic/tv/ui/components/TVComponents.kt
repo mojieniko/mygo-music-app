@@ -261,14 +261,14 @@ fun TVGlassPillTab(
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        if (focused) 1.06f else 1f,
+        if (focused) 1.05f else 1f,
         spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
         label = "glassTabScale"
     )
     val bg by animateColorAsState(
         when {
             focused -> Color.White
-            selected -> accent
+            selected -> Color.White.copy(alpha = 0.16f)
             else -> Color.Transparent
         },
         tween(180),
@@ -278,7 +278,7 @@ fun TVGlassPillTab(
         when {
             focused -> Color.Black
             selected -> Color.White
-            else -> Color.White.copy(alpha = 0.74f)
+            else -> Color.White.copy(alpha = 0.72f)
         },
         tween(180),
         label = "glassTabFg"
@@ -288,10 +288,10 @@ fun TVGlassPillTab(
         modifier = modifier
             .scale(scale)
             .shadow(
-                elevation = if (focused) 10.dp else if (selected) 6.dp else 0.dp,
+                elevation = if (focused) 8.dp else 0.dp,
                 shape = CircleShape,
-                ambientColor = if (selected && !focused) accent else Color.Black,
-                spotColor = if (selected && !focused) accent else Color.Black
+                ambientColor = Color.Black,
+                spotColor = Color.Black
             )
             .clip(CircleShape)
             .background(bg)
@@ -301,18 +301,18 @@ fun TVGlassPillTab(
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 15.dp, vertical = 8.dp),
+            .padding(horizontal = 13.dp, vertical = 6.5.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp))
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(12.5.dp))
         }
         Text(
             text = title,
             color = fg,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = 11.5.sp,
+            fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
             softWrap = false
         )
@@ -357,17 +357,17 @@ fun TVMetadataLinkPill(
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = if (compact) 3.dp else 6.dp),
+            .padding(horizontal = if (compact) 8.dp else 11.dp, vertical = if (compact) 3.dp else 5.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 5.dp)
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp)
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(if (compact) 11.dp else 14.dp))
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(if (compact) 10.dp else 12.dp))
         }
         Text(
             text = title,
             color = fg,
-            fontSize = if (compact) 10.sp else 13.sp,
+            fontSize = if (compact) 10.sp else 12.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -376,7 +376,7 @@ fun TVMetadataLinkPill(
             TVIcons.ChevronRight,
             contentDescription = null,
             tint = fg.copy(alpha = if (focused) 0.82f else 0.50f),
-            modifier = Modifier.size(if (compact) 11.dp else 14.dp)
+            modifier = Modifier.size(if (compact) 10.dp else 11.dp)
         )
     }
 }
@@ -405,12 +405,12 @@ fun TVActionPillButton(
     Row(
         modifier = modifier
             .scale(scale)
-            .shadow(if (focused) 12.dp else if (prominent) 6.dp else 0.dp, CircleShape)
+            .shadow(if (focused) 10.dp else if (prominent) 4.dp else 0.dp, CircleShape)
             .clip(CircleShape)
             .background(bg)
             .then(
-                if (focused) Modifier
-                else Modifier.border(1.dp, TVDesign.GlassTopHighlightBorder, CircleShape)
+                if (focused || prominent) Modifier
+                else Modifier.border(0.8.dp, Color.White.copy(alpha = 0.16f), CircleShape)
             )
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clickable(
@@ -418,18 +418,18 @@ fun TVActionPillButton(
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 16.dp, vertical = 9.dp),
+            .padding(horizontal = 14.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(5.5.dp)
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(12.5.dp))
         }
         if (title.isNotEmpty()) {
             Text(
                 text = title,
                 color = fg,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 softWrap = false
@@ -718,7 +718,7 @@ fun TVTrackRow(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 11.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -762,8 +762,8 @@ fun TVTrackRow(
                 }
             }
         }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-            Text(track.name, color = titleColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.5.dp)) {
+            Text(track.name, color = titleColor, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val sub = listOfNotNull(
                 track.artistNames.takeIf { it.isNotBlank() },
                 track.album.name.takeIf { it.isNotBlank() }
@@ -795,7 +795,7 @@ fun TVTrackRow(
             Text(
                 TVDesign.formatDuration(track.durationSeconds),
                 color = subColor,
-                fontSize = 11.sp,
+                fontSize = 10.5.sp,
                 fontWeight = FontWeight.Medium,
                 style = TVDesign.TabularTextStyle
             )
@@ -817,15 +817,65 @@ fun TVSectionHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column {
-            Text(title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, color = Color.White, fontSize = 17.5.sp, fontWeight = FontWeight.Bold)
             if (!subtitle.isNullOrBlank()) {
-                Text(subtitle, color = Color.White.copy(alpha = 0.56f), fontSize = 12.sp)
+                Text(subtitle, color = Color.White.copy(alpha = 0.56f), fontSize = 11.5.sp)
             }
         }
         if (!actionTitle.isNullOrBlank() && onAction != null) {
-            TVActionPillButton(title = actionTitle, prominent = false, accent = Color.White, onClick = onAction)
+            TVSectionSeeAllButton(title = actionTitle, onClick = onAction)
         }
+    }
+}
+
+@Composable
+fun TVSectionSeeAllButton(
+    title: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        if (focused) 1.06f else 1f,
+        spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+        label = "seeAllScale"
+    )
+    val fg = if (focused) Color.Black else Color.White.copy(alpha = 0.80f)
+    Row(
+        modifier = modifier
+            .scale(scale)
+            .shadow(if (focused) 8.dp else 0.dp, CircleShape)
+            .clip(CircleShape)
+            .background(if (focused) Color.White else Color.White.copy(alpha = 0.09f))
+            .then(
+                if (focused) Modifier
+                else Modifier.border(0.8.dp, Color.White.copy(alpha = 0.15f), CircleShape)
+            )
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 11.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text(
+            text = title,
+            color = fg,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false
+        )
+        Icon(
+            imageVector = TVIcons.ChevronRight,
+            contentDescription = null,
+            tint = fg,
+            modifier = Modifier.size(10.dp)
+        )
     }
 }
 
@@ -1076,7 +1126,7 @@ fun TVAudioFormatBadge(
             )
             .padding(
                 horizontal = if (compact) 8.dp else 10.dp,
-                vertical = if (compact) 3.dp else 4.dp
+                vertical = if (compact) 2.5.dp else 3.5.dp
             ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 5.dp)
@@ -1085,8 +1135,8 @@ fun TVAudioFormatBadge(
             TVLosslessGlyph(
                 color = tint,
                 modifier = Modifier.size(
-                    width = if (compact) 14.dp else 16.dp,
-                    height = if (compact) 8.dp else 9.dp
+                    width = if (compact) 13.dp else 15.dp,
+                    height = if (compact) 7.5.dp else 8.5.dp
                 )
             )
         } else {
@@ -1094,13 +1144,13 @@ fun TVAudioFormatBadge(
                 TVIcons.Waveform,
                 contentDescription = null,
                 tint = tint,
-                modifier = Modifier.size(if (compact) 11.dp else 12.dp)
+                modifier = Modifier.size(if (compact) 10.dp else 11.dp)
             )
         }
         Text(
             label,
             color = tint,
-            fontSize = if (compact) 9.5.sp else 10.sp,
+            fontSize = if (compact) 9.5.sp else 10.5.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1
         )
@@ -1130,8 +1180,8 @@ fun <T> TVSegmentedControl(
                 if (embeddedInGlass) Modifier.border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
                 else Modifier.border(1.dp, TVDesign.GlassTopHighlightBorder, CircleShape)
             )
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         options.forEach { option ->

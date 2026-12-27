@@ -20,7 +20,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(typography = TVDesign.AppTypography) {
                 CompositionLocalProvider(
-                    LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = TVDesign.AppFontFamily)
+                    LocalTextStyle provides LocalTextStyle.current.copy(
+                        fontFamily = TVDesign.AppFontFamily,
+                        platformStyle = TVDesign.CleanPlatformTextStyle,
+                        lineHeightStyle = TVDesign.CleanLineHeightStyle
+                    )
                 ) {
                     TVMainRootScreen(
                         appState = myGoApp.appState,

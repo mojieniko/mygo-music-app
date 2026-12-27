@@ -163,7 +163,7 @@ fun TVMainRootScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = TVDesign.HorizontalInset, vertical = 12.dp),
+                        .padding(horizontal = TVDesign.HorizontalInset, vertical = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
@@ -171,9 +171,9 @@ fun TVMainRootScreen(
                             .focusGroup()
                             .clip(CircleShape)
                             .background(TVDesign.GlassCapsuleFill)
-                            .border(1.dp, TVDesign.GlassTopHighlightBorder, CircleShape)
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            .border(0.8.dp, TVDesign.GlassTopHighlightBorder, CircleShape)
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         RootTab.entries.forEach { tab ->
                             TVGlassPillTab(
@@ -261,27 +261,28 @@ fun TVMainRootScreen(
             }
         }
 
-        // 底部液态玻璃 Toast
+        // 底部液态玻璃 Toast（在正在播放页自动抬升避让底部模式栏）
+        val toastBottom = if (topRoute == null && selectedTab == RootTab.NOW_PLAYING) 64.dp else 24.dp
         AnimatedVisibility(
             visible = !toast.isNullOrBlank(),
             enter = fadeIn() + slideInVertically { it / 2 },
             exit = fadeOut() + slideOutVertically { it / 2 },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 26.dp)
+                .padding(bottom = toastBottom)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
                 modifier = Modifier
-                    .shadow(14.dp, CircleShape)
+                    .shadow(12.dp, CircleShape)
                     .clip(CircleShape)
                     .background(Color(0xE8161922))
-                    .border(1.dp, TVDesign.GlassTopHighlightBorder, CircleShape)
-                    .padding(horizontal = 20.dp, vertical = 10.dp)
+                    .border(0.8.dp, TVDesign.GlassTopHighlightBorder, CircleShape)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
-                Icon(TVIcons.CheckmarkCircleFill, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
-                Text(toast.orEmpty(), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Icon(TVIcons.CheckmarkCircleFill, contentDescription = null, tint = accent, modifier = Modifier.size(14.dp))
+                Text(toast.orEmpty(), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -341,7 +342,7 @@ fun TVMainRootScreen(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(sourceName, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                    Text(sourceName, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     Text(
                         signInPrompt?.text ?: I18n.t("Preparing sign-in…"),
                         color = Color.White.copy(alpha = 0.86f),
@@ -442,7 +443,7 @@ fun TVMainRootScreen(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(I18n.t("Complete Sign-In on iPhone"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(I18n.t("Complete Sign-In on iPhone"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     Text("$pluginName · ${I18n.t("Web Sign-In Relay")}", color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     if (companionStatus.baseURLString.isNotBlank()) {
                         Text(

@@ -126,7 +126,7 @@ fun SettingsScreen(
             Text(
                 I18n.t("Settings"),
                 color = Color.White,
-                fontSize = 20.sp,
+                fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
             )
@@ -414,7 +414,7 @@ private fun PluginStorePane(appState: AppState, accent: Color) {
                                 value = repoInput,
                                 onValueChange = { repoInput = it },
                                 singleLine = true,
-                                textStyle = TextStyle(color = Color.White, fontSize = 13.sp, fontFamily = FontFamily.Monospace),
+                                textStyle = TextStyle(color = Color.White, fontSize = 13.sp, fontFamily = FontFamily.Monospace, platformStyle = TVDesign.CleanPlatformTextStyle),
                                 cursorBrush = SolidColor(accent),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                 keyboardActions = KeyboardActions(onDone = { editingRepo = false; keyboard?.hide() }),

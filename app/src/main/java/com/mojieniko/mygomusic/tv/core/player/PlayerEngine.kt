@@ -103,7 +103,7 @@ class PlayerEngine(
                 .setEnableFloatOutput(enableFloatOutput)
                 .setAudioProcessors(arrayOf(spectrumProcessor))
                 .build()
-        }
+        }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
 
         ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(cacheFactory))

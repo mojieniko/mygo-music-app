@@ -28,5 +28,6 @@
 -keep class io.ktor.server.cio.** { *; }
 -keep class io.ktor.server.engine.** { *; }
 -keep class androidx.media3.** { *; }
+-keep class androidx.media3.decoder.ffmpeg.** { *; }
 -dontwarn coil3.**
 -keep class coil3.** { *; }

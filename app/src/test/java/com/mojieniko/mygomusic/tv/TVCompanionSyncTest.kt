@@ -1,14 +1,18 @@
 package com.mojieniko.mygomusic.tv
 
+import com.mojieniko.mygomusic.tv.companion.TVCompanionSyncApplyReport
 import com.mojieniko.mygomusic.tv.companion.TVCompanionSyncPayload
 import com.mojieniko.mygomusic.tv.companion.TVCompanionSyncService
 import com.mojieniko.mygomusic.tv.core.model.AccentColorPreset
 import com.mojieniko.mygomusic.tv.core.model.AppLanguage
 import com.mojieniko.mygomusic.tv.core.model.AppSettings
 import com.mojieniko.mygomusic.tv.core.model.AudioQuality
+import com.mojieniko.mygomusic.tv.core.model.I18n
 import com.mojieniko.mygomusic.tv.core.model.StageStyle
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -110,5 +114,35 @@ class TVCompanionSyncTest {
         } finally {
             tmpRoot.deleteRecursively()
         }
+    }
+
+    @Test
+    fun syncedSummaryMessageFormatsCorrectlyInChineseAndEnglish() {
+        try {
+            I18n.setLanguage(AppLanguage.CHINESE)
+            val zhMsg = I18n.tf("Synced %d plugins and %d accounts from %s", 2, 1, "我的 iPhone")
+            assertEquals("已从 我的 iPhone 同步 2 个插件和 1 个账号", zhMsg)
+            assertFalse(zhMsg.contains('%'))
+
+            I18n.setLanguage(AppLanguage.ENGLISH)
+            val enMsg = I18n.tf("Synced %d plugins and %d accounts from %s", 2, 1, "My iPhone")
+            assertEquals("Synced 2 plugins and 1 accounts from My iPhone", enMsg)
+
+            val swiftStyle = I18n.tf("From %3\$@ synced %1\$d and %2\$d", 3, 2, "iPad")
+            assertEquals("From iPad synced 3 and 2", swiftStyle)
+        } finally {
+            I18n.setLanguage(AppLanguage.SYSTEM)
+        }
+    }
+
+    @Test
+    fun syncApplyReportEncodesDefaults() {
+        val encoder = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true }
+        val encoded = encoder.encodeToString(TVCompanionSyncApplyReport())
+        assertTrue(encoded.contains("\"ok\":true"))
+        assertTrue(encoded.contains("\"syncedPluginIDs\":[]"))
+        assertTrue(encoded.contains("\"syncedCredentialIDs\":[]"))
+        assertTrue(encoded.contains("\"appliedSettings\":false"))
+        assertTrue(encoded.contains("\"restoredPlaybackSession\":false"))
     }
 }

@@ -9,6 +9,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.withCharset
 import io.ktor.server.application.call
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.EmbeddedServer
@@ -97,7 +98,9 @@ class TVCompanionServer(
     private val delegate: TVCompanionDelegate,
     private val nsdService: TVCompanionNsdService? = null
 ) {
-    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true }
+    private val htmlUtf8 = ContentType.Text.Html.withCharset(Charsets.UTF_8)
+    private val jsonUtf8 = ContentType.Application.Json.withCharset(Charsets.UTF_8)
     private var engine: EmbeddedServer<*, *>? = null
 
     private val _status = MutableStateFlow(TVCompanionStatus())
@@ -135,7 +138,7 @@ class TVCompanionServer(
                             call.respondBytes(faviconSvg, ContentType.Image.SVG)
                         }
                         get("/") {
-                            call.respondText(pairingEntryHtml(invalid = false), ContentType.Text.Html)
+                            call.respondText(pairingEntryHtml(invalid = false), htmlUtf8)
                         }
                         route("/{token}/{...}") {
                             get {
@@ -151,16 +154,16 @@ class TVCompanionServer(
                                 if (subPath == "/") {
                                     recordConnected()
                                     addCorsHeaders(call)
-                                    call.respondText(companionHtml(token), ContentType.Text.Html)
+                                    call.respondText(companionHtml(token), htmlUtf8)
                                 } else if (subPath == "/api/status") {
                                     addCorsHeaders(call)
                                     call.respondText(
                                         delegate.buildStatusJson().toString(),
-                                        ContentType.Application.Json
+                                        jsonUtf8
                                     )
                                 } else {
                                     addCorsHeaders(call)
-                                    call.respondText("""{"error":"Not found"}""", ContentType.Application.Json, HttpStatusCode.NotFound)
+                                    call.respondText("""{"error":"Not found"}""", jsonUtf8, HttpStatusCode.NotFound)
                                 }
                             }
                             head {
@@ -169,7 +172,7 @@ class TVCompanionServer(
                                 if (!reqToken.equals(token, ignoreCase = true)) {
                                     call.respondText("", status = HttpStatusCode.Forbidden)
                                 } else {
-                                    call.respondText("", ContentType.Text.Html, HttpStatusCode.OK)
+                                    call.respondText("", htmlUtf8, HttpStatusCode.OK)
                                 }
                             }
                             post {
@@ -177,7 +180,7 @@ class TVCompanionServer(
                                 val fullPath = call.request.path()
                                 addCorsHeaders(call)
                                 if (!reqToken.equals(token, ignoreCase = true)) {
-                                    call.respondText("""{"error":"Invalid or missing companion token"}""", ContentType.Application.Json, HttpStatusCode.Forbidden)
+                                    call.respondText("""{"error":"Invalid or missing companion token"}""", jsonUtf8, HttpStatusCode.Forbidden)
                                     return@post
                                 }
                                 val subPath = fullPath.removePrefix("/$reqToken").ifEmpty { "/" }
@@ -194,10 +197,10 @@ class TVCompanionServer(
                             val reqToken = call.parameters["token"].orEmpty()
                             addCorsHeaders(call)
                             if (!reqToken.equals(token, ignoreCase = true)) {
-                                call.respondText(pairingEntryHtml(invalid = true), ContentType.Text.Html, HttpStatusCode.Forbidden)
+                                call.respondText(pairingEntryHtml(invalid = true), htmlUtf8, HttpStatusCode.Forbidden)
                             } else {
                                 recordConnected()
-                                call.respondText(companionHtml(token), ContentType.Text.Html)
+                                call.respondText(companionHtml(token), htmlUtf8)
                             }
                         }
                     }
@@ -261,9 +264,9 @@ class TVCompanionServer(
         respond: suspend (HttpStatusCode, ContentType, String) -> Unit
     ) {
         if (method == HttpMethod.Get && !path.contains("/api/", true)) {
-            respond(HttpStatusCode.Forbidden, ContentType.Text.Html, pairingEntryHtml(invalid = true))
+            respond(HttpStatusCode.Forbidden, htmlUtf8, pairingEntryHtml(invalid = true))
         } else {
-            respond(HttpStatusCode.Forbidden, ContentType.Application.Json, """{"error":"Invalid or missing companion token"}""")
+            respond(HttpStatusCode.Forbidden, jsonUtf8, """{"error":"Invalid or missing companion token"}""")
         }
     }
 
@@ -407,7 +410,7 @@ class TVCompanionServer(
                     val msg = I18n.tf("Synced %d plugins and %d accounts from %s", report.syncedPluginIDs.size, report.syncedCredentialIDs.size, fromName)
                     _lastEventMessage.value = msg
                     delegate.showToast(msg)
-                    Triple(HttpStatusCode.OK, ContentType.Application.Json, json.encodeToString(report))
+                    Triple(HttpStatusCode.OK, jsonUtf8, json.encodeToString(report))
                 }
                 "/api/local/upload" -> {
                     val bytes = receiveBytes()
@@ -428,9 +431,9 @@ class TVCompanionServer(
         }
     }
 
-    private fun okJson(obj: JsonObject) = Triple(HttpStatusCode.OK, ContentType.Application.Json, obj.toString())
+    private fun okJson(obj: JsonObject) = Triple(HttpStatusCode.OK, jsonUtf8, obj.toString())
     private fun errJson(status: HttpStatusCode, msg: String) =
-        Triple(status, ContentType.Application.Json, buildJsonObject { put("error", msg) }.toString())
+        Triple(status, jsonUtf8, buildJsonObject { put("error", msg) }.toString())
 
     companion object {
         private val TOKEN_CHARS = "abcdefghjkmnpqrstuvwxyz23456789".toCharArray()

@@ -34,8 +34,13 @@ object I18n {
 
     fun tc(key: String, context: String): String = t("$key|$context")
 
+    private val swiftObjPlaceholderRegex = Regex("%(\\d+\\$)?@")
+
     fun tf(key: String, vararg args: Any?): String {
-        val fmt = t(key).replace("%s", "%s")
+        val fmt = swiftObjPlaceholderRegex.replace(t(key)) { m ->
+            val pos = m.groupValues[1]
+            "%${pos}s"
+        }
         return try {
             String.format(Locale.getDefault(), fmt, *args)
         } catch (_: Exception) {
@@ -226,6 +231,6 @@ object I18n {
         "Seek Hint" to "左右方向键快退 / 快进 10 秒",
         "%d Tracks" to "%d 首歌曲",
         "%s and more · %s" to "%s 等 · %s",
-        "Synced %d plugins and %d accounts from %s" to "已从 %s 同步 %d 个插件和 %d 个账号"
+        "Synced %d plugins and %d accounts from %s" to "已从 %3\$s 同步 %1\$d 个插件和 %2\$d 个账号"
     )
 }

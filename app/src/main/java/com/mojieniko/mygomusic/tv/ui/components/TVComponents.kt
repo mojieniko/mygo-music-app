@@ -737,6 +737,7 @@ fun TVTrackRow(
     showArtwork: Boolean = true,
     isLiked: Boolean = false,
     accent: Color,
+    modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
@@ -761,7 +762,7 @@ fun TVTrackRow(
     val shape = RoundedCornerShape(9.dp)
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .scale(scale)
             .shadow(if (focused) 14.dp else 0.dp, shape)
@@ -1171,6 +1172,7 @@ fun TVAudioFormatBadge(
     signalPath: AudioSignalPathInfo,
     stream: StreamInfo?,
     compact: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -1191,7 +1193,7 @@ fun TVAudioFormatBadge(
     }
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .scale(scale)
             .clip(CircleShape)
             .background(bg)
@@ -1359,6 +1361,7 @@ fun TVSettingsToggleRow(
     icon: ImageVector,
     isOn: Boolean,
     accent: Color,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -1369,7 +1372,7 @@ fun TVSettingsToggleRow(
     )
     val shape = RoundedCornerShape(12.dp)
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .scale(scale)
             .shadow(if (focused) 12.dp else 0.dp, shape)
@@ -1429,6 +1432,7 @@ fun TVSettingsActionRow(
     valueText: String,
     accent: Color,
     destructive: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -1448,7 +1452,7 @@ fun TVSettingsActionRow(
         else -> Color.White
     }
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .scale(scale)
             .shadow(if (focused) 12.dp else 0.dp, shape)

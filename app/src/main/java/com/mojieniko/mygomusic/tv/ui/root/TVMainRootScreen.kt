@@ -37,9 +37,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -82,6 +84,7 @@ enum class RootTab(val labelKey: String, val icon: ImageVector) {
     SETTINGS("Settings", TVIcons.GearshapeFill)
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun TVMainRootScreen(
     appState: AppState,
@@ -96,7 +99,15 @@ fun TVMainRootScreen(
     val backStack = remember { mutableStateListOf<TVRoute>() }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
     val tabFocusRequesters = remember { RootTab.entries.associateWith { FocusRequester() } }
+    val nowPlayingPrimaryFocus = remember { FocusRequester() }
+    val librarySidebarFocus = remember { FocusRequester() }
+    val settingsSidebarFocus = remember { FocusRequester() }
     var hadDetail by remember { mutableStateOf(false) }
+
+    // 冷启动首帧自动将焦点授予顶栏「首页」，避免用户第一下方向键被吞
+    LaunchedEffect(Unit) {
+        runCatching { tabFocusRequesters[selectedTab]?.requestFocus() }
+    }
 
     val settings by appState.settings.collectAsState()
     val currentTrack by appState.player.currentTrack.collectAsState()
@@ -184,6 +195,9 @@ fun TVMainRootScreen(
                 ) {
                     Row(
                         modifier = Modifier
+                            .focusProperties {
+                                enter = { tabFocusRequesters[selectedTab] ?: FocusRequester.Default }
+                            }
                             .focusGroup()
                             .clip(CircleShape)
                             .background(Color(0x6612141C))
@@ -198,7 +212,22 @@ fun TVMainRootScreen(
                                 selected = (tab == selectedTab),
                                 accent = accent,
                                 large = true,
-                                modifier = Modifier.focusRequester(tabFocusRequesters.getValue(tab))
+                                modifier = Modifier
+                                    .focusRequester(tabFocusRequesters.getValue(tab))
+                                    .focusProperties {
+                                        if (tab == RootTab.entries.first()) left = FocusRequester.Cancel
+                                        if (tab == RootTab.entries.last()) right = FocusRequester.Cancel
+                                        if (topRoute == null) {
+                                            when (selectedTab) {
+                                                RootTab.NOW_PLAYING -> if (currentTrack != null && nowPlayingPane != NowPlayingPane.STAGE) {
+                                                    down = nowPlayingPrimaryFocus
+                                                }
+                                                RootTab.LIBRARY -> down = librarySidebarFocus
+                                                RootTab.SETTINGS -> down = settingsSidebarFocus
+                                                else -> Unit
+                                            }
+                                        }
+                                    }
                             ) {
                                 backStack.clear()
                                 selectedTab = tab
@@ -264,18 +293,24 @@ fun TVMainRootScreen(
                     when (selectedTab) {
                         RootTab.HOME -> HomeScreen(appState, onNavigate = { backStack.add(it) }, onOpenNowPlaying = { selectedTab = RootTab.NOW_PLAYING })
                         RootTab.SEARCH -> SearchScreen(appState, onNavigate = { backStack.add(it) }, onOpenNowPlaying = { selectedTab = RootTab.NOW_PLAYING })
-                        RootTab.LIBRARY -> LibraryScreen(appState, onNavigate = { backStack.add(it) }, onOpenNowPlaying = { selectedTab = RootTab.NOW_PLAYING })
+                        RootTab.LIBRARY -> LibraryScreen(
+                            appState = appState,
+                            sidebarFocus = librarySidebarFocus,
+                            onNavigate = { backStack.add(it) },
+                            onOpenNowPlaying = { selectedTab = RootTab.NOW_PLAYING }
+                        )
                         RootTab.NOW_PLAYING -> NowPlayingScreen(
                             appState = appState,
                             selectedPane = nowPlayingPane,
                             isImmersive = nowPlayingImmersive,
+                            primaryPlayFocus = nowPlayingPrimaryFocus,
                             onToggleImmersive = { nowPlayingImmersive = !nowPlayingImmersive },
                             onChromeHiddenChanged = { stageChromeHidden = it },
                             onSelectPane = { nowPlayingPane = it },
                             onGoHome = { selectedTab = RootTab.HOME },
                             onNavigate = { backStack.add(it) }
                         )
-                        RootTab.SETTINGS -> SettingsScreen(appState, companion)
+                        RootTab.SETTINGS -> SettingsScreen(appState, companion, sidebarFocus = settingsSidebarFocus)
                     }
                 }
             }

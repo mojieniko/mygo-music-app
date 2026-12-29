@@ -75,6 +75,43 @@ object TVDesign {
         )
     }
 
+    /**
+     * 统一安全构造带阴影/字重/行高的文本样式，强制保留 HarmonyOS 字体与行高基线，
+     * 杜绝裸写 `TextStyle(shadow = ...)` / `TextStyle.Default` 造成的双层重影与字宽突变。
+     */
+    fun cleanTextStyle(
+        base: TextStyle,
+        fontSize: androidx.compose.ui.unit.TextUnit = base.fontSize,
+        fontWeight: FontWeight? = base.fontWeight,
+        fontStyle: androidx.compose.ui.text.font.FontStyle? = base.fontStyle,
+        lineHeight: androidx.compose.ui.unit.TextUnit = base.lineHeight,
+        shadow: androidx.compose.ui.graphics.Shadow? = base.shadow,
+        brush: Brush? = null
+    ): TextStyle = if (brush != null) {
+        base.copy(
+            fontFamily = AppFontFamily,
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            fontStyle = fontStyle,
+            lineHeight = lineHeight,
+            shadow = shadow,
+            brush = brush,
+            platformStyle = CleanPlatformTextStyle,
+            lineHeightStyle = CleanLineHeightStyle
+        )
+    } else {
+        base.copy(
+            fontFamily = AppFontFamily,
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            fontStyle = fontStyle,
+            lineHeight = lineHeight,
+            shadow = shadow,
+            platformStyle = CleanPlatformTextStyle,
+            lineHeightStyle = CleanLineHeightStyle
+        )
+    }
+
     val AppTypography: Typography by lazy {
         val base = Typography()
         fun TextStyle.clean(): TextStyle = copy(

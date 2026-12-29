@@ -31,10 +31,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -64,9 +66,11 @@ private enum class LibraryCategory(val titleKey: String, val icon: ImageVector) 
     LOCAL("Local Files", TVIcons.FolderFill)
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun LibraryScreen(
     appState: AppState,
+    sidebarFocus: FocusRequester = remember { FocusRequester() },
     onNavigate: (TVRoute) -> Unit,
     onOpenNowPlaying: () -> Unit
 ) {
@@ -86,17 +90,12 @@ fun LibraryScreen(
     val currentTrack by appState.player.currentTrack.collectAsState()
     val isPlaying by appState.player.isPlaying.collectAsState()
     val accent = TVDesign.accentColor(settings.accentPreset)
-    val sidebarFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     var menuTarget by remember { mutableStateOf<Pair<List<Track>, Int>?>(null) }
 
     val allPlaylists = remember(playlists, savedPlaylists) {
         val seen = HashSet<String>()
         (playlists + savedPlaylists).filter { seen.add(it.id) }
-    }
-
-    LaunchedEffect(Unit) {
-        runCatching { sidebarFocus.requestFocus() }
     }
 
     LaunchedEffect(selected) {
@@ -117,6 +116,9 @@ fun LibraryScreen(
             modifier = Modifier
                 .width(TVDesign.SidebarWidth)
                 .fillMaxHeight()
+                .focusProperties {
+                    enter = { sidebarFocus }
+                }
                 .focusGroup()
                 .clip(RoundedCornerShape(16.dp))
                 .background(TVDesign.GlassCapsuleFill)
@@ -132,12 +134,17 @@ fun LibraryScreen(
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
             )
             LibraryCategory.entries.forEach { cat ->
+                val isLast = (cat == LibraryCategory.entries.last())
                 SidebarItemRow(
                     title = I18n.t(cat.titleKey),
                     icon = cat.icon,
                     selected = (cat == selected),
                     accent = accent,
-                    modifier = if (cat == selected) Modifier.focusRequester(sidebarFocus) else Modifier
+                    modifier = (if (cat == selected) Modifier.focusRequester(sidebarFocus) else Modifier)
+                        .focusProperties {
+                            left = FocusRequester.Cancel
+                            if (isLast) down = FocusRequester.Cancel
+                        }
                 ) { selected = cat }
             }
             Spacer(Modifier.weight(1f))
@@ -170,7 +177,8 @@ fun LibraryScreen(
                     onPlayAll = { appState.player.playQueue(likedTracks, 0); onOpenNowPlaying() },
                     onShuffle = { appState.player.playShuffled(likedTracks); onOpenNowPlaying() },
                     onLongClick = { i -> menuTarget = likedTracks to i },
-                    onPlayTrack = { i -> appState.player.playQueue(likedTracks, i); onOpenNowPlaying() }
+                    onPlayTrack = { i -> appState.player.playQueue(likedTracks, i); onOpenNowPlaying() },
+                    leftFocus = sidebarFocus
                 )
                 LibraryCategory.RECENT -> TrackListPane(
                     title = I18n.t("Recently Played"),
@@ -185,7 +193,8 @@ fun LibraryScreen(
                     onPlayAll = { appState.player.playQueue(recentTracks, 0); onOpenNowPlaying() },
                     onShuffle = { appState.player.playShuffled(recentTracks); onOpenNowPlaying() },
                     onLongClick = { i -> menuTarget = recentTracks to i },
-                    onPlayTrack = { i -> appState.player.playQueue(recentTracks, i); onOpenNowPlaying() }
+                    onPlayTrack = { i -> appState.player.playQueue(recentTracks, i); onOpenNowPlaying() },
+                    leftFocus = sidebarFocus
                 )
                 LibraryCategory.LOCAL -> TrackListPane(
                     title = I18n.t("Local Files"),
@@ -200,7 +209,8 @@ fun LibraryScreen(
                     onPlayAll = { appState.player.playQueue(localTracks, 0); onOpenNowPlaying() },
                     onShuffle = { appState.player.playShuffled(localTracks); onOpenNowPlaying() },
                     onLongClick = { i -> menuTarget = localTracks to i },
-                    onPlayTrack = { i -> appState.player.playQueue(localTracks, i); onOpenNowPlaying() }
+                    onPlayTrack = { i -> appState.player.playQueue(localTracks, i); onOpenNowPlaying() },
+                    leftFocus = sidebarFocus
                 )
                 LibraryCategory.PLAYLISTS -> GridPane(
                     title = I18n.t("Playlists"),
@@ -293,6 +303,7 @@ fun SidebarItemRow(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun TrackListPane(
     title: String,
@@ -307,7 +318,8 @@ private fun TrackListPane(
     onPlayAll: () -> Unit,
     onShuffle: () -> Unit,
     onLongClick: (Int) -> Unit,
-    onPlayTrack: (Int) -> Unit
+    onPlayTrack: (Int) -> Unit,
+    leftFocus: FocusRequester? = null
 ) {
     LazyColumn(
         contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp, bottom = TVDesign.BottomInset),
@@ -340,6 +352,7 @@ private fun TrackListPane(
                     isPlaying = isPlaying,
                     isLiked = likedMap[tr.compositeKey] == true,
                     accent = accent,
+                    modifier = if (leftFocus != null) Modifier.focusProperties { left = leftFocus } else Modifier,
                     onLongClick = { onLongClick(idx) },
                     onClick = { onPlayTrack(idx) }
                 )

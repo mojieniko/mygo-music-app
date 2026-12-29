@@ -44,9 +44,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -83,20 +85,22 @@ private enum class SettingsTab(val titleKey: String, val icon: ImageVector) {
     APPEARANCE("Appearance", TVIcons.PaintpaletteFill)
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun SettingsScreen(
     appState: AppState,
-    companion: TVCompanionServer
+    companion: TVCompanionServer,
+    sidebarFocus: FocusRequester = remember { FocusRequester() }
 ) {
-    var selected by remember { mutableStateOf(SettingsTab.COMPANION) }
+    var selected by remember {
+        mutableStateOf(
+            if (appState.pluginSources.value.isNotEmpty()) SettingsTab.PLUGINS
+            else SettingsTab.COMPANION
+        )
+    }
     val settings by appState.settings.collectAsState()
     val availableUpdates by appState.availablePluginUpdates.collectAsState()
     val accent = TVDesign.accentColor(settings.accentPreset)
-    val sidebarFocus = remember { FocusRequester() }
-
-    LaunchedEffect(Unit) {
-        runCatching { sidebarFocus.requestFocus() }
-    }
 
     LaunchedEffect(selected) {
         if (selected == SettingsTab.STORE && appState.communityPlugins.value.isEmpty()) {
@@ -117,6 +121,9 @@ fun SettingsScreen(
             modifier = Modifier
                 .width(TVDesign.SidebarWidth)
                 .fillMaxHeight()
+                .focusProperties {
+                    enter = { sidebarFocus }
+                }
                 .focusGroup()
                 .clip(RoundedCornerShape(16.dp))
                 .background(TVDesign.GlassCapsuleFill)
@@ -133,12 +140,17 @@ fun SettingsScreen(
             )
             SettingsTab.entries.forEach { tab ->
                 val badge = if (tab == SettingsTab.PLUGINS && availableUpdates.isNotEmpty()) " (${availableUpdates.size})" else ""
+                val isLast = (tab == SettingsTab.entries.last())
                 SidebarItemRow(
                     I18n.t(tab.titleKey) + badge,
                     tab.icon,
                     tab == selected,
                     accent,
-                    modifier = if (tab == selected) Modifier.focusRequester(sidebarFocus) else Modifier
+                    modifier = (if (tab == selected) Modifier.focusRequester(sidebarFocus) else Modifier)
+                        .focusProperties {
+                            left = FocusRequester.Cancel
+                            if (isLast) down = FocusRequester.Cancel
+                        }
                 ) { selected = tab }
             }
             Spacer(Modifier.weight(1f))
@@ -151,7 +163,7 @@ fun SettingsScreen(
                 SettingsTab.PLUGINS -> InstalledPluginsPane(appState, accent) { selected = SettingsTab.COMPANION }
                 SettingsTab.STORE -> PluginStorePane(appState, accent)
                 SettingsTab.COMPANION -> CompanionPane(companion, accent)
-                SettingsTab.PLAYBACK -> PlaybackPane(appState, accent)
+                SettingsTab.PLAYBACK -> PlaybackPane(appState, accent, leftFocus = sidebarFocus)
                 SettingsTab.APPEARANCE -> AppearancePane(appState, accent)
             }
         }
@@ -658,8 +670,9 @@ private fun CompanionPane(companion: TVCompanionServer, accent: Color) {
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun PlaybackPane(appState: AppState, accent: Color) {
+private fun PlaybackPane(appState: AppState, accent: Color, leftFocus: FocusRequester? = null) {
     val settings by appState.settings.collectAsState()
     val isPlaying by appState.player.isPlaying.collectAsState()
     var cacheBytes by remember { mutableStateOf(appState.player.usedCacheBytes()) }
@@ -693,7 +706,8 @@ private fun PlaybackPane(appState: AppState, accent: Color) {
                 subtitle = "提前预缓冲下一首音频，实现曲目之间零停顿无缝衔接",
                 icon = TVIcons.Waveform,
                 isOn = settings.gaplessPlayback,
-                accent = accent
+                accent = accent,
+                modifier = if (leftFocus != null) Modifier.focusProperties { left = leftFocus } else Modifier
             ) {
                 appState.updateSettings { it.copy(gaplessPlayback = !it.gaplessPlayback) }
             }
@@ -703,7 +717,8 @@ private fun PlaybackPane(appState: AppState, accent: Color) {
                 icon = TVIcons.Trash,
                 valueText = cacheMb,
                 accent = accent,
-                destructive = true
+                destructive = true,
+                modifier = if (leftFocus != null) Modifier.focusProperties { left = leftFocus } else Modifier
             ) {
                 showClearCacheConfirm = true
             }

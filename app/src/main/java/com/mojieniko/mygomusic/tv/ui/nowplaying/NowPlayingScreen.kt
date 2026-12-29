@@ -43,6 +43,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -51,6 +52,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -129,11 +131,13 @@ enum class NowPlayingPane(val labelKey: String, val icon: ImageVector) {
     COMMENTS("Comments", TVIcons.TextBubbleFill)
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun NowPlayingScreen(
     appState: AppState,
     selectedPane: NowPlayingPane,
     isImmersive: Boolean = false,
+    primaryPlayFocus: FocusRequester = remember { FocusRequester() },
     onToggleImmersive: () -> Unit = {},
     onChromeHiddenChanged: (Boolean) -> Unit = {},
     onSelectPane: (NowPlayingPane) -> Unit,
@@ -151,10 +155,21 @@ fun NowPlayingScreen(
     val accent by animateColorAsState(targetAccent, tween(600), label = "npAccent")
     var showSignalPath by remember { mutableStateOf(false) }
 
+    val paneFocusRequesters = remember { NowPlayingPane.entries.associateWith { FocusRequester() } }
+    val immersiveBtnFocus = remember { FocusRequester() }
+    val stageStyleFocus = remember { FocusRequester() }
+
     // 仅在律动舞台视图开启 PCM FFT 频谱分析，避免其余页面占用音频线程 CPU
     DisposableEffect(selectedPane) {
         appState.player.setStageAnalysisEnabled(selectedPane == NowPlayingPane.STAGE)
         onDispose { appState.player.setStageAnalysisEnabled(false) }
+    }
+
+    // 切入律动舞台时把焦点稳妥放在底栏「律动」胶囊上，保障 6s 隐退后任意按键可唤醒
+    LaunchedEffect(selectedPane) {
+        if (selectedPane == NowPlayingPane.STAGE) {
+            runCatching { paneFocusRequesters[NowPlayingPane.STAGE]?.requestFocus() }
+        }
     }
 
     // 律动舞台 6 秒自动隐退（联动顶栏与底栏同步隐退）
@@ -223,6 +238,7 @@ fun NowPlayingScreen(
                     lastActivityMs = System.currentTimeMillis()
                     if (chromeHidden) {
                         chromeHidden = false
+                        runCatching { paneFocusRequesters[selectedPane]?.requestFocus() }
                         return@onPreviewKeyEvent true
                     }
                 }
@@ -237,19 +253,56 @@ fun NowPlayingScreen(
             )
         }
 
+        val bottomActiveFocus = paneFocusRequesters.getValue(selectedPane)
         Column(modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when (selectedPane) {
-                    NowPlayingPane.COVER -> CoverHeroPane(appState, cur, accent, isImmersive = isImmersive, onShowSignal = { showSignalPath = true }, onNavigate = onNavigate)
-                    NowPlayingPane.LYRICS -> SplitAnchorPane(appState, cur, accent, isImmersive = isImmersive, onShowSignal = { showSignalPath = true }, onNavigate = onNavigate) {
-                        SynchronizedLyricsPane(appState, cur.compositeKey, accent)
+                    NowPlayingPane.COVER -> CoverHeroPane(
+                        appState = appState,
+                        track = cur,
+                        accent = accent,
+                        isImmersive = isImmersive,
+                        playBtnFocus = primaryPlayFocus,
+                        bottomBarFocus = bottomActiveFocus,
+                        onShowSignal = { showSignalPath = true },
+                        onNavigate = onNavigate
+                    )
+                    NowPlayingPane.LYRICS -> SplitAnchorPane(
+                        appState = appState,
+                        track = cur,
+                        accent = accent,
+                        isImmersive = isImmersive,
+                        playBtnFocus = primaryPlayFocus,
+                        bottomBarFocus = bottomActiveFocus,
+                        onShowSignal = { showSignalPath = true },
+                        onNavigate = onNavigate
+                    ) {
+                        SynchronizedLyricsPane(appState, cur.compositeKey, accent, onLeftFocus = primaryPlayFocus)
                     }
                     NowPlayingPane.STAGE -> Unit
-                    NowPlayingPane.QUEUE -> SplitAnchorPane(appState, cur, accent, isImmersive = isImmersive, onShowSignal = { showSignalPath = true }, onNavigate = onNavigate) {
-                        QueuePane(appState, accent, onNavigate = onNavigate)
+                    NowPlayingPane.QUEUE -> SplitAnchorPane(
+                        appState = appState,
+                        track = cur,
+                        accent = accent,
+                        isImmersive = isImmersive,
+                        playBtnFocus = primaryPlayFocus,
+                        bottomBarFocus = bottomActiveFocus,
+                        onShowSignal = { showSignalPath = true },
+                        onNavigate = onNavigate
+                    ) {
+                        QueuePane(appState, accent, onLeftFocus = primaryPlayFocus, onNavigate = onNavigate)
                     }
-                    NowPlayingPane.COMMENTS -> SplitAnchorPane(appState, cur, accent, isImmersive = isImmersive, onShowSignal = { showSignalPath = true }, onNavigate = onNavigate) {
-                        CommentsPane(appState, accent)
+                    NowPlayingPane.COMMENTS -> SplitAnchorPane(
+                        appState = appState,
+                        track = cur,
+                        accent = accent,
+                        isImmersive = isImmersive,
+                        playBtnFocus = primaryPlayFocus,
+                        bottomBarFocus = bottomActiveFocus,
+                        onShowSignal = { showSignalPath = true },
+                        onNavigate = onNavigate
+                    ) {
+                        CommentsPane(appState, accent, onLeftFocus = primaryPlayFocus)
                     }
                 }
             }
@@ -267,13 +320,24 @@ fun NowPlayingScreen(
                         active = isImmersive,
                         accent = fallbackAccent,
                         size = 32.dp,
-                        modifier = Modifier.align(Alignment.CenterStart),
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .focusRequester(immersiveBtnFocus)
+                            .focusProperties {
+                                left = FocusRequester.Cancel
+                                down = FocusRequester.Cancel
+                                right = paneFocusRequesters.getValue(NowPlayingPane.COVER)
+                                up = primaryPlayFocus
+                            },
                         onClick = onToggleImmersive
                     )
                 }
                 Row(
                     modifier = Modifier
                         .align(Alignment.Center)
+                        .focusProperties {
+                            enter = { paneFocusRequesters[selectedPane] ?: FocusRequester.Default }
+                        }
                         .focusGroup()
                         .clip(CircleShape)
                         .background(TVDesign.GlassCapsuleFill)
@@ -287,6 +351,20 @@ fun NowPlayingScreen(
                             icon = pane.icon,
                             selected = (pane == selectedPane),
                             accent = fallbackAccent,
+                            modifier = Modifier
+                                .focusRequester(paneFocusRequesters.getValue(pane))
+                                .focusProperties {
+                                    down = FocusRequester.Cancel
+                                    if (selectedPane != NowPlayingPane.STAGE) {
+                                        up = primaryPlayFocus
+                                    }
+                                    if (pane == NowPlayingPane.entries.first()) {
+                                        left = if (selectedPane != NowPlayingPane.STAGE) immersiveBtnFocus else FocusRequester.Cancel
+                                    }
+                                    if (pane == NowPlayingPane.entries.last()) {
+                                        right = if (selectedPane == NowPlayingPane.STAGE) stageStyleFocus else FocusRequester.Cancel
+                                    }
+                                },
                             onClick = { onSelectPane(pane) }
                         )
                     }
@@ -304,7 +382,14 @@ fun NowPlayingScreen(
                             title = I18n.t(settings.stageStyle.labelKey),
                             icon = TVIcons.Sparkles,
                             selected = false,
-                            accent = accent
+                            accent = accent,
+                            modifier = Modifier
+                                .focusRequester(stageStyleFocus)
+                                .focusProperties {
+                                    left = paneFocusRequesters.getValue(NowPlayingPane.COMMENTS)
+                                    right = FocusRequester.Cancel
+                                    down = FocusRequester.Cancel
+                                }
                         ) {
                             val all = StageStyle.entries
                             val next = all[(all.indexOf(settings.stageStyle) + 1) % all.size]
@@ -334,6 +419,8 @@ private fun CoverHeroPane(
     track: Track,
     accent: Color,
     isImmersive: Boolean = false,
+    playBtnFocus: FocusRequester,
+    bottomBarFocus: FocusRequester,
     onShowSignal: () -> Unit,
     onNavigate: (TVRoute) -> Unit
 ) {
@@ -351,11 +438,6 @@ private fun CoverHeroPane(
     )
     val glowAlpha by animateFloatAsState(if (isPlaying) 0.34f else 0.12f, tween(500), label = "coverGlow")
     val scope = rememberCoroutineScope()
-    val playBtnFocus = remember { FocusRequester() }
-
-    LaunchedEffect(Unit) {
-        runCatching { playBtnFocus.requestFocus() }
-    }
 
     Row(
         modifier = Modifier
@@ -474,31 +556,57 @@ private fun CoverHeroPane(
                 }
             }
 
-            InteractiveProgressBar(appState, track, accent, onShowSignal, compact = false)
+            InteractiveProgressBar(
+                appState = appState,
+                track = track,
+                accent = accent,
+                onShowSignal = onShowSignal,
+                compact = false,
+                badgeDownFocus = playBtnFocus
+            )
 
-            // 严格 5 键镜像对称播控
+            // 严格 5 键镜像对称播控（左右封口，按下键一步直达底部模式栏）
             Row(
                 modifier = Modifier.fillMaxWidth().focusGroup(),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircleIconBtn(TVIcons.Shuffle, shuffle, accent, 42.dp) { appState.player.toggleShuffle() }
-                    CircleIconBtn(TVIcons.BackwardFill, false, accent, 42.dp) { appState.player.previous() }
+                    CircleIconBtn(
+                        TVIcons.Shuffle, shuffle, accent, 42.dp,
+                        modifier = Modifier.focusProperties {
+                            left = FocusRequester.Cancel
+                            if (!track.isEpisode) down = bottomBarFocus
+                        }
+                    ) { appState.player.toggleShuffle() }
+                    CircleIconBtn(
+                        TVIcons.BackwardFill, false, accent, 42.dp,
+                        modifier = if (!track.isEpisode) Modifier.focusProperties { down = bottomBarFocus } else Modifier
+                    ) { appState.player.previous() }
                     PrimaryPlayBtn(
                         isPlaying = isPlaying,
                         isLoading = isLoading,
                         accent = accent,
                         size = 56.dp,
-                        modifier = Modifier.focusRequester(playBtnFocus)
+                        modifier = Modifier
+                            .focusRequester(playBtnFocus)
+                            .focusProperties {
+                                if (!track.isEpisode) down = bottomBarFocus
+                            }
                     ) { appState.player.togglePlay() }
-                    CircleIconBtn(TVIcons.ForwardFill, false, accent, 42.dp) { appState.player.next() }
+                    CircleIconBtn(
+                        TVIcons.ForwardFill, false, accent, 42.dp,
+                        modifier = if (!track.isEpisode) Modifier.focusProperties { down = bottomBarFocus } else Modifier
+                    ) { appState.player.next() }
                     CircleIconBtn(
                         if (repeat == RepeatMode.ONE) TVIcons.Repeat1 else TVIcons.Repeat,
                         repeat != RepeatMode.OFF,
                         accent,
                         42.dp,
-                        modifier = Modifier.focusProperties { right = FocusRequester.Cancel }
+                        modifier = Modifier.focusProperties {
+                            right = FocusRequester.Cancel
+                            if (!track.isEpisode) down = bottomBarFocus
+                        }
                     ) { appState.player.cycleRepeat() }
                 }
             }
@@ -521,12 +629,15 @@ private fun CoverHeroPane(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun SplitAnchorPane(
     appState: AppState,
     track: Track,
     accent: Color,
     isImmersive: Boolean = false,
+    playBtnFocus: FocusRequester,
+    bottomBarFocus: FocusRequester,
     onShowSignal: () -> Unit,
     onNavigate: (TVRoute) -> Unit,
     content: @Composable () -> Unit
@@ -554,7 +665,10 @@ private fun SplitAnchorPane(
         horizontalArrangement = Arrangement.spacedBy(26.dp)
     ) {
         Column(
-            modifier = Modifier.width(colWidth).fillMaxHeight(),
+            modifier = Modifier
+                .width(colWidth)
+                .fillMaxHeight()
+                .focusProperties { left = FocusRequester.Cancel },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -653,13 +767,37 @@ private fun SplitAnchorPane(
             }
             Spacer(Modifier.height(12.dp))
             Box(modifier = Modifier.width(anchorWidth)) {
-                InteractiveProgressBar(appState, track, accent, onShowSignal, compact = true)
+                InteractiveProgressBar(
+                    appState = appState,
+                    track = track,
+                    accent = accent,
+                    onShowSignal = onShowSignal,
+                    compact = true,
+                    badgeDownFocus = playBtnFocus
+                )
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                CircleIconBtn(TVIcons.BackwardFill, false, accent, 34.dp) { appState.player.previous() }
-                PrimaryPlayBtn(isPlaying, isLoading, accent, 44.dp) { appState.player.togglePlay() }
-                CircleIconBtn(TVIcons.ForwardFill, false, accent, 34.dp) { appState.player.next() }
+                CircleIconBtn(
+                    TVIcons.BackwardFill, false, accent, 34.dp,
+                    modifier = Modifier.focusProperties {
+                        left = FocusRequester.Cancel
+                        down = bottomBarFocus
+                    }
+                ) { appState.player.previous() }
+                PrimaryPlayBtn(
+                    isPlaying = isPlaying,
+                    isLoading = isLoading,
+                    accent = accent,
+                    size = 44.dp,
+                    modifier = Modifier
+                        .focusRequester(playBtnFocus)
+                        .focusProperties { down = bottomBarFocus }
+                ) { appState.player.togglePlay() }
+                CircleIconBtn(
+                    TVIcons.ForwardFill, false, accent, 34.dp,
+                    modifier = Modifier.focusProperties { down = bottomBarFocus }
+                ) { appState.player.next() }
             }
         }
         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -668,13 +806,15 @@ private fun SplitAnchorPane(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun InteractiveProgressBar(
     appState: AppState,
     track: Track,
     accent: Color,
     onShowSignal: () -> Unit,
-    compact: Boolean = false
+    compact: Boolean = false,
+    badgeDownFocus: FocusRequester? = null
 ) {
     val pos by appState.player.positionSec.collectAsState()
     val durState by appState.player.durationSec.collectAsState()
@@ -769,17 +909,29 @@ private fun InteractiveProgressBar(
                 )
             }
             Box(modifier = Modifier.align(Alignment.Center)) {
-                TVAudioFormatBadge(signalPath, stream, compact = compact, onClick = onShowSignal)
+                TVAudioFormatBadge(
+                    signalPath = signalPath,
+                    stream = stream,
+                    compact = compact,
+                    modifier = Modifier.focusProperties {
+                        left = FocusRequester.Cancel
+                        if (!compact) right = FocusRequester.Cancel
+                        if (badgeDownFocus != null) down = badgeDownFocus
+                    },
+                    onClick = onShowSignal
+                )
             }
         }
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun SynchronizedLyricsPane(
     appState: AppState,
     trackKey: String,
-    accent: Color
+    accent: Color,
+    onLeftFocus: FocusRequester
 ) {
     val lines by appState.player.lyrics.collectAsState()
     val loaded by appState.player.lyricsLoaded.collectAsState()
@@ -839,8 +991,10 @@ private fun SynchronizedLyricsPane(
         }
         val hasIntroSlot = lines.firstOrNull()?.at?.let { it >= 2.2 } == true
         var hasInitialScrolled by remember(trackKey, lines.size) { mutableStateOf(false) }
+        var isUserBrowsingLyrics by remember(trackKey) { mutableStateOf(false) }
 
-        LaunchedEffect(curIdx, lines.size, hasIntroSlot) {
+        LaunchedEffect(curIdx, lines.size, hasIntroSlot, isUserBrowsingLyrics) {
+            if (isUserBrowsingLyrics) return@LaunchedEffect
             if (curIdx >= 0 && curIdx < lines.size) {
                 val targetIndex = if (hasIntroSlot) curIdx + 1 else curIdx
                 if (!hasInitialScrolled) {
@@ -865,6 +1019,7 @@ private fun SynchronizedLyricsPane(
             verticalArrangement = Arrangement.spacedBy(18.dp),
             modifier = Modifier
                 .fillMaxSize()
+                .onFocusChanged { isUserBrowsingLyrics = it.hasFocus }
                 .fadingVerticalEdges(topFraction = 0.11f, bottomFraction = 0.16f, enabled = !reducedEffects)
         ) {
             if (hasIntroSlot) {
@@ -900,6 +1055,7 @@ private fun SynchronizedLyricsPane(
                         isCredit = isCredit,
                         livePosProvider = { livePosState.doubleValue },
                         accent = accent,
+                        onLeftFocus = onLeftFocus,
                         onSeek = { appState.player.seek(line.at) }
                     )
 
@@ -1005,14 +1161,19 @@ private fun ActiveLyricWordFlow(
     accent: Color
 ) {
     val livePos = livePosProvider()
+    val reducedEffects = LocalReducedEffects.current
+    val baseStyle = TVDesign.cleanTextStyle(
+        LocalTextStyle.current,
+        fontSize = fontSize,
+        fontWeight = fontWeight,
+        lineHeight = 34.sp
+    )
     val words = remember(line.id) { LyricsEngine.displayWords(line) }
     if (words.size > 120) {
         Text(
             line.text,
             color = Color.White,
-            fontSize = fontSize,
-            fontWeight = fontWeight,
-            lineHeight = 34.sp
+            style = baseStyle
         )
         return
     }
@@ -1024,9 +1185,8 @@ private fun ActiveLyricWordFlow(
             val motion = LyricsEngine.wordMotion(word, livePos)
             val wipe = motion.wipeProgress.toFloat().coerceIn(0f, 1f)
             val glow = motion.glowIntensity.toFloat().coerceIn(0f, 1f)
-            val liftDp = (motion.liftY * 1.0).toFloat()
-            val wScale = motion.scale.toFloat().coerceIn(0.98f, 1.045f)
-            // 拆分核心文字与尾随空格，减少英文换行时因空白字符产生的误折行抖动
+            // 仅保留极克制的垂直轻抬，取消单字 scaleX/Y 缩放，彻底消除邻字碰撞与整行抖动
+            val liftDp = if (reducedEffects) 0f else (motion.liftY * 0.7).toFloat().coerceIn(-1.2f, 0f)
             val coreText = remember(word.text) { word.text.trimEnd(' ') }
             val hasTrailingSpace = word.text.length > coreText.length
 
@@ -1036,63 +1196,45 @@ private fun ActiveLyricWordFlow(
                         Text(
                             coreText,
                             color = Color.White.copy(alpha = 0.34f),
-                            fontSize = fontSize,
-                            fontWeight = fontWeight,
-                            lineHeight = 34.sp
+                            style = baseStyle
                         )
                     } else if (wipe >= 0.999f) {
+                        val litStyle = if (glow > 0.05f && !reducedEffects) {
+                            baseStyle.copy(
+                                shadow = Shadow(
+                                    color = Color.White.copy(alpha = 0.24f * glow),
+                                    offset = Offset.Zero,
+                                    blurRadius = 8f
+                                )
+                            )
+                        } else baseStyle
                         Text(
                             coreText,
                             color = Color.White,
-                            fontSize = fontSize,
-                            fontWeight = fontWeight,
-                            lineHeight = 34.sp,
-                            style = if (glow > 0.04f) {
-                                TextStyle(
-                                    shadow = Shadow(
-                                        color = Color.White.copy(alpha = 0.28f * glow),
-                                        offset = Offset.Zero,
-                                        blurRadius = 10f
-                                    )
-                                )
-                            } else TextStyle.Default,
-                            modifier = Modifier.graphicsLayer {
-                                scaleX = wScale
-                                scaleY = wScale
+                            style = litStyle,
+                            modifier = if (liftDp != 0f) Modifier.graphicsLayer {
                                 translationY = liftDp.dp.toPx()
-                            }
+                            } else Modifier
                         )
                     } else {
+                        // 底层灰字与顶层白字 100% 共用完全相同的 baseStyle（零重影、零基线偏移）
                         val feather = 0.24f
                         val lead = (wipe * (1f + feather) - feather).coerceIn(0f, 1f)
                         val tail = (lead + feather).coerceIn(lead + 0.001f, 1f)
                         Box(
-                            modifier = Modifier.graphicsLayer {
-                                scaleX = wScale
-                                scaleY = wScale
+                            modifier = if (liftDp != 0f) Modifier.graphicsLayer {
                                 translationY = liftDp.dp.toPx()
-                            }
+                            } else Modifier
                         ) {
                             Text(
                                 coreText,
                                 color = Color.White.copy(alpha = 0.34f),
-                                fontSize = fontSize,
-                                fontWeight = fontWeight,
-                                lineHeight = 34.sp
+                                style = baseStyle
                             )
                             Text(
                                 coreText,
                                 color = Color.White,
-                                fontSize = fontSize,
-                                fontWeight = fontWeight,
-                                lineHeight = 34.sp,
-                                style = TextStyle(
-                                    shadow = Shadow(
-                                        color = accent.copy(alpha = 0.42f * glow),
-                                        offset = Offset.Zero,
-                                        blurRadius = 14f
-                                    )
-                                ),
+                                style = baseStyle,
                                 modifier = Modifier
                                     .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
                                     .drawWithContent {
@@ -1119,6 +1261,7 @@ private fun ActiveLyricWordFlow(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun LyricLineRow(
     line: LyricLine,
@@ -1130,6 +1273,7 @@ private fun LyricLineRow(
     isCredit: Boolean,
     livePosProvider: () -> Double,
     accent: Color,
+    onLeftFocus: FocusRequester,
     onSeek: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -1142,10 +1286,17 @@ private fun LyricLineRow(
     val transAlpha = if (focused) 0.88f else targetTransAlpha
     val fontSize = 27.sp
     val fontWeight = if (isCredit) FontWeight.Medium else FontWeight.Bold
+    val inactiveStyle = TVDesign.cleanTextStyle(
+        LocalTextStyle.current,
+        fontSize = fontSize,
+        fontWeight = if (isNear) FontWeight.Bold else FontWeight.SemiBold,
+        lineHeight = 34.sp
+    )
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .focusProperties { left = onLeftFocus }
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -1174,9 +1325,7 @@ private fun LyricLineRow(
             Text(
                 line.text,
                 color = Color.White.copy(alpha = primaryAlpha),
-                fontSize = fontSize,
-                fontWeight = if (isNear) FontWeight.Bold else FontWeight.SemiBold,
-                lineHeight = 34.sp
+                style = inactiveStyle
             )
         }
 
@@ -1192,8 +1341,14 @@ private fun LyricLineRow(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun QueuePane(appState: AppState, accent: Color, onNavigate: (TVRoute) -> Unit) {
+private fun QueuePane(
+    appState: AppState,
+    accent: Color,
+    onLeftFocus: FocusRequester,
+    onNavigate: (TVRoute) -> Unit
+) {
     val queue = appState.player.orderedQueue
     val curOrderIdx by appState.player.currentOrderIndex.collectAsState()
     val isPlaying by appState.player.isPlaying.collectAsState()
@@ -1219,7 +1374,13 @@ private fun QueuePane(appState: AppState, accent: Color, onNavigate: (TVRoute) -
         ) {
             Text("${I18n.t("Up Next")} · ${queue.size}", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             if (queue.size > 1) {
-                TVActionPillButton(I18n.t("Clear Queue"), TVIcons.Trash, prominent = false, accent = accent) {
+                TVActionPillButton(
+                    I18n.t("Clear Queue"),
+                    TVIcons.Trash,
+                    prominent = false,
+                    accent = accent,
+                    modifier = Modifier.focusProperties { left = onLeftFocus }
+                ) {
                     showClearConfirm = true
                 }
             }
@@ -1238,6 +1399,7 @@ private fun QueuePane(appState: AppState, accent: Color, onNavigate: (TVRoute) -
                     isPlaying = isPlaying,
                     isLiked = likedMap[tr.compositeKey] == true,
                     accent = accent,
+                    modifier = Modifier.focusProperties { left = onLeftFocus },
                     onLongClick = { menuTarget = idx to tr }
                 ) {
                     appState.player.jumpToOrderIndex(idx)
@@ -1281,8 +1443,13 @@ private fun QueuePane(appState: AppState, accent: Color, onNavigate: (TVRoute) -
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun CommentsPane(appState: AppState, accent: Color) {
+private fun CommentsPane(
+    appState: AppState,
+    accent: Color,
+    onLeftFocus: FocusRequester
+) {
     val comments by appState.comments.collectAsState()
     val total by appState.commentTotal.collectAsState()
     val loading by appState.isLoadingComments.collectAsState()
@@ -1321,6 +1488,7 @@ private fun CommentsPane(appState: AppState, accent: Color) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .focusProperties { left = onLeftFocus }
                             .clip(shape)
                             .background(if (focused) Color.White.copy(alpha = 0.16f) else TVDesign.GlassCardFill)
                             .border(
@@ -1381,7 +1549,8 @@ private fun CommentsPane(appState: AppState, accent: Color) {
                             TVActionPillButton(
                                 title = if (loading) I18n.t("Loading…") else I18n.t("Load More"),
                                 prominent = false,
-                                accent = accent
+                                accent = accent,
+                                modifier = Modifier.focusProperties { left = onLeftFocus }
                             ) {
                                 scope.launch { appState.loadMoreComments() }
                             }

@@ -336,11 +336,11 @@ fun SearchScreen(
                             appState.triggerSearch(debounceMs = 350L, withSuggestions = true)
                         }
                     }
-                    SearchKeyChip("␣", accent, wide = true) {
+                    SearchKeyChip("空格", accent, wide = true) {
                         appState.setSearchQuery("$query ")
                         appState.triggerSearch(debounceMs = 350L, withSuggestions = true)
                     }
-                    SearchKeyChip("⌫", accent, wide = true) {
+                    SearchKeyChip("", accent, wide = true, icon = TVIcons.Backspace) {
                         appState.setSearchQuery(query.dropLast(1))
                         appState.triggerSearch(debounceMs = 350L, withSuggestions = true)
                     }
@@ -507,12 +507,18 @@ fun SearchScreen(
 }
 
 @Composable
-private fun SearchKeyChip(label: String, accent: Color, wide: Boolean = false, onClick: () -> Unit) {
+private fun SearchKeyChip(
+    label: String,
+    accent: Color,
+    wide: Boolean = false,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    onClick: () -> Unit
+) {
     var focused by remember { mutableStateOf(false) }
     val scale by androidx.compose.animation.core.animateFloatAsState(if (focused) 1.08f else 1f, label = "keyScale")
     Box(
         modifier = Modifier
-            .width(if (wide) 46.dp else 34.dp)
+            .width(if (wide) 52.dp else 34.dp)
             .height(34.dp)
             .scale(scale)
             .clip(RoundedCornerShape(9.dp))
@@ -530,11 +536,21 @@ private fun SearchKeyChip(label: String, accent: Color, wide: Boolean = false, o
             ),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            label,
-            color = if (focused) Color.Black else Color.White,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold
-        )
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = "Backspace",
+                tint = if (focused) Color.Black else Color.White,
+                modifier = Modifier.size(16.dp)
+            )
+        } else {
+            Text(
+                label,
+                color = if (focused) Color.Black else Color.White,
+                fontSize = if (wide) 11.5.sp else 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
     }
 }

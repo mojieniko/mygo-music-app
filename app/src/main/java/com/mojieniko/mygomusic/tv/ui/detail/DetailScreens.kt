@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -611,7 +612,10 @@ fun ArtistDetailScreen(
                                             initial,
                                             fontSize = 96.sp,
                                             fontWeight = FontWeight.Black,
-                                            style = TextStyle(
+                                            style = TVDesign.cleanTextStyle(
+                                                LocalTextStyle.current,
+                                                fontSize = 96.sp,
+                                                fontWeight = FontWeight.Black,
                                                 brush = Brush.linearGradient(
                                                     listOf(Color.White.copy(alpha = 0.40f), Color.White.copy(alpha = 0.10f))
                                                 )
@@ -664,9 +668,11 @@ fun ArtistDetailScreen(
                             letterSpacing = (-0.5).sp,
                             maxLines = 2,
                             lineHeight = 44.sp,
-                            style = TextStyle(
-                                fontFamily = TVDesign.AppFontFamily,
-                                platformStyle = TVDesign.CleanPlatformTextStyle,
+                            style = TVDesign.cleanTextStyle(
+                                LocalTextStyle.current,
+                                fontSize = 38.sp,
+                                fontWeight = FontWeight.Bold,
+                                lineHeight = 44.sp,
                                 shadow = Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, 3f), 14f)
                             )
                         )

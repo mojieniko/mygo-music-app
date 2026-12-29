@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -271,6 +272,12 @@ fun StageVisualizerCanvas(
                     verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     if (activeLine.translation.isNotBlank()) {
+                        val transBaseStyle = TVDesign.cleanTextStyle(
+                            LocalTextStyle.current,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            shadow = Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, 2f), 10f)
+                        )
                         Text(
                             activeLine.translation,
                             color = Color.White.copy(alpha = 0.88f),
@@ -278,9 +285,7 @@ fun StageVisualizerCanvas(
                             fontWeight = FontWeight.SemiBold,
                             textAlign = TextAlign.Center,
                             maxLines = 2,
-                            style = TextStyle(
-                                shadow = Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, 2f), 10f)
-                            )
+                            style = transBaseStyle
                         )
                     }
                     val nextIdx = (if (curIdx >= 0) curIdx else 0) + 1
@@ -619,21 +624,28 @@ private fun StageTiltLineView(
                                             }
                                         }
                                 ) {
+                                    val chWeight = if (motion.isLightWeight) FontWeight.Light else FontWeight.SemiBold
+                                    val chStyle = if (motion.isItalic) FontStyle.Italic else FontStyle.Normal
+                                    val chBase = TVDesign.cleanTextStyle(
+                                        LocalTextStyle.current,
+                                        fontSize = motion.fontSize.sp,
+                                        fontWeight = chWeight,
+                                        fontStyle = chStyle,
+                                        shadow = if (hi > 0.04f) {
+                                            Shadow(
+                                                color = accent.copy(alpha = 0.55f * hi),
+                                                offset = Offset.Zero,
+                                                blurRadius = 10f + 10f * hi
+                                            )
+                                        } else null
+                                    )
                                     Text(
                                         text = ch.toString(),
                                         color = baseColor.copy(alpha = chMotion.opacity.toFloat().coerceIn(0f, 1f)),
                                         fontSize = motion.fontSize.sp,
-                                        fontWeight = if (motion.isLightWeight) FontWeight.Light else FontWeight.SemiBold,
-                                        fontStyle = if (motion.isItalic) FontStyle.Italic else FontStyle.Normal,
-                                        style = if (hi > 0.04f) {
-                                            TextStyle(
-                                                shadow = Shadow(
-                                                    color = accent.copy(alpha = 0.55f * hi),
-                                                    offset = Offset.Zero,
-                                                    blurRadius = 10f + 10f * hi
-                                                )
-                                            )
-                                        } else TextStyle.Default
+                                        fontWeight = chWeight,
+                                        fontStyle = chStyle,
+                                        style = chBase
                                     )
                                 }
                                 charOrder++
@@ -692,20 +704,24 @@ private fun StageWordNode(
                 }
             }
     ) {
+        val nodeStyle = TVDesign.cleanTextStyle(
+            LocalTextStyle.current,
+            fontSize = fontSize.sp,
+            fontWeight = FontWeight.Black,
+            shadow = if (glow > 0.02f) {
+                Shadow(
+                    color = accent.copy(alpha = min(1f, 0.90f * glow)),
+                    offset = Offset.Zero,
+                    blurRadius = glowBlur
+                )
+            } else null
+        )
         Text(
             text = word.text,
             color = Color.White.copy(alpha = state.brightness.toFloat().coerceIn(0.2f, 1f)),
             fontSize = fontSize.sp,
             fontWeight = FontWeight.Black,
-            style = if (glow > 0.02f) {
-                TextStyle(
-                    shadow = Shadow(
-                        color = accent.copy(alpha = min(1f, 0.90f * glow)),
-                        offset = Offset.Zero,
-                        blurRadius = glowBlur
-                    )
-                )
-            } else TextStyle.Default
+            style = nodeStyle
         )
     }
 }

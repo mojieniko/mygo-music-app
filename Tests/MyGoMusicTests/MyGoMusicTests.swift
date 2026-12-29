@@ -3803,6 +3803,172 @@ final class MyGoMusicTests: XCTestCase {
         XCTAssertEqual(tracks.first?.artistNames, "Shared")
     }
 
+    func testMinifiedSingleLineESMExportTranspilationAndSafety() async throws {
+        let tmpRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mygo-minified-esm-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmpRoot) }
+        let pluginDir = tmpRoot.appendingPathComponent("plugin", isDirectory: true)
+        let dataRootDir = tmpRoot.appendingPathComponent("data", isDirectory: true)
+        try FileManager.default.createDirectory(at: pluginDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dataRootDir, withIntermediateDirectories: true)
+
+        let manifest = """
+        {
+          "id": "minified-esm",
+          "name": "Minified ESM",
+          "version": "1.0.0",
+          "main": "index.js"
+        }
+        """
+        // 模拟压缩单行脚本：`}export function`、`export{helper}` 与非导出上下文 `obj.export`、`{ export: 1 }`、模板字符串插值
+        let script = """
+        const obj={export:1};function helper(){return obj.export+41;}const tpl=`${helper()}export function fake(){}`;export function suggest({query}){return[query+":"+tpl];}export async function home(){return{title:"MinOK-"+helper(),sections:[]};}export{helper}export default{ok:1};
+        """
+        try Data(manifest.utf8).write(to: pluginDir.appendingPathComponent("plugin.json"))
+        try Data(script.utf8).write(to: pluginDir.appendingPathComponent("index.js"))
+
+        let transpiled = PluginModuleTranspiler.transpile(script)
+        XCTAssertTrue(transpiled.exports.contains("suggest"))
+        XCTAssertTrue(transpiled.exports.contains("home"))
+        XCTAssertTrue(transpiled.exports.contains("helper"))
+        XCTAssertTrue(transpiled.exports.contains("default"))
+        XCTAssertFalse(transpiled.exports.contains("fake"))
+        XCTAssertTrue(transpiled.code.contains("const obj={export:1};"))
+
+        let source = try JSPluginSource(pluginDir: pluginDir, dataRootDir: dataRootDir)
+        let homeResult = try await source.home()
+        XCTAssertEqual(homeResult.title, "MinOK-42")
+        let suggestions = try await source.suggest(query: "hi")
+        XCTAssertEqual(suggestions.first, "hi:42export function fake(){}")
+    }
+
+    func testPluginInstallerRateLimitWebAndCodeloadFallbackAndErrorPreservation() async throws {
+        let workDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mygo-ratelimit-fb-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: workDir) }
+        let pluginsDir = workDir.appendingPathComponent("plugins", isDirectory: true)
+        let dataRootDir = workDir.appendingPathComponent("data", isDirectory: true)
+        try FileManager.default.createDirectory(at: pluginsDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dataRootDir, withIntermediateDirectories: true)
+
+        func makePluginZip(id: String, title: String) -> Data {
+            Self.makeStoredZipData(entries: [
+                ("repo-main/plugin.json", Data("""
+                {
+                  "id": "\(id)",
+                  "name": "\(title)",
+                  "version": "0.5.0",
+                  "main": "index.js"
+                }
+                """.utf8)),
+                ("repo-main/index.js", Data("export function home() { return { title: '\(title)', sections: [] }; }\n".utf8))
+            ])
+        }
+
+        // 1) api.github.com 403 限流 -> github.com/.../releases/latest 跳转 tag -> codeload zip 下载安装成功
+        let tagZip = makePluginZip(id: "bili-web-fb", title: "BiliTagOK")
+        let tagFallbackTransport: PluginHTTPTransport = { req in
+            let urlStr = req.url?.absoluteString ?? ""
+            if urlStr == "https://api.github.com/repos/owner/bili/releases/latest" {
+                let http = HTTPURLResponse(
+                    url: req.url!,
+                    statusCode: 403,
+                    httpVersion: "HTTP/1.1",
+                    headerFields: ["X-RateLimit-Remaining": "0"]
+                )!
+                return (Data(), http)
+            }
+            if urlStr == "https://github.com/owner/bili/releases/latest" {
+                let taggedURL = URL(string: "https://github.com/owner/bili/releases/tag/v0.5.0")!
+                let http = HTTPURLResponse(url: taggedURL, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
+                return (Data("<html></html>".utf8), http)
+            }
+            if urlStr == "https://codeload.github.com/owner/bili/zip/refs/tags/v0.5.0" {
+                return Self.mockHTTPResponse(url: req.url!, statusCode: 200, data: tagZip)
+            }
+            return Self.mockHTTPResponse(url: req.url!, statusCode: 404, data: Data())
+        }
+
+        let pendingTag = try await PluginInstaller.fetchFromGitHub(
+            repoInput: "owner/bili",
+            transport: tagFallbackTransport
+        )
+        defer { try? FileManager.default.removeItem(at: pendingTag.sourcePath) }
+        XCTAssertEqual(pendingTag.version, "0.5.0")
+        let installedTag = try PluginInstaller.install(pendingTag, into: pluginsDir, dataRootDir: dataRootDir)
+        let tagHome = try await installedTag.home()
+        XCTAssertEqual(tagHome.title, "BiliTagOK")
+        let cacheFile = dataRootDir
+            .appendingPathComponent("bili-web-fb", isDirectory: true)
+            .appendingPathComponent(".transpiled-cache-v2.json")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cacheFile.path), "install 应直接写入预编译缓存")
+
+        // 2) 无 Release 仓库（403 限流 -> 网页 200 无 tag -> codeload refs/heads/main）安装成功
+        let mainZip = makePluginZip(id: "bili-main-fb", title: "BiliMainOK")
+        let mainFallbackTransport: PluginHTTPTransport = { req in
+            let urlStr = req.url?.absoluteString ?? ""
+            if urlStr.hasPrefix("https://api.github.com/") {
+                let http = HTTPURLResponse(
+                    url: req.url!,
+                    statusCode: 403,
+                    httpVersion: "HTTP/1.1",
+                    headerFields: ["X-RateLimit-Remaining": "0"]
+                )!
+                return (Data(), http)
+            }
+            if urlStr == "https://github.com/owner/norel/releases/latest" {
+                return Self.mockHTTPResponse(url: req.url!, statusCode: 200, data: Data("<html>no release</html>".utf8))
+            }
+            if urlStr == "https://codeload.github.com/owner/norel/zip/refs/heads/main" {
+                return Self.mockHTTPResponse(url: req.url!, statusCode: 200, data: mainZip)
+            }
+            return Self.mockHTTPResponse(url: req.url!, statusCode: 404, data: Data())
+        }
+
+        let pendingMain = try await PluginInstaller.fetchFromGitHub(
+            repoInput: "owner/norel",
+            transport: mainFallbackTransport
+        )
+        defer { try? FileManager.default.removeItem(at: pendingMain.sourcePath) }
+        XCTAssertEqual(pendingMain.version, "main")
+        let installedMain = try PluginInstaller.install(pendingMain, into: pluginsDir, dataRootDir: dataRootDir)
+        let mainHome = try await installedMain.home()
+        XCTAssertEqual(mainHome.title, "BiliMainOK")
+
+        // 3) 主下载返回损坏 zip、后续回退均失败且 Contents API 报 403 限流 -> 保留原始 zip 错误而非被限流错误掩盖
+        let corruptTransport: PluginHTTPTransport = { req in
+            let urlStr = req.url?.absoluteString ?? ""
+            if urlStr == "https://example.com/corrupt.zip" {
+                return Self.mockHTTPResponse(url: req.url!, statusCode: 200, data: Data("not-a-zip".utf8))
+            }
+            if urlStr.contains("/contents") {
+                let http = HTTPURLResponse(
+                    url: req.url!,
+                    statusCode: 403,
+                    httpVersion: "HTTP/1.1",
+                    headerFields: ["X-RateLimit-Remaining": "0"]
+                )!
+                return (Data(), http)
+            }
+            return Self.mockHTTPResponse(url: req.url!, statusCode: 404, data: Data())
+        }
+        let corruptRelease = PluginReleaseInfo(
+            repo: "owner/corrupt",
+            version: "1.0.0",
+            downloadURL: "https://example.com/corrupt.zip",
+            fallbackZipballURL: nil,
+            isReleaseAssetAPI: false
+        )
+        do {
+            _ = try await PluginInstaller.fetchFromRelease(corruptRelease, transport: corruptTransport)
+            XCTFail("损坏压缩包且无有效回退应抛出错误")
+        } catch {
+            let msg = error.localizedDescription.lowercased()
+            XCTAssertTrue(msg.contains("zip"), "应保留原始 zip 错误，实际为: \(error.localizedDescription)")
+            XCTAssertFalse(msg.contains("rate limit"), "不应被 Contents API 限流错误掩盖")
+        }
+    }
+
     @MainActor
     func testExternalFileDeepLinkImportAndSpotlightActivityAndPrefetchInvalidation() async throws {
         let tmpRoot = FileManager.default.temporaryDirectory

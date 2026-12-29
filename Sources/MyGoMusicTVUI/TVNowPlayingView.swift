@@ -750,23 +750,25 @@ public struct TVNowPlayingView: View {
                             )
                         }
                     }
-                    .padding(.horizontal, 18)
-                    .padding(.top, 10)
-                    .padding(.bottom, 54)
+                    .padding(.horizontal, 36)
+                    .padding(.top, 24)
+                    .padding(.bottom, 96)
                 }
-                .padding(.horizontal, -18)
+                .tvUnclippedScroll()
                 .mask(
                     LinearGradient(
                         stops: [
                             .init(color: .clear, location: 0.0),
-                            .init(color: .black, location: 0.03),
-                            .init(color: .black, location: 0.86),
+                            .init(color: .black, location: 0.025),
+                            .init(color: .black, location: 0.90),
                             .init(color: .clear, location: 1.0)
                         ],
                         startPoint: .top,
                         endPoint: .bottom
                     )
                 )
+                .padding(.horizontal, -36)
+                .padding(.top, -14)
                 .tvFocusSection()
             }
             .padding(.top, 16)
@@ -828,23 +830,25 @@ public struct TVNowPlayingView: View {
                                 .padding(.top, 10)
                             }
                         }
-                        .padding(.horizontal, 18)
-                        .padding(.top, 10)
-                        .padding(.bottom, 54)
+                        .padding(.horizontal, 36)
+                        .padding(.top, 24)
+                        .padding(.bottom, 96)
                     }
-                    .padding(.horizontal, -18)
+                    .tvUnclippedScroll()
                     .mask(
                         LinearGradient(
                             stops: [
                                 .init(color: .clear, location: 0.0),
-                                .init(color: .black, location: 0.03),
-                                .init(color: .black, location: 0.86),
+                                .init(color: .black, location: 0.025),
+                                .init(color: .black, location: 0.90),
                                 .init(color: .clear, location: 1.0)
                             ],
                             startPoint: .top,
                             endPoint: .bottom
                         )
                     )
+                    .padding(.horizontal, -36)
+                    .padding(.top, -14)
                     .tvFocusSection()
                 }
             }

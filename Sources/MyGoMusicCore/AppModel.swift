@@ -2177,7 +2177,11 @@ public final class AppModel: ObservableObject {
 
     private func finalizeInstalledPending(_ pending: PendingPlugin, switchActive: Bool) async throws -> JSPluginSource {
         defer { cleanupTemporaryPendingSource(pending.sourcePath) }
-        let installed = try PluginInstaller.install(pending, into: pluginsDir, dataRootDir: pluginDataDir)
+        let targetPluginsDir = pluginsDir
+        let targetPluginDataDir = pluginDataDir
+        let installed = try await Task.detached(priority: .userInitiated) {
+            try PluginInstaller.install(pending, into: targetPluginsDir, dataRootDir: targetPluginDataDir)
+        }.value
         let pid = installed.manifest.id
         settings.pluginUpdates.removeValue(forKey: pid)
         cachedPluginReleases.removeValue(forKey: pid)
@@ -2232,7 +2236,9 @@ public final class AppModel: ObservableObject {
         installErrorMessage = nil
         defer { isInstallingPlugin = false }
         do {
-            let pending = try PluginInstaller.openFromLocal(url)
+            let pending = try await Task.detached(priority: .userInitiated) {
+                try PluginInstaller.openFromLocal(url)
+            }.value
             let installed = try await finalizeInstalledPending(pending, switchActive: true)
             showToast(I18n.tf("Installed %@", installed.info().name))
         } catch {

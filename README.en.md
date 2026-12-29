@@ -59,14 +59,14 @@
 ### Apple TV (tvOS 17+ · Living-Room Native Experience)
 
 <p align="center">
-  <img src="./docs/screenshots/tvos-topshelf.jpg" width="410" alt="Apple TV Static 4K Top Shelf Wallpaper">
-  <img src="./docs/screenshots/tvos-artist.jpg" width="410" alt="Apple TV Seamless Artist Hero">
+  <img src="./docs/screenshots/tvos-home.jpg" width="410" alt="Apple TV Living-Room Home">
+  <img src="./docs/screenshots/tvos-player.jpg" width="410" alt="Apple TV Now Playing">
 </p>
 <p align="center">
-  <img src="./docs/screenshots/tvos-player.jpg" width="410" alt="Apple TV Now Playing with Lossless Signal Path">
-  <img src="./docs/screenshots/tvos-album.jpg" width="410" alt="Apple TV Borderless Album Detail">
+  <img src="./docs/screenshots/tvos-lyrics.jpg" width="410" alt="Apple TV Bilingual Synced Lyrics">
+  <img src="./docs/screenshots/tvos-stage.jpg" width="410" alt="Apple TV Full-Screen Flow Stage">
 </p>
-<p align="center"><sub>Apple TV (tvOS 17+) · Static 4K Top Shelf wallpaper, seamless edge-blended artist hero, Lossless / Hi-Res Lossless signal path badge, and borderless album detail layout</sub></p>
+<p align="center"><sub>Apple TV (tvOS 17+) · Native 10-foot living-room Home & album wall, centered Now Playing view, bilingual synced lyrics, and full-screen Flow rhythmic lyric stage</sub></p>
 
 ## Key Features
 

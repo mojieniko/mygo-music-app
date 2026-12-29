@@ -75,6 +75,8 @@ public struct PendingPlugin: Identifiable, Sendable {
     public var version: String?
     public var sourcePath: URL
     public var manifest: PluginManifest
+    /// 试编译阶段产出的转译模块，供 install 直接写入缓存以消除重复编译
+    var precompiled: PluginModuleTranspiler.TranspiledModule? = nil
 
     public init(repo: String? = nil, version: String? = nil, sourcePath: URL, manifest: PluginManifest) {
         self.repo = repo
@@ -429,11 +431,13 @@ public enum PluginInstaller {
         let root = try locatePluginRoot(in: folderURL)
         let manifestData = try Data(contentsOf: root.appendingPathComponent("plugin.json"))
         let manifest = try JSONDecoder().decode(PluginManifest.self, from: manifestData)
-        // 试编译校验（含 minAppVersion 与多文件模块解析）
+        // 试编译校验（含 minAppVersion 与多文件模块解析），并复用编译产物避免 install 重复转译
         let tmpData = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: tmpData) }
-        _ = try JSPluginSource(pluginDir: root, dataRootDir: tmpData)
-        return PendingPlugin(sourcePath: root, manifest: manifest)
+        let validated = try JSPluginSource(pluginDir: root, dataRootDir: tmpData)
+        var pending = PendingPlugin(sourcePath: root, manifest: manifest)
+        pending.precompiled = validated.compiledModule
+        return pending
     }
 
     /// 轻量检测已安装插件是否有 GitHub 更新（每次仅 1~2 次元数据请求，不预下载源码压缩包）
@@ -448,7 +452,12 @@ public enum PluginInstaller {
             throw SourceError.message(I18n.t("Not installed via GitHub"))
         }
 
-        let release = try await latestRelease(repoInput: origin.repo, token: token, transport: transport)
+        let release = try await latestRelease(
+            repoInput: origin.repo,
+            token: token,
+            transport: transport,
+            allowWebFallback: false
+        )
         let originVer = origin.version.trimmingCharacters(in: .whitespacesAndNewlines)
         let currentVersion = originVer.isEmpty ? normalizeVersionTag(manifest.version ?? "") : originVer
         let hasUpdate = hasNewerUpdate(candidate: release.version, current: currentVersion)
@@ -486,12 +495,31 @@ public enum PluginInstaller {
         return try await URLSession.shared.data(for: request)
     }
 
+    private static func isRateLimitStatus(_ http: HTTPURLResponse) -> Bool {
+        if http.statusCode == 429 {
+            return true
+        }
+        return http.statusCode == 403 && http.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0"
+    }
+
+    private static func isTransientAPIError(_ error: Error) -> Bool {
+        let msg = error.localizedDescription.lowercased()
+        return msg.contains("rate limit")
+            || msg.contains("timed out")
+            || msg.contains("network")
+            || msg.contains("offline")
+            || msg.contains("connection")
+            || msg.contains("hostname")
+            || msg.contains("answered 403")
+            || msg.contains("answered 429")
+            || msg.contains("answered 5")
+    }
+
     private static func checkGitHubHTTPStatus(_ http: HTTPURLResponse) throws {
         if http.statusCode == 404 {
             throw SourceError.message(I18n.t("There's no such public repository on GitHub"))
         }
-        if (http.statusCode == 403 || http.statusCode == 429),
-           http.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0" {
+        if isRateLimitStatus(http) {
             throw SourceError.message("GitHub API rate limit exceeded; configure a GitHub Token in Settings")
         }
         guard (200...299).contains(http.statusCode) else {
@@ -505,11 +533,106 @@ public enum PluginInstaller {
         return msg.contains("MyGo Music")
     }
 
-    /// 获取 GitHub 仓库最新版本元数据（优先查 `/releases/latest`，404 时回退 `/commits/HEAD`，对应 plugin.Latest）
+    /// 免 API 限流回退：通过 GitHub Releases 网页跳转与 codeload 构造下载信息
+    private static func resolveReleaseWithoutAPI(
+        repo: String,
+        transport: PluginHTTPTransport?
+    ) async -> PluginReleaseInfo? {
+        guard let webURL = URL(string: "https://github.com/\(repo)/releases/latest") else {
+            return nil
+        }
+        var req = makeGitHubRequest(url: webURL, token: nil, accept: "text/html")
+        req.timeoutInterval = 20
+
+        guard let (data, resp) = try? await performRequest(req, transport: transport),
+              let http = resp as? HTTPURLResponse else {
+            return nil
+        }
+        if http.statusCode == 404 {
+            return nil
+        }
+
+        let candidates: [String] = [
+            http.url?.path ?? "",
+            http.value(forHTTPHeaderField: "Location") ?? ""
+        ]
+        var extractedTag: String? = nil
+        if let tagRegex = try? NSRegularExpression(pattern: #"/releases/tag/([^/?#]+)"#) {
+            for candidate in candidates where !candidate.isEmpty {
+                let ns = candidate as NSString
+                if let match = tagRegex.firstMatch(in: candidate, range: NSRange(location: 0, length: ns.length)),
+                   match.numberOfRanges >= 2 {
+                    let raw = ns.substring(with: match.range(at: 1))
+                    let decoded = raw.removingPercentEncoding ?? raw
+                    let trimmed = decoded.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty {
+                        extractedTag = trimmed
+                        break
+                    }
+                }
+            }
+        }
+
+        if let rawTag = extractedTag {
+            let version = normalizeVersionTag(rawTag)
+            let encodedTag = rawTag.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? rawTag
+            let codeloadTagURL = "https://codeload.github.com/\(repo)/zip/refs/tags/\(encodedTag)"
+            let html = String(data: data, encoding: .utf8) ?? ""
+            var assetNames: [String] = []
+            var seenAssets = Set<String>()
+            let escapedRepo = NSRegularExpression.escapedPattern(for: repo)
+            let escapedTag = NSRegularExpression.escapedPattern(for: rawTag)
+            if let assetRegex = try? NSRegularExpression(
+                pattern: "/\(escapedRepo)/releases/download/\(escapedTag)/([^\"'?#\\s>]+\\.zip)",
+                options: [.caseInsensitive]
+            ) {
+                let ns = html as NSString
+                let matches = assetRegex.matches(in: html, range: NSRange(location: 0, length: ns.length))
+                for m in matches where m.numberOfRanges >= 2 {
+                    let name = ns.substring(with: m.range(at: 1))
+                    if seenAssets.insert(name).inserted {
+                        assetNames.append(name)
+                    }
+                }
+            }
+            let assetIdx = pickAsset(names: assetNames)
+            if assetIdx >= 0 && assetIdx < assetNames.count {
+                let assetName = assetNames[assetIdx]
+                return PluginReleaseInfo(
+                    repo: repo,
+                    version: version.isEmpty ? rawTag : version,
+                    downloadURL: "https://github.com/\(repo)/releases/download/\(rawTag)/\(assetName)",
+                    fallbackZipballURL: codeloadTagURL,
+                    isReleaseAssetAPI: false
+                )
+            }
+            return PluginReleaseInfo(
+                repo: repo,
+                version: version.isEmpty ? rawTag : version,
+                downloadURL: codeloadTagURL,
+                fallbackZipballURL: "https://codeload.github.com/\(repo)/zip/refs/heads/main",
+                isReleaseAssetAPI: false
+            )
+        }
+
+        if (200...299).contains(http.statusCode) {
+            return PluginReleaseInfo(
+                repo: repo,
+                version: "main",
+                downloadURL: "https://codeload.github.com/\(repo)/zip/refs/heads/main",
+                fallbackZipballURL: "https://codeload.github.com/\(repo)/zip/refs/heads/master",
+                isReleaseAssetAPI: false
+            )
+        }
+        return nil
+    }
+
+    /// 获取 GitHub 仓库最新版本元数据（优先查 `/releases/latest`，404 时回退 `/commits/HEAD`，安装场景在限流/故障时自动走免 API 网页回退）
     public static func latestRelease(
         repoInput: String,
         token: String? = nil,
-        transport: PluginHTTPTransport? = nil
+        transport: PluginHTTPTransport? = nil,
+        allowWebFallback: Bool = true
     ) async throws -> PluginReleaseInfo {
         let repo = try parseRepo(repoInput)
 
@@ -528,9 +651,20 @@ public enum PluginInstaller {
         }
 
         let relURL = URL(string: "https://api.github.com/repos/\(repo)/releases/latest")!
-        let (relData, relResp) = try await performRequest(makeGitHubRequest(url: relURL, token: token), transport: transport)
-        guard let relHTTP = relResp as? HTTPURLResponse else {
-            throw SourceError.message("GitHub network error")
+        let relData: Data
+        let relHTTP: HTTPURLResponse
+        do {
+            let (data, resp) = try await performRequest(makeGitHubRequest(url: relURL, token: token), transport: transport)
+            guard let http = resp as? HTTPURLResponse else {
+                throw SourceError.message("GitHub network error")
+            }
+            relData = data
+            relHTTP = http
+        } catch {
+            if allowWebFallback, let webRelease = await resolveReleaseWithoutAPI(repo: repo, transport: transport) {
+                return webRelease
+            }
+            throw error
         }
 
         if relHTTP.statusCode == 200 {
@@ -575,14 +709,35 @@ public enum PluginInstaller {
         }
 
         if relHTTP.statusCode != 404 {
+            if allowWebFallback,
+               (isRateLimitStatus(relHTTP) || relHTTP.statusCode >= 500),
+               let webRelease = await resolveReleaseWithoutAPI(repo: repo, transport: transport) {
+                return webRelease
+            }
             try checkGitHubHTTPStatus(relHTTP)
         }
 
         // 无 Release 的仓库回退到默认分支最新提交（单次轻量 API，12 位 commit SHA 对齐桌面端）
         let commitURL = URL(string: "https://api.github.com/repos/\(repo)/commits/HEAD")!
-        let (commitData, commitResp) = try await performRequest(makeGitHubRequest(url: commitURL, token: token), transport: transport)
-        guard let commitHTTP = commitResp as? HTTPURLResponse else {
-            throw SourceError.message("GitHub network error")
+        let commitData: Data
+        let commitHTTP: HTTPURLResponse
+        do {
+            let (data, resp) = try await performRequest(makeGitHubRequest(url: commitURL, token: token), transport: transport)
+            guard let http = resp as? HTTPURLResponse else {
+                throw SourceError.message("GitHub network error")
+            }
+            commitData = data
+            commitHTTP = http
+        } catch {
+            if allowWebFallback, let webRelease = await resolveReleaseWithoutAPI(repo: repo, transport: transport) {
+                return webRelease
+            }
+            throw error
+        }
+        if allowWebFallback,
+           (isRateLimitStatus(commitHTTP) || commitHTTP.statusCode >= 500),
+           let webRelease = await resolveReleaseWithoutAPI(repo: repo, transport: transport) {
+            return webRelease
         }
         try checkGitHubHTTPStatus(commitHTTP)
 
@@ -618,7 +773,7 @@ public enum PluginInstaller {
             guard let zipURL = URL(string: urlStr) else {
                 throw SourceError.message("Invalid plugin archive URL")
             }
-            // 对非 api.github.com 域名（如 release-assets 重定向 CDN）不发送 Authorization，避免令牌外泄
+            // 对非 api.github.com 域名（如 release-assets 重定向 CDN / codeload）不发送 Authorization，避免令牌外泄
             let zipToken = (zipURL.host == "api.github.com") ? token : nil
             let accept = isAssetAPI ? "application/octet-stream" : nil
             let zipReq = makeGitHubRequest(url: zipURL, token: zipToken, accept: accept)
@@ -634,23 +789,45 @@ public enum PluginInstaller {
             return pending
         }
 
-        do {
-            return try await downloadZipAndOpen(from: release.downloadURL, isAssetAPI: release.isReleaseAssetAPI)
-        } catch {
-            if isAppCompatibilityError(error) {
-                try? FileManager.default.removeItem(at: tmpDir)
-                throw error
-            }
-            try resetTmpDir()
+        // 按优先级去重构造下载候选链：主地址 -> fallbackZipball -> codeload 直连 tag -> codeload main/master
+        var candidates: [(url: String, isAssetAPI: Bool)] = []
+        var seenURLs = Set<String>()
+        func appendCandidate(_ url: String?, isAssetAPI: Bool = false) {
+            guard let trimmed = url?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !trimmed.isEmpty,
+                  seenURLs.insert(trimmed).inserted else { return }
+            candidates.append((trimmed, isAssetAPI))
         }
 
-        if let fallbackZip = release.fallbackZipballURL, fallbackZip != release.downloadURL {
+        appendCandidate(release.downloadURL, isAssetAPI: release.isReleaseAssetAPI)
+        appendCandidate(release.fallbackZipballURL, isAssetAPI: false)
+
+        let normVer = normalizeVersionTag(release.version)
+        let lowerVer = normVer.lowercased()
+        if !normVer.isEmpty,
+           lowerVer != "latest",
+           lowerVer != "main",
+           lowerVer != "master",
+           !isHexCommitSHA(normVer) {
+            let encV = "v\(normVer)".addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "v\(normVer)"
+            let encRaw = normVer.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? normVer
+            appendCandidate("https://codeload.github.com/\(release.repo)/zip/refs/tags/\(encV)")
+            appendCandidate("https://codeload.github.com/\(release.repo)/zip/refs/tags/\(encRaw)")
+        }
+        appendCandidate("https://codeload.github.com/\(release.repo)/zip/refs/heads/main")
+        appendCandidate("https://codeload.github.com/\(release.repo)/zip/refs/heads/master")
+
+        var primaryError: Error? = nil
+        for candidate in candidates {
             do {
-                return try await downloadZipAndOpen(from: fallbackZip, isAssetAPI: false)
+                return try await downloadZipAndOpen(from: candidate.url, isAssetAPI: candidate.isAssetAPI)
             } catch {
                 if isAppCompatibilityError(error) {
                     try? FileManager.default.removeItem(at: tmpDir)
                     throw error
+                }
+                if primaryError == nil {
+                    primaryError = error
                 }
                 try resetTmpDir()
             }
@@ -670,6 +847,9 @@ public enum PluginInstaller {
             return pending
         } catch {
             try? FileManager.default.removeItem(at: tmpDir)
+            if let primaryError, isTransientAPIError(error) || error.localizedDescription.contains("no such public repository") {
+                throw primaryError
+            }
             throw error
         }
     }
@@ -688,7 +868,10 @@ public enum PluginInstaller {
             let sha: String?
         }
 
-        let skipDirectories: Set<String> = [".git", ".github", ".vscode", ".idea", "node_modules", "__MACOSX"]
+        let skipDirectories: Set<String> = [
+            ".git", ".github", ".vscode", ".idea", ".husky",
+            "node_modules", "__MACOSX", "tests", "test", "__tests__", "docs", "screenshots"
+        ]
         var latestSHA: String?
         var fetchedFileCount = 0
         let maxFiles = 96
@@ -982,6 +1165,57 @@ public enum PluginInstaller {
                 try? originData.write(to: staging.appendingPathComponent(".origin.json"), options: .atomic)
             }
         }
+
+        if let precompiled = pending.precompiled {
+            let stagedManifestData = try Data(contentsOf: staging.appendingPathComponent("plugin.json"))
+            let stagedManifest = try JSONDecoder().decode(PluginManifest.self, from: stagedManifestData)
+            guard stagedManifest.id == pending.manifest.id else {
+                throw SourceError.message("Plugin id does not match its manifest")
+            }
+            if let minVer = stagedManifest.minAppVersion, !minVer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                guard PluginInstaller.parseVersionNumbers(minVer) != nil else {
+                    throw SourceError.message("minAppVersion is invalid: \(minVer)")
+                }
+                if PluginInstaller.isNewerVersion(minVer, than: JSPluginSource.appVersion) {
+                    let pluginName = stagedManifest.name ?? stagedManifest.id
+                    throw SourceError.message(I18n.tf("%s needs MyGo Music %s or later", pluginName, minVer))
+                }
+            }
+            let relMain = (stagedManifest.main ?? "index.js").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !relMain.isEmpty, !relMain.hasPrefix("/") else {
+                throw SourceError.message("main must be a relative path in the plugin folder: \(relMain)")
+            }
+            let stagedMain = staging.appendingPathComponent(relMain).standardizedFileURL
+            let stagingPrefix = staging.standardizedFileURL.path.hasSuffix("/")
+                ? staging.standardizedFileURL.path
+                : staging.standardizedFileURL.path + "/"
+            guard stagedMain.path.hasPrefix(stagingPrefix) else {
+                throw SourceError.message("main escapes plugin directory: \(relMain)")
+            }
+
+            let hadPrevious = fm.fileExists(atPath: dest.path)
+            if hadPrevious { try fm.moveItem(at: dest, to: backup) }
+            do {
+                try fm.moveItem(at: staging, to: dest)
+            } catch {
+                if hadPrevious { try? fm.moveItem(at: backup, to: dest) }
+                throw error
+            }
+            if hadPrevious { try? fm.removeItem(at: backup) }
+
+            let destMain = dest.appendingPathComponent(relMain).standardizedFileURL
+            let cacheURL = dataRootDir
+                .appendingPathComponent(stagedManifest.id, isDirectory: true)
+                .appendingPathComponent(".transpiled-cache-v2.json")
+            PluginModuleTranspiler.writeBundleCache(
+                precompiled,
+                entryURL: destMain,
+                pluginDir: dest,
+                cacheFileURL: cacheURL
+            )
+            return try JSPluginSource(pluginDir: dest, dataRootDir: dataRootDir)
+        }
+
         let stagedPlugin = try JSPluginSource(pluginDir: staging, dataRootDir: dataRootDir)
         guard stagedPlugin.manifest.id == pending.manifest.id else {
             throw SourceError.message("Plugin id does not match its manifest")

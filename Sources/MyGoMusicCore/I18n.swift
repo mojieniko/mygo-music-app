@@ -817,6 +817,9 @@ public final class I18n: @unchecked Sendable {
         "Camera is unavailable on this device. Please return and enter the Apple TV address manually.": "当前设备摄像头不可用，请返回后手动输入 Apple TV 伴侣地址或使用局域网自动发现。",
         "Back to Manual Input": "返回手动输入",
         "No subscribed podcasts yet": "还没有订阅的播客",
-        "Subscribe to shows in your active source to listen here": "在当前音源订阅播客节目后即可在此收听"
+        "Subscribe to shows in your active source to listen here": "在当前音源订阅播客节目后即可在此收听",
+        "Install Failed": "安装失败",
+        "Selected Repository": "已选仓库",
+        "GitHub rate limit hint": "GitHub 接口触发限流，可在设置页填写 GitHub 访问令牌后重试"
     ]
 }

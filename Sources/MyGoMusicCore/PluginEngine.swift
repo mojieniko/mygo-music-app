@@ -563,7 +563,7 @@ public enum PluginModuleTranspiler {
         public let exports: Set<String>
     }
 
-    private static let transpilerCacheVersion = 6
+    private static let transpilerCacheVersion = 7
 
     // 仅在导入明确标为 TS 的模块时创建；编译环境不提供插件宿主、账户或网络接口。
     private final class TypeScriptReader {
@@ -803,22 +803,49 @@ public enum PluginModuleTranspiler {
         }
 
         let compiled = try bundleEntry(entryURL: entryURL, pluginDir: pluginDir)
-        if !currentStamps.isEmpty {
-            let bundle = CachedTranspiledBundle(
-                version: transpilerCacheVersion,
-                entryPath: entryRelPath,
-                files: currentStamps,
-                module: compiled
-            )
-            if let encoded = try? JSONEncoder().encode(bundle) {
-                try? FileManager.default.createDirectory(
-                    at: cacheFileURL.deletingLastPathComponent(),
-                    withIntermediateDirectories: true
-                )
-                try? encoded.write(to: cacheFileURL, options: .atomic)
-            }
-        }
+        writeBundleCache(
+            compiled,
+            entryURL: entryURL,
+            pluginDir: pluginDir,
+            cacheFileURL: cacheFileURL
+        )
         return compiled
+    }
+
+    /// 将已编译模块与当前目录文件指纹原子写入磁盘缓存，供安装期直接复用预编译结果
+    static func writeBundleCache(
+        _ module: TranspiledModule,
+        entryURL: URL,
+        pluginDir: URL,
+        cacheFileURL: URL
+    ) {
+        let canonicalRoot = pluginDir.standardizedFileURL.resolvingSymlinksInPath()
+        let canonicalEntry = entryURL.standardizedFileURL.resolvingSymlinksInPath()
+        guard isInsideDirectory(canonicalEntry, root: canonicalRoot) else { return }
+
+        let rootPrefix = canonicalRoot.path.hasSuffix("/") ? canonicalRoot.path : canonicalRoot.path + "/"
+        let entryRelPath: String
+        if canonicalEntry.path.hasPrefix(rootPrefix) {
+            entryRelPath = String(canonicalEntry.path.dropFirst(rootPrefix.count))
+        } else {
+            entryRelPath = canonicalEntry.lastPathComponent
+        }
+
+        let currentStamps = collectPluginFileStamps(in: canonicalRoot, rootPrefix: rootPrefix)
+        guard !currentStamps.isEmpty else { return }
+        let bundle = CachedTranspiledBundle(
+            version: transpilerCacheVersion,
+            entryPath: entryRelPath,
+            files: currentStamps,
+            module: module
+        )
+        if let encoded = try? JSONEncoder().encode(bundle) {
+            try? FileManager.default.createDirectory(
+                at: cacheFileURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try? encoded.write(to: cacheFileURL, options: .atomic)
+        }
     }
 
     private static func collectPluginFileStamps(in canonicalRoot: URL, rootPrefix: String) -> [FileStamp] {
@@ -1156,16 +1183,29 @@ public enum PluginModuleTranspiler {
         var aliasAssignments: [String] = []
         let targetExportsObj = isRoot ? "globalThis.__exports" : "__modExports"
 
-        // 先构造词法掩码保证只改写真正代码位置，避免误伤字符串和注释中的 export/import
+        // 先构造词法掩码保证只改写真正代码位置，避免误伤字符串和注释中的 export/import；
+        // 无匹配时跳过扫描，且同一源码版本下复用掩码以显著降低大体积插件转译耗时。
+        var cachedMask: LexicalMask? = nil
+        let stmtStart = #"(?:^|(?<=[;}]))[ \t]*"#
+
         func applySafeCodeRegex(_ pattern: String, transform: ([Substring], String) -> String?) {
             guard let regex = try? NSRegularExpression(pattern: pattern) else { return }
-            let mask = LexicalMask(working)
             let ns = working as NSString
             let matches = regex.matches(in: working, range: NSRange(location: 0, length: ns.length))
             guard !matches.isEmpty else { return }
 
+            let mask: LexicalMask
+            if let existing = cachedMask {
+                mask = existing
+            } else {
+                let built = LexicalMask(working)
+                cachedMask = built
+                mask = built
+            }
+
             // 从后往前替换保持偏移有效
             var result = working
+            var didModify = false
             for match in matches.reversed() {
                 guard let fullRange = Range(match.range, in: result) else { continue }
                 let charOffset = mask.charOffset(forUTF16Offset: match.range.location)
@@ -1187,15 +1227,19 @@ public enum PluginModuleTranspiler {
                 }
                 if let replacement = transform(groups, String(result[fullRange])) {
                     result.replaceSubrange(fullRange, with: replacement)
+                    didModify = true
                 }
             }
-            working = result
+            if didModify {
+                working = result
+                cachedMask = nil
+            }
         }
 
         // 1. 处理本地 import 语句（若存在打包解析器）
         if let moduleResolver {
             // 1a. import { a, b as c } from './x.js';
-            applySafeCodeRegex(#"(?ms)^[ \t]*import[ \t]+\{([^}]*)\}[ \t]+from[ \t]+['"]([^'"]+)['"][ \t]*;?"#) { groups, original in
+            applySafeCodeRegex(#"(?ms)\#(stmtStart)import[ \t]*\{([^}]*)\}[ \t]*from[ \t]*['"]([^'"]+)['"][ \t]*;?"#) { groups, original in
                 let spec = String(groups[2])
                 guard let modID = moduleResolver(spec) else { return nil }
                 let pairs = parseNamedSpecifiers(String(groups[1]))
@@ -1204,7 +1248,7 @@ public enum PluginModuleTranspiler {
             }
 
             // 1b. import * as ns from './x.js';
-            applySafeCodeRegex(#"(?m)^[ \t]*import[ \t]+\*[ \t]+as[ \t]+([A-Za-z0-9_$]+)[ \t]+from[ \t]+['"]([^'"]+)['"][ \t]*;?"#) { groups, _ in
+            applySafeCodeRegex(#"(?m)\#(stmtStart)import[ \t]*\*[ \t]+as[ \t]+([A-Za-z0-9_$]+)[ \t]+from[ \t]*['"]([^'"]+)['"][ \t]*;?"#) { groups, _ in
                 let ns = String(groups[1])
                 let spec = String(groups[2])
                 guard let modID = moduleResolver(spec) else { return nil }
@@ -1212,7 +1256,7 @@ public enum PluginModuleTranspiler {
             }
 
             // 1c. import def from './x.js';
-            applySafeCodeRegex(#"(?m)^[ \t]*import[ \t]+([A-Za-z0-9_$]+)[ \t]+from[ \t]+['"]([^'"]+)['"][ \t]*;?"#) { groups, _ in
+            applySafeCodeRegex(#"(?m)\#(stmtStart)import[ \t]+([A-Za-z0-9_$]+)[ \t]+from[ \t]*['"]([^'"]+)['"][ \t]*;?"#) { groups, _ in
                 let name = String(groups[1])
                 let spec = String(groups[2])
                 guard let modID = moduleResolver(spec) else { return nil }
@@ -1220,14 +1264,14 @@ public enum PluginModuleTranspiler {
             }
 
             // 1d. import './x.js'; (纯副作用)
-            applySafeCodeRegex(#"(?m)^[ \t]*import[ \t]+['"]([^'"]+)['"][ \t]*;?"#) { groups, _ in
+            applySafeCodeRegex(#"(?m)\#(stmtStart)import[ \t]*['"]([^'"]+)['"][ \t]*;?"#) { groups, _ in
                 let spec = String(groups[1])
                 guard let modID = moduleResolver(spec) else { return nil }
                 return "__requireLocal(\"\(modID)\");"
             }
 
             // 1e. export { a, b as c } from './x.js';
-            applySafeCodeRegex(#"(?ms)^[ \t]*export[ \t]+\{([^}]*)\}[ \t]+from[ \t]+['"]([^'"]+)['"][ \t]*;?"#) { groups, _ in
+            applySafeCodeRegex(#"(?ms)\#(stmtStart)export[ \t]*\{([^}]*)\}[ \t]*from[ \t]*['"]([^'"]+)['"][ \t]*;?"#) { groups, _ in
                 let spec = String(groups[2])
                 guard let modID = moduleResolver(spec) else { return nil }
                 let pairs = parseNamedSpecifiers(String(groups[1]))
@@ -1240,7 +1284,7 @@ public enum PluginModuleTranspiler {
             }
 
             // 1f. export * from './x.js';
-            applySafeCodeRegex(#"(?m)^[ \t]*export[ \t]+\*[ \t]+from[ \t]+['"]([^'"]+)['"][ \t]*;?"#) { groups, _ in
+            applySafeCodeRegex(#"(?m)\#(stmtStart)export[ \t]*\*[ \t]*from[ \t]*['"]([^'"]+)['"][ \t]*;?"#) { groups, _ in
                 let spec = String(groups[1])
                 guard let modID = moduleResolver(spec) else { return nil }
                 return "Object.assign(\(targetExportsObj), __requireLocal(\"\(modID)\"));"
@@ -1248,7 +1292,7 @@ public enum PluginModuleTranspiler {
         }
 
         // 2. export async function name / export function* name / export function name
-        applySafeCodeRegex(#"(?m)^[ \t]*export[ \t]+(async[ \t]+)?function(\*[ \t]*|[ \t]+)([A-Za-z0-9_$]+)"#) { groups, _ in
+        applySafeCodeRegex(#"(?m)\#(stmtStart)export[ \t]+(async[ \t]+)?function(\*[ \t]*|[ \t]+)([A-Za-z0-9_$]+)"#) { groups, _ in
             let asyncKw = groups[1].isEmpty ? "" : "async "
             let starOrSpace = String(groups[2]).contains("*") ? "* " : " "
             let name = String(groups[3])
@@ -1257,20 +1301,20 @@ public enum PluginModuleTranspiler {
         }
 
         // 3. export class Name
-        applySafeCodeRegex(#"(?m)^[ \t]*export[ \t]+class[ \t]+([A-Za-z0-9_$]+)"#) { groups, _ in
+        applySafeCodeRegex(#"(?m)\#(stmtStart)export[ \t]+class[ \t]+([A-Za-z0-9_$]+)"#) { groups, _ in
             let name = String(groups[1])
             localBindings.insert(name)
             return "class \(name)"
         }
 
         // 4. export const/let/var name = ... 或 export const { a, b } = ...
-        applySafeCodeRegex(#"(?m)^[ \t]*export[ \t]+(const|let|var)[ \t]+([A-Za-z0-9_$]+)"#) { groups, _ in
+        applySafeCodeRegex(#"(?m)\#(stmtStart)export[ \t]+(const|let|var)[ \t]+([A-Za-z0-9_$]+)"#) { groups, _ in
             let decl = String(groups[1])
             let name = String(groups[2])
             localBindings.insert(name)
             return "\(decl) \(name)"
         }
-        applySafeCodeRegex(#"(?m)^[ \t]*export[ \t]+(const|let|var)[ \t]+\{([^}]+)\}"#) { groups, _ in
+        applySafeCodeRegex(#"(?m)\#(stmtStart)export[ \t]+(const|let|var)[ \t]*\{([^}]+)\}"#) { groups, _ in
             let decl = String(groups[1])
             let inner = String(groups[2])
             for spec in parseNamedSpecifiers(inner) {
@@ -1280,7 +1324,7 @@ public enum PluginModuleTranspiler {
         }
 
         // 5. export default ...
-        applySafeCodeRegex(#"(?m)^[ \t]*export[ \t]+default[ \t]+(?:(async[ \t]+)?function(\*[ \t]*|[ \t]*)([A-Za-z0-9_$]*))"#) { groups, original in
+        applySafeCodeRegex(#"(?m)\#(stmtStart)export[ \t]+default[ \t]+(?:(async[ \t]+)?function(\*[ \t]*|[ \t]*)([A-Za-z0-9_$]*))"#) { groups, original in
             let asyncKw = groups[1].isEmpty ? "" : "async "
             let star = String(groups[2]).contains("*") ? "* " : " "
             let name = String(groups[3])
@@ -1291,19 +1335,19 @@ public enum PluginModuleTranspiler {
             }
             return "\(targetExportsObj)[\"default\"] = \(asyncKw)function\(star)"
         }
-        applySafeCodeRegex(#"(?m)^[ \t]*export[ \t]+default[ \t]+"#) { _, _ in
+        applySafeCodeRegex(#"(?m)\#(stmtStart)export[ \t]+default(?:[ \t]+|(?=[({\['"`]))"#) { _, _ in
             exports.insert("default")
             return "\(targetExportsObj)[\"default\"] = "
         }
 
-        // 6. export { a, b as c } (支持多行与尾逗号，放在 from 处理之后避免误吞 export ... from)
-        applySafeCodeRegex(#"(?ms)^[ \t]*export[ \t]*\{([^}]*)\}[ \t]*;?"#) { groups, _ in
+        // 6. export { a, b as c } (支持多行与尾逗号，放在 from 处理之后避免误吞 export ... from；替换为分号防单行压缩粘连)
+        applySafeCodeRegex(#"(?ms)\#(stmtStart)export[ \t]*\{([^}]*)\}[ \t]*;?"#) { groups, _ in
             let pairs = parseNamedSpecifiers(String(groups[1]))
             for pair in pairs {
                 exports.insert(pair.exported)
                 aliasAssignments.append("\(targetExportsObj)[\"\(pair.exported)\"] = \(pair.local);")
             }
-            return ""
+            return ";"
         }
 
         return ESMRewriteResult(code: working, exports: exports.union(localBindings), localBindings: localBindings, aliasAssignments: aliasAssignments)
@@ -1867,6 +1911,7 @@ public final class JSPluginSource: MusicSource, @unchecked Sendable {
     private var granted: Bool = false
     private var locales: [String: [String: String]] = [:]
     private var transpiled: PluginModuleTranspiler.TranspiledModule
+    var compiledModule: PluginModuleTranspiler.TranspiledModule { transpiled }
     private var context: JSContext?
 
     // 每次交互登录独占一个 JS 上下文，只有原音源能把已确认的数据写入磁盘。

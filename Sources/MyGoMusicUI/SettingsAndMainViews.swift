@@ -438,6 +438,9 @@ public struct SettingsView: View {
                     },
                     onCancel: {
                         showInstallSheet = false
+                    },
+                    onClearError: {
+                        app.installErrorMessage = nil
                     }
                 )
             }
@@ -464,6 +467,9 @@ public struct SettingsView: View {
                     },
                     onCancel: {
                         repoLinkTarget = nil
+                    },
+                    onClearError: {
+                        repoLinkError = nil
                     }
                 )
             }
@@ -571,80 +577,115 @@ private struct PluginRepoPickerSheet: View {
     let isBusy: Bool
     let onSubmit: (String) async -> Void
     let onCancel: () -> Void
+    var onClearError: () -> Void = {}
 
     private static let featuredRepos: [(repo: String, desc: String)] = [
         ("egoist/mygo-music-youtube-music", "YouTube Music 官方插件"),
+        ("xTreeRoot/mygo-music-bilibili", "哔哩哔哩插件（纯原生流，无需 ffmpeg）"),
         ("GentleM4dman/mygo-music-bilibili", "哔哩哔哩音乐插件"),
+        ("bitbyte404/mygo-music-kugou-lite", "酷狗概念版插件"),
         ("AkinoKaede/mygo-music-netease-cloud-music", "网易云音乐插件"),
         ("sogud/mygo-music-netease", "网易云音乐插件（社区分支）"),
         ("xingkaixin/mygo-music-spotify", "Spotify 插件")
     ]
 
+    private var trimmedRepo: String {
+        repoInput.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     var body: some View {
         NavigationStack {
-            Form {
-                SwiftUI.Section {
-                    TextField(I18n.t("owner/repo or URL"), text: $repoInput)
-                        .autocorrectionDisabled()
-                        #if os(iOS)
-                        .textInputAutocapitalization(.never)
-                        #endif
+            ScrollViewReader { scrollProxy in
+                Form {
+                    SwiftUI.Section {
+                        TextField(I18n.t("owner/repo or URL"), text: $repoInput)
+                            .autocorrectionDisabled()
+                            #if os(iOS)
+                            .textInputAutocapitalization(.never)
+                            #endif
+                            .mygoOnChange(of: repoInput) { _, _ in
+                                if errorMessage != nil {
+                                    onClearError()
+                                }
+                            }
 
-                    if let errorMessage, !errorMessage.isEmpty {
-                        Text(errorMessage)
-                            .font(.caption)
-                            .foregroundStyle(.red)
+                        if let errorMessage, !errorMessage.isEmpty {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Label(I18n.t("Install Failed"), systemImage: "exclamationmark.triangle.fill")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.red)
+                                Text(errorMessage)
+                                    .font(.caption)
+                                    .foregroundStyle(.red)
+                                if errorMessage.lowercased().contains("rate limit") {
+                                    Text(I18n.t("GitHub rate limit hint"))
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    } header: {
+                        Text(modeHeaderText)
+                    } footer: {
+                        Text(modeFooterText)
                     }
-                } header: {
-                    Text(modeHeaderText)
-                } footer: {
-                    Text(modeFooterText)
-                }
+                    .id("repoPickerTop")
 
-                SwiftUI.Section {
-                    if app.isLoadingCommunityPlugins && app.communityPlugins.isEmpty {
-                        HStack(spacing: 8) {
-                            ProgressView()
-                                .controlSize(.small)
-                            Text(I18n.t("Fetching community plugins…"))
-                                .font(.system(size: 13))
-                                .foregroundStyle(.secondary)
-                        }
-                    } else if !app.communityPlugins.isEmpty {
-                        ForEach(app.communityPlugins) { entry in
-                            repoOptionButton(
-                                repo: entry.repo,
-                                subtitle: entry.description,
-                                stars: entry.stars
-                            )
-                        }
-                    } else if let err = app.communityPluginsError {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(err)
-                                .font(.system(size: 12))
-                                .foregroundStyle(.secondary)
+                    SwiftUI.Section {
+                        if app.isLoadingCommunityPlugins && app.communityPlugins.isEmpty {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text(I18n.t("Fetching community plugins…"))
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(.secondary)
+                            }
+                        } else if !app.communityPlugins.isEmpty {
+                            ForEach(app.communityPlugins) { entry in
+                                repoOptionButton(
+                                    repo: entry.repo,
+                                    subtitle: entry.description,
+                                    stars: entry.stars
+                                )
+                            }
+                        } else if let err = app.communityPluginsError {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(err)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.secondary)
+                                ForEach(Self.featuredRepos, id: \.repo) { item in
+                                    repoOptionButton(repo: item.repo, subtitle: item.desc, stars: nil)
+                                }
+                            }
+                        } else {
                             ForEach(Self.featuredRepos, id: \.repo) { item in
                                 repoOptionButton(repo: item.repo, subtitle: item.desc, stars: nil)
                             }
                         }
-                    } else {
-                        ForEach(Self.featuredRepos, id: \.repo) { item in
-                            repoOptionButton(repo: item.repo, subtitle: item.desc, stars: nil)
+                    } header: {
+                        HStack {
+                            Text(I18n.t("Online Plugin Directory"))
+                            Spacer()
+                            Button {
+                                Task { await app.loadCommunityPlugins(force: true) }
+                            } label: {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.system(size: 12, weight: .semibold))
+                            }
+                            .disabled(app.isLoadingCommunityPlugins)
+                            .accessibilityLabel(I18n.t("Refresh"))
                         }
                     }
-                } header: {
-                    HStack {
-                        Text(I18n.t("Online Plugin Directory"))
-                        Spacer()
-                        Button {
-                            Task { await app.loadCommunityPlugins(force: true) }
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 12, weight: .semibold))
-                        }
-                        .disabled(app.isLoadingCommunityPlugins)
-                        .accessibilityLabel(I18n.t("Refresh"))
+                }
+                .mygoOnChange(of: errorMessage) { _, newValue in
+                    guard let newValue, !newValue.isEmpty else { return }
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        scrollProxy.scrollTo("repoPickerTop", anchor: .top)
                     }
+                }
+                .safeAreaInset(edge: .bottom) {
+                    bottomActionBar
                 }
             }
             .navigationTitle(mode.title)
@@ -660,12 +701,85 @@ private struct PluginRepoPickerSheet: View {
                             let target = repoInput
                             Task { await onSubmit(target) }
                         }
-                        .disabled(repoInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(trimmedRepo.isEmpty)
                     }
                 }
             }
             .task {
                 await app.loadCommunityPlugins()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var bottomActionBar: some View {
+        let hasError = !(errorMessage?.isEmpty ?? true)
+        if hasError || !trimmedRepo.isEmpty || isBusy {
+            VStack(spacing: 8) {
+                if let errorMessage, !errorMessage.isEmpty {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.red)
+                            Text(I18n.t("Install Failed"))
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundStyle(.red)
+                            Spacer()
+                        }
+                        Text(errorMessage)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.primary)
+                            .lineLimit(3)
+                        if errorMessage.lowercased().contains("rate limit") {
+                            Text(I18n.t("GitHub rate limit hint"))
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(Color.red.opacity(0.28), lineWidth: 1)
+                    )
+                }
+
+                if !trimmedRepo.isEmpty || isBusy {
+                    Button {
+                        let target = repoInput
+                        Task { await onSubmit(target) }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if isBusy {
+                                ProgressView()
+                                    .tint(.white)
+                                    .controlSize(.small)
+                                Text(I18n.t("Installing…"))
+                            } else {
+                                Text("\(mode.confirmTitle) · \(trimmedRepo)")
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                        }
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(MyGoTheme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isBusy || trimmedRepo.isEmpty)
+                    .accessibilityLabel(isBusy ? I18n.t("Installing…") : "\(mode.confirmTitle) \(trimmedRepo)")
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .padding(.bottom, 12)
+            .background(.ultraThinMaterial)
+            .overlay(alignment: .top) {
+                Divider()
             }
         }
     }
@@ -680,7 +794,7 @@ private struct PluginRepoPickerSheet: View {
     private var modeFooterText: String {
         switch mode {
         case .install:
-            return "例如: egoist/mygo-music-youtube-music 或 GentleM4dman/mygo-music-bilibili"
+            return "例如: xTreeRoot/mygo-music-bilibili 或 GentleM4dman/mygo-music-bilibili"
         case .link:
             return I18n.t("Link a GitHub repository (owner/repo) to enable one-tap online updates for this plugin.")
         }
@@ -690,15 +804,22 @@ private struct PluginRepoPickerSheet: View {
         let alreadyLinked = app.pluginOrigins.values.contains {
             $0.repo.caseInsensitiveCompare(repo) == .orderedSame
         }
+        let isSelected = !trimmedRepo.isEmpty && trimmedRepo.caseInsensitiveCompare(repo) == .orderedSame
         return Button {
             repoInput = repo
+            if errorMessage != nil {
+                onClearError()
+            }
+            #if os(iOS)
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            #endif
         } label: {
             HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(repo)
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(isSelected ? MyGoTheme.accent : .primary)
                         if alreadyLinked {
                             Text(I18n.t("Installed"))
                                 .font(.system(size: 10, weight: .semibold))
@@ -716,13 +837,22 @@ private struct PluginRepoPickerSheet: View {
                     }
                 }
                 Spacer()
-                if let stars, stars > 0 {
-                    Label("\(stars)", systemImage: "star.fill")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    if let stars, stars > 0 {
+                        Label("\(stars)", systemImage: "star.fill")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+                    if isSelected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 16))
+                            .foregroundStyle(MyGoTheme.accent)
+                            .accessibilityLabel(I18n.t("Selected Repository"))
+                    }
                 }
             }
         }
+        .listRowBackground(isSelected ? MyGoTheme.accent.opacity(0.10) : nil)
     }
 }
 

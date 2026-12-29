@@ -59,14 +59,14 @@
 ### Apple TV（tvOS 17+ · 客厅大屏原生体验）
 
 <p align="center">
-  <img src="./docs/screenshots/tvos-topshelf.jpg" width="410" alt="Apple TV 纯净 4K Top Shelf 壁纸">
-  <img src="./docs/screenshots/tvos-artist.jpg" width="410" alt="Apple TV 1:1 右翼无缝融景歌手页">
+  <img src="./docs/screenshots/tvos-home.jpg" width="410" alt="Apple TV 客厅大屏首页">
+  <img src="./docs/screenshots/tvos-player.jpg" width="410" alt="Apple TV 大封面播放页">
 </p>
 <p align="center">
-  <img src="./docs/screenshots/tvos-player.jpg" width="410" alt="Apple TV 正在播放与无损信号路径">
-  <img src="./docs/screenshots/tvos-album.jpg" width="410" alt="Apple TV 无框悬浮专辑详情页">
+  <img src="./docs/screenshots/tvos-lyrics.jpg" width="410" alt="Apple TV 双语同步歌词页">
+  <img src="./docs/screenshots/tvos-stage.jpg" width="410" alt="Apple TV 全屏流光律动舞台">
 </p>
-<p align="center"><sub>Apple TV（tvOS 17+）· 纯净 4K 静态 Top Shelf 壁纸、1:1 右翼无缝融景歌手页、无损 / Hi-Res Lossless 音频徽标与去框通透专辑详情页</sub></p>
+<p align="center"><sub>Apple TV（tvOS 17+）· 原生 10-Foot 客厅首页与专辑墙、居中大封面播放页、双语同步歌词与全屏流光律动舞台</sub></p>
 
 ## 核心特性
 

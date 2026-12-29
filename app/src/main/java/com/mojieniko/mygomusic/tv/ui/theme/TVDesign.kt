@@ -1,6 +1,7 @@
 package com.mojieniko.mygomusic.tv.ui.theme
 
 import androidx.compose.material3.Typography
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.PlatformTextStyle
@@ -14,6 +15,11 @@ import com.mojieniko.mygomusic.tv.R
 import com.mojieniko.mygomusic.tv.core.lyrics.BackdropRGBColor
 import com.mojieniko.mygomusic.tv.core.model.AccentColorPreset
 import kotlin.math.max
+
+/**
+ * 低端设备减负动效开关，从 `TVMainRootScreen` 向下透传给背景模糊、离屏遮罩、黑胶旋转、动态音柱与律动粒子。
+ */
+val LocalReducedEffects = compositionLocalOf { false }
 
 /**
  * 10-Foot 客厅设计常量（Android TV 960×540 dp 基准，对照 Apple tvOS `TVDesign` 1920×1080 pt）。

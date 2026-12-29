@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -362,49 +363,47 @@ fun SearchScreen(
         } else {
             val tracks = result.tracks.orEmpty()
             if (tracks.isNotEmpty()) {
-                item {
-                    Column(
+                itemsIndexed(
+                    tracks.chunked(2),
+                    key = { rIdx, pair -> "sr-tr-$rIdx-${pair.first().compositeKey}" }
+                ) { rIdx, pair ->
+                    Row(
                         modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        tracks.chunked(2).forEachIndexed { rIdx, pair ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                pair.forEachIndexed { cIdx, tr ->
-                                    val idx = rIdx * 2 + cIdx
-                                    Box(modifier = Modifier.weight(1f)) {
-                                        TVTrackRow(
-                                            track = tr,
-                                            isCurrent = tr.compositeKey == currentTrack?.compositeKey,
-                                            isPlaying = isPlaying,
-                                            isLiked = likedMap[tr.compositeKey] == true,
-                                            accent = accent,
-                                            onLongClick = { menuTarget = tracks to idx }
-                                        ) {
-                                            appState.player.playQueue(tracks, idx)
-                                            onOpenNowPlaying()
-                                        }
-                                    }
+                        pair.forEachIndexed { cIdx, tr ->
+                            val idx = rIdx * 2 + cIdx
+                            Box(modifier = Modifier.weight(1f)) {
+                                TVTrackRow(
+                                    track = tr,
+                                    isCurrent = tr.compositeKey == currentTrack?.compositeKey,
+                                    isPlaying = isPlaying,
+                                    isLiked = likedMap[tr.compositeKey] == true,
+                                    accent = accent,
+                                    onLongClick = { menuTarget = tracks to idx }
+                                ) {
+                                    appState.player.playQueue(tracks, idx)
+                                    onOpenNowPlaying()
                                 }
-                                if (pair.size == 1) Spacer(Modifier.weight(1f))
                             }
                         }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
             val albums = result.albums.orEmpty()
             if (albums.isNotEmpty()) {
-                item {
-                    Column(
+                itemsIndexed(
+                    albums.chunked(5),
+                    key = { rIdx, row -> "sr-alb-$rIdx-${row.first().id}" }
+                ) { _, row ->
+                    Row(
                         modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
-                        verticalArrangement = Arrangement.spacedBy(18.dp)
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        albums.chunked(5).forEach { row ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                                row.forEach { a ->
-                                    TVPosterCard(a.name, a.artistNames, a.imageUrl, size = 160.dp) {
-                                        onNavigate(TVRoute.AlbumDetail(a))
-                                    }
-                                }
+                        row.forEach { a ->
+                            TVPosterCard(a.name, a.artistNames, a.imageUrl, size = 158.dp) {
+                                onNavigate(TVRoute.AlbumDetail(a))
                             }
                         }
                     }
@@ -412,18 +411,17 @@ fun SearchScreen(
             }
             val artists = result.artists.orEmpty()
             if (artists.isNotEmpty()) {
-                item {
-                    Column(
+                itemsIndexed(
+                    artists.chunked(5),
+                    key = { rIdx, row -> "sr-art-$rIdx-${row.first().id}" }
+                ) { _, row ->
+                    Row(
                         modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
-                        verticalArrangement = Arrangement.spacedBy(18.dp)
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        artists.chunked(5).forEach { row ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                                row.forEach { ar ->
-                                    TVPosterCard(ar.name, null, ar.imageUrl, size = TVDesign.ArtistCardSize, circular = true) {
-                                        onNavigate(TVRoute.ArtistDetail(ar))
-                                    }
-                                }
+                        row.forEach { ar ->
+                            TVPosterCard(ar.name, null, ar.imageUrl, size = TVDesign.ArtistCardSize, circular = true) {
+                                onNavigate(TVRoute.ArtistDetail(ar))
                             }
                         }
                     }
@@ -431,18 +429,17 @@ fun SearchScreen(
             }
             val playlists = result.playlists.orEmpty()
             if (playlists.isNotEmpty()) {
-                item {
-                    Column(
+                itemsIndexed(
+                    playlists.chunked(5),
+                    key = { rIdx, row -> "sr-pl-$rIdx-${row.first().id}" }
+                ) { _, row ->
+                    Row(
                         modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
-                        verticalArrangement = Arrangement.spacedBy(18.dp)
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        playlists.chunked(5).forEach { row ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                                row.forEach { pl ->
-                                    TVPosterCard(pl.name, pl.owner, pl.imageUrl, size = 160.dp) {
-                                        onNavigate(TVRoute.PlaylistDetail(pl))
-                                    }
-                                }
+                        row.forEach { pl ->
+                            TVPosterCard(pl.name, pl.owner, pl.imageUrl, size = 158.dp) {
+                                onNavigate(TVRoute.PlaylistDetail(pl))
                             }
                         }
                     }
@@ -450,18 +447,17 @@ fun SearchScreen(
             }
             val shows = result.shows.orEmpty()
             if (shows.isNotEmpty()) {
-                item {
-                    Column(
+                itemsIndexed(
+                    shows.chunked(5),
+                    key = { rIdx, row -> "sr-sh-$rIdx-${row.first().id}" }
+                ) { _, row ->
+                    Row(
                         modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
-                        verticalArrangement = Arrangement.spacedBy(18.dp)
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        shows.chunked(5).forEach { row ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                                row.forEach { sh ->
-                                    TVPosterCard(sh.name, sh.publisher, sh.imageUrl, size = 160.dp) {
-                                        onNavigate(TVRoute.ShowDetail(sh))
-                                    }
-                                }
+                        row.forEach { sh ->
+                            TVPosterCard(sh.name, sh.publisher, sh.imageUrl, size = 158.dp) {
+                                onNavigate(TVRoute.ShowDetail(sh))
                             }
                         }
                     }

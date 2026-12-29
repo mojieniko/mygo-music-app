@@ -8,9 +8,15 @@ import com.mojieniko.mygomusic.tv.core.network.DualOkHttpFactory
 import com.mojieniko.mygomusic.tv.core.player.PlayerEngine
 import com.mojieniko.mygomusic.tv.core.plugin.PluginModuleTranspiler
 import com.mojieniko.mygomusic.tv.core.state.AppState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.io.File
 
 class MyGoTVApp : Application() {
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     lateinit var localSource: LocalMusicSource
         private set
     lateinit var playerEngine: PlayerEngine
@@ -52,7 +58,9 @@ class MyGoTVApp : Application() {
 
         nsdService = TVCompanionNsdService(this)
         companionServer = TVCompanionServer(appState, nsdService)
-        companionServer.start(preferredPort = 8790)
+        appScope.launch {
+            companionServer.start(preferredPort = 8790)
+        }
     }
 
     override fun onTerminate() {

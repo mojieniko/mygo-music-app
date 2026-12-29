@@ -102,6 +102,27 @@ object PluginInstaller {
         }
     }
 
+    suspend fun fetchLatestReleaseVersion(
+        repoInput: String,
+        client: OkHttpClient = DualOkHttpFactory.externalFollowRedirectClient,
+        githubToken: String = ""
+    ): String? = withContext(Dispatchers.IO) {
+        val repo = runCatching { parseRepo(repoInput) }.getOrNull() ?: return@withContext null
+        val relReq = Request.Builder()
+            .url("https://api.github.com/repos/$repo/releases/latest")
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "mygo-music-android-tv/0.1")
+            .apply { if (githubToken.isNotBlank()) header("Authorization", "Bearer $githubToken") }
+            .build()
+        runCatching {
+            client.newCall(relReq).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val obj = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
+                obj["tag_name"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() && it != "null" }
+            }
+        }.getOrNull()
+    }
+
     suspend fun installFromGitHub(
         repoInput: String,
         pluginsDir: File,

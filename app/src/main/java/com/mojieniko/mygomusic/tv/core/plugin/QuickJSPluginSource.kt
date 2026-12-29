@@ -1,3 +1,5 @@
+@file:OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+
 package com.mojieniko.mygomusic.tv.core.plugin
 
 import android.os.Build
@@ -64,7 +66,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.URI
 import java.net.URLDecoder
-import java.util.Base64
+import kotlin.io.encoding.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
@@ -393,22 +395,22 @@ class QuickJSPluginSource(
                 if (code > 0xFF) throw IllegalArgumentException("btoa: character out of Latin1 range")
                 code.toByte()
             }
-            Base64.getEncoder().encodeToString(bytes)
+            Base64.Default.encode(bytes)
         }
         qjs.bindFn("__nativeAtob") { args ->
             val raw = args.getOrNull(0)?.toString().orEmpty().filterNot { it.isWhitespace() }
-            val bytes = Base64.getDecoder().decode(raw)
+            val bytes = Base64.Default.decode(raw)
             String(bytes, Charsets.ISO_8859_1)
         }
         qjs.bindFn("__nativeTextEncodeB64") { args ->
             val s = args.getOrNull(0)?.toString().orEmpty()
-            Base64.getEncoder().encodeToString(s.toByteArray(Charsets.UTF_8))
+            Base64.Default.encode(s.toByteArray(Charsets.UTF_8))
         }
         qjs.bindFn("__nativeTextDecodeB64") { args ->
-            val b64 = args.getOrNull(0)?.toString().orEmpty()
+            val b64 = args.getOrNull(0)?.toString().orEmpty().filterNot { it.isWhitespace() }
             val label = args.getOrNull(1)?.toString().orEmpty()
             val fatal = args.getOrNull(2) as? Boolean ?: false
-            val bytes = Base64.getDecoder().decode(b64)
+            val bytes = Base64.Default.decode(b64)
             PluginHTTPUtilities.decodeWithLabel(bytes, label, fatal)
         }
         qjs.bindFn("__nativeAbortFetch") { args ->
@@ -496,7 +498,7 @@ class QuickJSPluginSource(
             }
 
             val body = if (method == "GET" || method == "HEAD") null else when {
-                bodyB64 != null -> Base64.getDecoder().decode(bodyB64)
+                bodyB64 != null -> Base64.Default.decode(bodyB64.filterNot { it.isWhitespace() })
                     .toRequestBody(contentTypeHeader?.toMediaTypeOrNull())
                 bodyStr != null -> bodyStr.toByteArray(Charsets.UTF_8)
                     .toRequestBody(contentTypeHeader?.toMediaTypeOrNull())

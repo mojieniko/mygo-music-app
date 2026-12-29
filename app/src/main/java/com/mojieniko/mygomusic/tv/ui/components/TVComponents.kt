@@ -3,9 +3,14 @@ package com.mojieniko.mygomusic.tv.ui.components
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -91,8 +96,11 @@ import com.mojieniko.mygomusic.tv.core.model.AudioSignalPathInfo
 import com.mojieniko.mygomusic.tv.core.model.I18n
 import com.mojieniko.mygomusic.tv.core.model.StreamInfo
 import com.mojieniko.mygomusic.tv.core.model.Track
+import com.mojieniko.mygomusic.tv.ui.theme.LocalReducedEffects
 import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
 import com.mojieniko.mygomusic.tv.ui.theme.TVIcons
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 
 /**
  * 订阅封面主色与 40×40 模糊底图：缓存未命中时自动后台拉取解码，完成后毫秒级驱动 UI 刷新。
@@ -112,12 +120,13 @@ fun rememberArtworkBackdropData(artworkUrl: String?): Pair<BackdropRGBColor?, Bi
 }
 
 /**
- * 通用上下边缘柔和渐隐遮罩（兼容 Android 7.1.2 与 Android 9）。
+ * 通用上下边缘柔和渐隐遮罩（兼容 Android 7.1.2 与 Android 9）；`enabled = false` 时跳过离屏合成。
  */
 fun Modifier.fadingVerticalEdges(
     topFraction: Float = 0.08f,
-    bottomFraction: Float = 0.14f
-): Modifier = this
+    bottomFraction: Float = 0.14f,
+    enabled: Boolean = true
+): Modifier = if (!enabled) this else this
     .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
     .drawWithContent {
         drawContent()
@@ -145,6 +154,7 @@ fun TVAmbientBackdrop(
     intensity: Float = 1f,
     modifier: Modifier = Modifier
 ) {
+    val reducedEffects = LocalReducedEffects.current
     val baseAccent = TVDesign.accentColor(accentPreset)
     val (rgb, blurredBitmap) = rememberArtworkBackdropData(artworkUrl)
     val (targetPrimary, targetSecondary) = remember(rgb, baseAccent) {
@@ -158,7 +168,9 @@ fun TVAmbientBackdrop(
     }
     val primary by animateColorAsState(targetPrimary, tween(700), label = "bgPrimary")
     val secondary by animateColorAsState(targetSecondary, tween(700), label = "bgSecondary")
-    val blurredImage = remember(blurredBitmap) { blurredBitmap?.takeIf { !it.isRecycled }?.asImageBitmap() }
+    val blurredImage = remember(blurredBitmap, reducedEffects) {
+        if (reducedEffects) null else blurredBitmap?.takeIf { !it.isRecycled }?.asImageBitmap()
+    }
 
     Box(modifier = modifier.fillMaxSize().background(TVDesign.DeepBackground)) {
         if (blurredImage != null) {
@@ -521,6 +533,7 @@ fun TVGradientPosterCard(
     subtitle: String? = null,
     tag: String = "",
     icon: ImageVector = TVIcons.MusicNote,
+    paletteIndex: Int? = null,
     size: Dp = TVDesign.AlbumCardSize,
     onClick: () -> Unit
 ) {
@@ -531,7 +544,10 @@ fun TVGradientPosterCard(
         label = "gradScale"
     )
     val textOffsetY by animateDpAsState(if (focused) 6.dp else 0.dp, spring(dampingRatio = 0.82f), label = "gradTextY")
-    val (c1, c2) = remember(title) { TVDesign.ThemePalettes[TVDesign.stablePaletteIndex(title)] }
+    val (c1, c2) = remember(title, paletteIndex) {
+        val idx = (paletteIndex ?: TVDesign.stablePaletteIndex(title)).mod(TVDesign.ThemePalettes.size)
+        TVDesign.ThemePalettes[idx]
+    }
     val shape = RoundedCornerShape(TVDesign.CardCornerRadius)
     val isRadio = tag == "FM"
 
@@ -666,6 +682,51 @@ fun TVGradientPosterCard(
     }
 }
 
+/**
+ * 轻量化三柱动态音律波形（低端减负模式下自动退化为静态图标）。
+ */
+@Composable
+fun TVEqualizerBars(color: Color, modifier: Modifier = Modifier) {
+    if (LocalReducedEffects.current) {
+        Icon(TVIcons.Waveform, contentDescription = null, tint = color, modifier = modifier)
+        return
+    }
+    val transition = rememberInfiniteTransition(label = "eqBars")
+    val h1 by transition.animateFloat(
+        initialValue = 0.28f,
+        targetValue = 0.96f,
+        animationSpec = infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse),
+        label = "eq1"
+    )
+    val h2 by transition.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 0.30f,
+        animationSpec = infiniteRepeatable(tween(520, easing = LinearEasing), RepeatMode.Reverse),
+        label = "eq2"
+    )
+    val h3 by transition.animateFloat(
+        initialValue = 0.38f,
+        targetValue = 0.84f,
+        animationSpec = infiniteRepeatable(tween(370, easing = LinearEasing), RepeatMode.Reverse),
+        label = "eq3"
+    )
+    Canvas(modifier = modifier) {
+        val barW = size.width * 0.22f
+        val gap = (size.width - barW * 3f) / 2f
+        val heights = floatArrayOf(h1, h2, h3)
+        val r = barW / 2f
+        for (i in 0..2) {
+            val bh = (size.height * heights[i]).coerceAtLeast(barW)
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(i * (barW + gap), size.height - bh),
+                size = androidx.compose.ui.geometry.Size(barW, bh),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r)
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TVTrackRow(
@@ -734,12 +795,19 @@ fun TVTrackRow(
         if (index != null) {
             Box(modifier = Modifier.width(21.dp), contentAlignment = Alignment.Center) {
                 if (isCurrent && !showArtwork) {
-                    Icon(
-                        if (isPlaying) TVIcons.Waveform else TVIcons.PauseFill,
-                        contentDescription = null,
-                        tint = if (focused) Color.Black else accent,
-                        modifier = Modifier.size(12.dp)
-                    )
+                    if (isPlaying) {
+                        TVEqualizerBars(
+                            color = if (focused) Color.Black else accent,
+                            modifier = Modifier.size(11.dp)
+                        )
+                    } else {
+                        Icon(
+                            TVIcons.PauseFill,
+                            contentDescription = null,
+                            tint = if (focused) Color.Black else accent,
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
                 } else {
                     Text(
                         "${index + 1}",
@@ -761,12 +829,16 @@ fun TVTrackRow(
                             .background(Color.Black.copy(alpha = 0.45f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            if (isPlaying) TVIcons.Waveform else TVIcons.PauseFill,
-                            contentDescription = null,
-                            tint = accent,
-                            modifier = Modifier.size(14.dp)
-                        )
+                        if (isPlaying) {
+                            TVEqualizerBars(color = accent, modifier = Modifier.size(13.dp))
+                        } else {
+                            Icon(
+                                TVIcons.PauseFill,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -891,14 +963,15 @@ fun TVSectionSeeAllButton(
 /**
  * 解码插件传入的 `data:image/...;base64,...` 二维码图片字节（纯 JVM 可测）。
  */
+@OptIn(ExperimentalEncodingApi::class)
 fun decodeQRCodeDataUri(content: String): ByteArray? {
     val trimmed = content.trim()
     if (!trimmed.startsWith("data:image/", ignoreCase = true)) return null
     val comma = trimmed.indexOf(',')
     if (comma <= 0 || comma >= trimmed.lastIndex) return null
-    val b64 = trimmed.substring(comma + 1).trim()
+    val b64 = trimmed.substring(comma + 1).replace(Regex("\\s+"), "")
     if (b64.isEmpty()) return null
-    return runCatching { java.util.Base64.getMimeDecoder().decode(b64) }.getOrNull()
+    return runCatching { Base64.Default.decode(b64) }.getOrNull()
         ?.takeIf { it.isNotEmpty() }
 }
 

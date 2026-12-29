@@ -788,54 +788,55 @@ fun ArtistDetailScreen(
                         onAction = { showAllTracks = !showAllTracks }
                     )
                 }
-                item {
-                    Column(
+                itemsIndexed(
+                    visibleTracks.chunked(2),
+                    key = { rIdx, pair -> "ar-tr-$rIdx-${pair.first().compositeKey}" }
+                ) { rIdx, pair ->
+                    Row(
                         modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        visibleTracks.chunked(2).forEachIndexed { rIdx, pair ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                pair.forEachIndexed { cIdx, tr ->
-                                    val idx = rIdx * 2 + cIdx
-                                    Box(modifier = Modifier.weight(1f)) {
-                                        TVTrackRow(
-                                            track = tr,
-                                            index = idx,
-                                            isCurrent = tr.compositeKey == currentTrack?.compositeKey,
-                                            isPlaying = isPlaying,
-                                            isLiked = likedMap[tr.compositeKey] == true,
-                                            accent = accent,
-                                            onLongClick = { menuTarget = idx }
-                                        ) {
-                                            appState.player.playQueue(tracks, idx)
-                                            onOpenNowPlaying()
-                                        }
-                                    }
+                        pair.forEachIndexed { cIdx, tr ->
+                            val idx = rIdx * 2 + cIdx
+                            Box(modifier = Modifier.weight(1f)) {
+                                TVTrackRow(
+                                    track = tr,
+                                    index = idx,
+                                    isCurrent = tr.compositeKey == currentTrack?.compositeKey,
+                                    isPlaying = isPlaying,
+                                    isLiked = likedMap[tr.compositeKey] == true,
+                                    accent = accent,
+                                    onLongClick = { menuTarget = idx }
+                                ) {
+                                    appState.player.playQueue(tracks, idx)
+                                    onOpenNowPlaying()
                                 }
-                                if (pair.size == 1) Spacer(Modifier.weight(1f))
                             }
                         }
-                        if (showAllTracks && hasMoreTracks) {
-                            Box(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
-                                TVActionPillButton(
-                                    title = if (isLoadingMore) I18n.t("Loading…") else I18n.t("Load More"),
-                                    prominent = false,
-                                    accent = accent
-                                ) {
-                                    if (!isLoadingMore) {
-                                        scope.launch {
-                                            isLoadingMore = true
-                                            val (more, stillMore) = appState.loadMoreArtistTracks(displayArtist.name, sourceId, searchOffset)
-                                            val seen = tracks.map { it.compositeKey }.toHashSet()
-                                            val appended = more.filter { seen.add(it.compositeKey) }
-                                            if (appended.isNotEmpty()) {
-                                                page = page?.copy(tracks = tracks + appended)
-                                                appState.checkLikes(appended)
-                                            }
-                                            searchOffset += more.size
-                                            hasMoreTracks = stillMore && more.isNotEmpty()
-                                            isLoadingMore = false
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+                if (showAllTracks && hasMoreTracks) {
+                    item(key = "ar-load-more") {
+                        Box(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+                            TVActionPillButton(
+                                title = if (isLoadingMore) I18n.t("Loading…") else I18n.t("Load More"),
+                                prominent = false,
+                                accent = accent
+                            ) {
+                                if (!isLoadingMore) {
+                                    scope.launch {
+                                        isLoadingMore = true
+                                        val (more, stillMore) = appState.loadMoreArtistTracks(displayArtist.name, sourceId, searchOffset)
+                                        val seen = tracks.map { it.compositeKey }.toHashSet()
+                                        val appended = more.filter { seen.add(it.compositeKey) }
+                                        if (appended.isNotEmpty()) {
+                                            page = page?.copy(tracks = tracks + appended)
+                                            appState.checkLikes(appended)
                                         }
+                                        searchOffset += more.size
+                                        hasMoreTracks = stillMore && more.isNotEmpty()
+                                        isLoadingMore = false
                                     }
                                 }
                             }
@@ -1245,20 +1246,134 @@ fun BrowsePageDetailScreen(
                 }
             } else {
                 sections.forEachIndexed { idx, sec ->
-                    item(key = "bp-$idx-${sec.title.orEmpty()}") {
-                        BrowseSectionBlock(
-                            section = sec,
-                            currentTrackKey = currentTrack?.compositeKey,
-                            isPlaying = isPlaying,
-                            accent = accent,
-                            likedKeys = likedMap,
-                            onTrackLongClick = { list, i -> menuTrack = list to i },
-                            onPlayTracks = { list, i ->
-                                appState.player.playQueue(list, i)
-                                onOpenNowPlaying()
-                            },
-                            onNavigate = onNavigate
-                        )
+                    val hasGridContent = !sec.playlists.isNullOrEmpty() || !sec.albums.isNullOrEmpty() ||
+                        !sec.artists.isNullOrEmpty() || !sec.links.isNullOrEmpty()
+                    if (!hasGridContent) {
+                        item(key = "bp-$idx-${sec.title.orEmpty()}") {
+                            BrowseSectionBlock(
+                                section = sec,
+                                currentTrackKey = currentTrack?.compositeKey,
+                                isPlaying = isPlaying,
+                                accent = accent,
+                                likedKeys = likedMap,
+                                onTrackLongClick = { list, i -> menuTrack = list to i },
+                                onPlayTracks = { list, i ->
+                                    appState.player.playQueue(list, i)
+                                    onOpenNowPlaying()
+                                },
+                                onNavigate = onNavigate
+                            )
+                        }
+                    } else {
+                        if (!sec.title.isNullOrBlank()) {
+                            item(key = "bp-hdr-$idx-${sec.title.orEmpty()}") {
+                                TVSectionHeader(title = sec.title, subtitle = sec.subtitle)
+                            }
+                        }
+                        sec.playlists?.takeIf { it.isNotEmpty() }?.chunked(5)?.forEachIndexed { rIdx, row ->
+                            item(key = "bp-pl-$idx-$rIdx-${row.first().id}") {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    row.forEach { pl ->
+                                        TVPosterCard(pl.name, pl.owner, pl.imageUrl, size = 158.dp) {
+                                            onNavigate(TVRoute.PlaylistDetail(pl))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        sec.albums?.takeIf { it.isNotEmpty() }?.chunked(5)?.forEachIndexed { rIdx, row ->
+                            item(key = "bp-alb-$idx-$rIdx-${row.first().id}") {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    row.forEach { alb ->
+                                        TVPosterCard(alb.name, alb.artistNames, alb.imageUrl, size = 158.dp) {
+                                            onNavigate(TVRoute.AlbumDetail(alb))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        sec.artists?.takeIf { it.isNotEmpty() }?.chunked(5)?.forEachIndexed { rIdx, row ->
+                            item(key = "bp-art-$idx-$rIdx-${row.first().id}") {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    row.forEach { art ->
+                                        TVPosterCard(art.name, null, art.imageUrl, size = 148.dp, circular = true) {
+                                            onNavigate(TVRoute.ArtistDetail(art))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        sec.links?.takeIf { it.isNotEmpty() }?.chunked(5)?.forEachIndexed { rIdx, row ->
+                            item(key = "bp-lnk-$idx-$rIdx-${row.first().page}-${row.first().title}") {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    row.forEach { link ->
+                                        val openLink = {
+                                            if (link.page.isNotBlank()) {
+                                                onNavigate(TVRoute.BrowsePage(link.page, link.title))
+                                            }
+                                        }
+                                        if (!link.imageUrl.isNullOrBlank()) {
+                                            TVPosterCard(link.title, link.subtitle, link.imageUrl, size = 158.dp, onClick = openLink)
+                                        } else {
+                                            val spec = remember(link.title, link.subtitle) {
+                                                TVIcons.resolveThemeArtwork(link.title, link.subtitle)
+                                            }
+                                            com.mojieniko.mygomusic.tv.ui.components.TVGradientPosterCard(
+                                                title = link.title,
+                                                subtitle = link.subtitle,
+                                                tag = spec.tag,
+                                                icon = spec.icon,
+                                                paletteIndex = spec.paletteIndex,
+                                                size = 158.dp,
+                                                onClick = openLink
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        sec.tracks?.takeIf { it.isNotEmpty() }?.let { list ->
+                            itemsIndexed(
+                                list.chunked(2),
+                                key = { rIdx, pair -> "bp-tr-$idx-$rIdx-${pair.first().compositeKey}" }
+                            ) { rIdx, pair ->
+                                Row(
+                                    modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    pair.forEachIndexed { cIdx, tr ->
+                                        val realIdx = rIdx * 2 + cIdx
+                                        Box(modifier = Modifier.weight(1f)) {
+                                            TVTrackRow(
+                                                track = tr,
+                                                isCurrent = tr.compositeKey == currentTrack?.compositeKey,
+                                                isPlaying = isPlaying,
+                                                isLiked = likedMap[tr.compositeKey] == true,
+                                                accent = accent,
+                                                onLongClick = { menuTrack = list to realIdx },
+                                                onClick = {
+                                                    appState.player.playQueue(list, realIdx)
+                                                    onOpenNowPlaying()
+                                                }
+                                            )
+                                        }
+                                    }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1480,7 +1595,7 @@ private fun SimpleCollectionDetail(
                         Text("· ${tracks.size}", color = Color.White.copy(alpha = 0.52f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     }
                 }
-                itemsIndexed(tracks) { idx, tr ->
+                itemsIndexed(tracks, key = { idx, tr -> "col-$idx-${tr.compositeKey}" }) { idx, tr ->
                     TVTrackRow(
                         track = tr,
                         index = idx,

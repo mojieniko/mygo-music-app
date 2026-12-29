@@ -3,6 +3,7 @@ package com.mojieniko.mygomusic.tv.core.player
 import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -42,10 +43,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -81,6 +85,8 @@ class PlayerEngine(
         )
     }
 
+    @Volatile
+    private var playerInitialized = false
     val exoPlayer: ExoPlayer by lazy {
         val okHttpFactory = OkHttpDataSource.Factory(DualOkHttpFactory.externalFollowRedirectClient)
         val resolvingFactory = ResolvingDataSource.Factory(okHttpFactory) { dataSpec ->
@@ -119,6 +125,7 @@ class PlayerEngine(
             .apply {
                 addListener(playerListener)
                 addAnalyticsListener(analyticsListener)
+                playerInitialized = true
             }
     }
 
@@ -176,6 +183,9 @@ class PlayerEngine(
     private var prefetchedOrderIndex: Int = -1
     private var prefetchedTrack: Track? = null
     private var prefetchedStream: StreamInfo? = null
+    private var pendingRestoreSeekSec: Double? = null
+    private var retriedTrackKey: String? = null
+    private var lastKnownPosSec: Double = 0.0
     private var smoothedRhythm = AudioRhythmState.idle
     private var lastRhythmNs = 0L
 
@@ -184,25 +194,18 @@ class PlayerEngine(
 
     init {
         scope.launch {
-            while (true) {
-                // 延迟后再读取 exoPlayer，确保所有监听器属性初始化完成且不阻塞冷启动
-                delay(250)
-                val state = exoPlayer.playbackState
-                val playing = exoPlayer.isPlaying
-                if (_isPlaying.value != playing) {
-                    _isPlaying.value = playing
-                }
-                if (playing || state == Player.STATE_READY || state == Player.STATE_ENDED || state == Player.STATE_IDLE) {
-                    if (_isLoading.value) _isLoading.value = false
-                }
-                if (playing) {
+            _isPlaying.collectLatest { playing ->
+                if (!playing) return@collectLatest
+                while (isActive && playerInitialized) {
                     val pos = exoPlayer.currentPosition / 1000.0
                     _positionSec.value = pos
+                    lastKnownPosSec = pos
                     val dur = exoPlayer.duration
                     val durSec = if (dur > 0 && dur != C.TIME_UNSET) {
                         (dur / 1000.0).also { _durationSec.value = it }
                     } else _durationSec.value
                     maybePrefetchNext(pos, durSec)
+                    delay(250)
                 }
             }
         }
@@ -217,11 +220,12 @@ class PlayerEngine(
         }
 
         override fun onPlaybackStateChanged(state: Int) {
-            _isLoading.value = (state == Player.STATE_BUFFERING && !exoPlayer.isPlaying)
+            _isLoading.value = (state == Player.STATE_BUFFERING && (!playerInitialized || !exoPlayer.isPlaying))
             if (state == Player.STATE_READY) {
                 val dur = exoPlayer.duration
                 if (dur > 0 && dur != C.TIME_UNSET) _durationSec.value = dur / 1000.0
                 _errorMessage.value = null
+                retriedTrackKey = null
             } else if (state == Player.STATE_ENDED) {
                 handleTrackEnded()
             }
@@ -271,6 +275,23 @@ class PlayerEngine(
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            val cur = _currentTrack.value
+            val isNetworkOrSourceError = error.errorCode in setOf(
+                PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+                PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+                PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
+                PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE,
+                PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE
+            )
+            if (cur != null && isNetworkOrSourceError && retriedTrackKey != cur.compositeKey) {
+                retriedTrackKey = cur.compositeKey
+                _currentStream.value?.url?.let { headersByUrl.remove(it) }
+                val resumePos = lastKnownPosSec.coerceAtLeast(_positionSec.value).coerceAtLeast(0.0)
+                loadTrackAtOrderIndex(_currentOrderIndex.value, autoPlay = true, initialSeek = resumePos)
+                return
+            }
             _isLoading.value = false
             _isPlaying.value = false
             _errorMessage.value = error.message ?: I18n.t("Couldn't play this song")
@@ -321,7 +342,7 @@ class PlayerEngine(
         prefetchedTrack = null
         prefetchedStream = null
         runCatching {
-            if (exoPlayer.mediaItemCount > 1) {
+            if (playerInitialized && exoPlayer.mediaItemCount > 1) {
                 val cur = exoPlayer.currentMediaItemIndex.coerceAtLeast(0)
                 if (exoPlayer.mediaItemCount > cur + 1) {
                     exoPlayer.removeMediaItems(cur + 1, exoPlayer.mediaItemCount)
@@ -366,6 +387,11 @@ class PlayerEngine(
                         .setTitle(nextTrack.name)
                         .setArtist(nextTrack.artistNames)
                         .setAlbumTitle(nextTrack.album.name)
+                        .apply {
+                            nextTrack.album.imageUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                                runCatching { Uri.parse(url) }.getOrNull()?.let { setArtworkUri(it) }
+                            }
+                        }
                         .build()
                 )
                 .build()
@@ -452,11 +478,14 @@ class PlayerEngine(
     }
 
     fun togglePlay() {
-        if (exoPlayer.isPlaying) {
+        val cur = _currentTrack.value
+        val pendingSeek = pendingRestoreSeekSec
+        if (playerInitialized && exoPlayer.isPlaying) {
             exoPlayer.pause()
-        } else if (exoPlayer.playbackState == Player.STATE_IDLE && _currentTrack.value != null) {
-            loadTrackAtOrderIndex(_currentOrderIndex.value, autoPlay = true, initialSeek = _positionSec.value)
-        } else {
+        } else if (cur != null && (pendingSeek != null || !playerInitialized || exoPlayer.playbackState == Player.STATE_IDLE)) {
+            pendingRestoreSeekSec = null
+            loadTrackAtOrderIndex(_currentOrderIndex.value, autoPlay = true, initialSeek = pendingSeek ?: _positionSec.value)
+        } else if (playerInitialized) {
             exoPlayer.play()
         }
     }
@@ -473,7 +502,7 @@ class PlayerEngine(
     }
 
     fun previous() {
-        if (exoPlayer.currentPosition > 3_000) {
+        if (livePlaybackPosition() > 3.0) {
             seek(0.0)
             return
         }
@@ -491,8 +520,13 @@ class PlayerEngine(
 
     fun seek(seconds: Double) {
         val clamped = seconds.coerceAtLeast(0.0)
-        exoPlayer.seekTo((clamped * 1000.0).toLong())
+        if (playerInitialized) {
+            exoPlayer.seekTo((clamped * 1000.0).toLong())
+        } else {
+            pendingRestoreSeekSec = clamped
+        }
         _positionSec.value = clamped
+        lastKnownPosSec = clamped
     }
 
     fun toggleShuffle() {
@@ -519,7 +553,7 @@ class PlayerEngine(
     }
 
     fun livePlaybackPosition(): Double =
-        if (exoPlayer.playbackState == Player.STATE_READY || exoPlayer.isPlaying) {
+        if (playerInitialized && (exoPlayer.playbackState == Player.STATE_READY || exoPlayer.isPlaying)) {
             (exoPlayer.currentPosition / 1000.0).coerceAtLeast(0.0)
         } else {
             _positionSec.value
@@ -561,6 +595,7 @@ class PlayerEngine(
         val track = _queue.value.getOrNull(qIdx) ?: return
         cancelPrefetch()
         loadJob?.cancel()
+        pendingRestoreSeekSec = null
         _currentTrack.value = track
         _currentStream.value = null
         _errorMessage.value = null
@@ -569,6 +604,7 @@ class PlayerEngine(
         _lyricsLoaded.value = false
         _durationSec.value = track.durationSeconds
         _positionSec.value = initialSeek
+        lastKnownPosSec = initialSeek
         _activeSampleRateHz.value = 0
         _activeBitDepth.value = 0
         _activeCodec.value = ""
@@ -605,6 +641,11 @@ class PlayerEngine(
                             .setTitle(track.name)
                             .setArtist(track.artistNames)
                             .setAlbumTitle(track.album.name)
+                            .apply {
+                                track.album.imageUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                                    runCatching { Uri.parse(url) }.getOrNull()?.let { setArtworkUri(it) }
+                                }
+                            }
                             .build()
                     )
                     .build()
@@ -655,20 +696,15 @@ class PlayerEngine(
         val result = try {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             val devices = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-            val preferred = devices.firstOrNull {
-                it.type == AudioDeviceInfo.TYPE_HDMI ||
-                    it.type == AudioDeviceInfo.TYPE_HDMI_ARC ||
-                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                    it.type == AudioDeviceInfo.TYPE_USB_DEVICE
-            } ?: devices.firstOrNull()
-            val label = when (preferred?.type) {
-                AudioDeviceInfo.TYPE_HDMI, AudioDeviceInfo.TYPE_HDMI_ARC -> "HDMI"
-                AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Bluetooth"
-                AudioDeviceInfo.TYPE_USB_DEVICE -> "USB Audio"
-                else -> "Speaker"
+            val candidates = devices.map {
+                AudioOutputCandidate(
+                    type = it.type,
+                    productName = it.productName?.toString().orEmpty()
+                )
             }
-            val name = preferred?.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Android TV Output"
-            name to label
+            @Suppress("DEPRECATION")
+            val btActive = runCatching { am.isBluetoothA2dpOn }.getOrDefault(false)
+            selectPreferredOutputDevice(candidates, isBluetoothA2dpActive = btActive)
         } catch (_: Throwable) {
             "Android TV Output" to "HDMI"
         }
@@ -715,7 +751,33 @@ class PlayerEngine(
         _order.value = session.order?.takeIf { it.size == session.queue.size } ?: session.queue.indices.toList()
         val orderIdx = _order.value.indexOf(session.currentIndex).coerceAtLeast(0)
         _currentOrderIndex.value = orderIdx
-        loadTrackAtOrderIndex(orderIdx, autoPlay = false, initialSeek = session.positionSeconds)
+        val qIdx = _order.value.getOrNull(orderIdx) ?: return
+        val track = _queue.value.getOrNull(qIdx) ?: return
+        // 延迟加载：冷启动只恢复元数据与歌词，用户点击播放时才向插件请求最新流地址并初始化播放器
+        _currentTrack.value = track
+        _currentStream.value = null
+        _errorMessage.value = null
+        _isLoading.value = false
+        _isPlaying.value = false
+        _durationSec.value = track.durationSeconds
+        val safePos = session.positionSeconds.coerceAtLeast(0.0)
+        _positionSec.value = safePos
+        lastKnownPosSec = safePos
+        pendingRestoreSeekSec = safePos
+        _lyrics.value = emptyList()
+        _lyricsLoaded.value = false
+        val source = sourceResolver(track.source)
+        if (source != null) {
+            scope.launch {
+                val raw = runCatching { source.lyrics(track.id) }.getOrNull()
+                if (_currentTrack.value?.compositeKey == track.compositeKey) {
+                    _lyrics.value = LyricsEngine.fromSource(raw)
+                    _lyricsLoaded.value = true
+                }
+            }
+        } else {
+            _lyricsLoaded.value = true
+        }
     }
 
     private fun persistSession() {
@@ -742,7 +804,47 @@ class PlayerEngine(
     fun release() {
         cancelPrefetch()
         loadJob?.cancel()
-        runCatching { exoPlayer.release() }
-        runCatching { simpleCache.release() }
+        scope.cancel()
+        if (playerInitialized) {
+            runCatching { exoPlayer.release() }
+            runCatching { simpleCache.release() }
+        }
     }
+}
+
+data class AudioOutputCandidate(val type: Int, val productName: String)
+
+/**
+ * 按真实听音优先级选择音频输出设备（避免常驻 HDMI 抢占活跃蓝牙音箱 / USB DAC 识别）。
+ */
+fun selectPreferredOutputDevice(
+    candidates: List<AudioOutputCandidate>,
+    isBluetoothA2dpActive: Boolean
+): Pair<String, String> {
+    if (candidates.isEmpty()) return "Android TV Output" to "Speaker"
+    val btTypes = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, 26 /* TYPE_BLE_HEADSET */, 27 /* TYPE_BLE_SPEAKER */)
+    val usbTypes = setOf(AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE)
+    val wiredTypes = setOf(AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET)
+    val hdmiTypes = setOf(29 /* TYPE_HDMI_EARC */, AudioDeviceInfo.TYPE_HDMI_ARC, AudioDeviceInfo.TYPE_HDMI)
+
+    val bt = candidates.firstOrNull { it.type in btTypes }
+    val chosen = when {
+        bt != null && isBluetoothA2dpActive -> bt
+        bt != null -> bt
+        else -> candidates.firstOrNull { it.type in usbTypes }
+            ?: candidates.firstOrNull { it.type in wiredTypes }
+            ?: candidates.firstOrNull { it.type == 29 }
+            ?: candidates.firstOrNull { it.type == AudioDeviceInfo.TYPE_HDMI_ARC }
+            ?: candidates.firstOrNull { it.type in hdmiTypes }
+            ?: candidates.first()
+    }
+    val label = when (chosen.type) {
+        in btTypes -> "Bluetooth"
+        in usbTypes -> "USB Audio"
+        in wiredTypes -> "Headphones"
+        in hdmiTypes -> "HDMI"
+        else -> "Speaker"
+    }
+    val name = chosen.productName.trim().ifEmpty { "Android TV Output" }
+    return name to label
 }

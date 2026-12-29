@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.serialization.ExperimentalSerializationApi::class, kotlin.io.encoding.ExperimentalEncodingApi::class)
+
 package com.mojieniko.mygomusic.tv.core.model
 
 import kotlinx.serialization.KSerializer
@@ -16,7 +18,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
-import java.util.Base64
+import kotlin.io.encoding.Base64
 import kotlin.math.roundToLong
 
 /**
@@ -160,13 +162,13 @@ object Base64ByteArraySerializer : KSerializer<ByteArray> {
         PrimitiveSerialDescriptor("Base64ByteArray", PrimitiveKind.STRING)
 
     override fun deserialize(decoder: Decoder): ByteArray {
-        val raw = decoder.decodeString().trim()
+        val raw = decoder.decodeString().replace(Regex("\\s+"), "")
         if (raw.isEmpty()) return ByteArray(0)
-        return Base64.getMimeDecoder().decode(raw)
+        return Base64.Default.decode(raw)
     }
 
     override fun serialize(encoder: Encoder, value: ByteArray) {
-        encoder.encodeString(Base64.getEncoder().encodeToString(value))
+        encoder.encodeString(Base64.Default.encode(value))
     }
 }
 
@@ -179,18 +181,18 @@ object Base64NullableByteArraySerializer : KSerializer<ByteArray?> {
         if (jsonDecoder != null) {
             val el = jsonDecoder.decodeJsonElement()
             if (el is JsonNull) return null
-            val raw = (el as? JsonPrimitive)?.content?.trim() ?: return null
+            val raw = (el as? JsonPrimitive)?.content?.replace(Regex("\\s+"), "") ?: return null
             if (raw.isEmpty()) return ByteArray(0)
-            return Base64.getMimeDecoder().decode(raw)
+            return Base64.Default.decode(raw)
         }
-        val raw = decoder.decodeString().trim()
+        val raw = decoder.decodeString().replace(Regex("\\s+"), "")
         if (raw.isEmpty()) return ByteArray(0)
-        return Base64.getMimeDecoder().decode(raw)
+        return Base64.Default.decode(raw)
     }
 
     override fun serialize(encoder: Encoder, value: ByteArray?) {
         if (value == null) encoder.encodeNull()
-        else encoder.encodeString(Base64.getEncoder().encodeToString(value))
+        else encoder.encodeString(Base64.Default.encode(value))
     }
 }
 

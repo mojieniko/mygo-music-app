@@ -34,12 +34,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -159,6 +162,9 @@ class AppState(
     val commentsHasMore: StateFlow<Boolean> = _commentsHasMore.asStateFlow()
     private var commentsOffset = 0
     private var commentsTrack: Track? = null
+    private var commentsGen = 0L
+    private var refreshJob: Job? = null
+    private var refreshGen = 0L
 
     private val _communityPlugins = MutableStateFlow<List<CommunityPluginEntry>>(emptyList())
     val communityPlugins: StateFlow<List<CommunityPluginEntry>> = _communityPlugins.asStateFlow()
@@ -168,6 +174,15 @@ class AppState(
 
     private val _installingPluginRepos = MutableStateFlow<Set<String>>(emptySet())
     val installingPluginRepos: StateFlow<Set<String>> = _installingPluginRepos.asStateFlow()
+
+    private val _availablePluginUpdates = MutableStateFlow<Map<String, String>>(emptyMap())
+    val availablePluginUpdates: StateFlow<Map<String, String>> = _availablePluginUpdates.asStateFlow()
+
+    private val _isCheckingUpdates = MutableStateFlow(false)
+    val isCheckingUpdates: StateFlow<Boolean> = _isCheckingUpdates.asStateFlow()
+
+    private val _updatingPluginIds = MutableStateFlow<Set<String>>(emptySet())
+    val updatingPluginIds: StateFlow<Set<String>> = _updatingPluginIds.asStateFlow()
 
     private val _installError = MutableStateFlow<String?>(null)
     val installError: StateFlow<String?> = _installError.asStateFlow()
@@ -202,13 +217,28 @@ class AppState(
         I18n.setLanguage(_settings.value.language)
         player.updateGapless(_settings.value.gaplessPlayback)
         ArtworkLoader.headersProvider = { url -> imageHeaders(url) }
-        reloadPlugins()
+        // 冷启动主线程减负：插件扫描与会话读取放到 IO 线程，首帧立即出画面
         scope.launch {
-            localSource.rescan()
-            restoreLastSession()
-            refreshActiveSource()
+            val (loaded, origins, failures, savedSession) = withContext(Dispatchers.IO) {
+                val loadRes = loadPluginFoldersFromDisk()
+                localSource.rescan()
+                val session = readSavedSessionFromDisk()
+                StartupSnapshot(loadRes.first, loadRes.second, loadRes.third, session)
+            }
+            applyLoadedPlugins(loaded, origins, failures)
+            if (savedSession != null && savedSession.queue.isNotEmpty()) {
+                player.restoreSession(savedSession)
+            }
+            requestRefreshActiveSource()
         }
     }
+
+    private data class StartupSnapshot(
+        val loaded: List<QuickJSPluginSource>,
+        val origins: Map<String, PluginOrigin>,
+        val failures: List<PluginLoadFailure>,
+        val savedSession: SavedPlaybackSession?
+    )
 
     private fun loadSettings(): AppSettings = runCatching {
         if (settingsFile.isFile) json.decodeFromString<AppSettings>(settingsFile.readText(Charsets.UTF_8))
@@ -282,9 +312,7 @@ class AppState(
         clearPageCaches()
     }
 
-    override fun reloadPlugins() {
-        val prevActiveId = _activeSourceId.value
-        _pluginSources.value.forEach { it.dispose() }
+    private fun loadPluginFoldersFromDisk(): Triple<List<QuickJSPluginSource>, Map<String, PluginOrigin>, List<PluginLoadFailure>> {
         val loaded = mutableListOf<QuickJSPluginSource>()
         val origins = LinkedHashMap<String, PluginOrigin>()
         val failures = mutableListOf<PluginLoadFailure>()
@@ -321,10 +349,22 @@ class AppState(
                     failures.add(PluginLoadFailure(folder.name, folder.path, e.message ?: "Load failed"))
                 }
             }
+        return Triple(loaded, origins, failures)
+    }
 
+    private fun applyLoadedPlugins(
+        loaded: List<QuickJSPluginSource>,
+        origins: Map<String, PluginOrigin>,
+        failures: List<PluginLoadFailure>
+    ) {
+        val prevActiveId = _activeSourceId.value
+        val oldPlugins = _pluginSources.value
         _pluginSources.value = loaded
         _pluginOrigins.value = origins
         _pluginLoadFailures.value = failures
+        // 清理已移除插件的更新标记
+        val loadedIds = loaded.map { it.manifest.id }.toSet()
+        _availablePluginUpdates.value = _availablePluginUpdates.value.filterKeys { it in loadedIds }
 
         val curId = _activeSourceId.value
         if (sourceForId(curId) == null || !isSourceEnabled(curId)) {
@@ -334,7 +374,14 @@ class AppState(
         }
         if (_activeSourceId.value != prevActiveId) {
             clearSourceData()
-            scope.launch { refreshActiveSource() }
+            requestRefreshActiveSource()
+        }
+
+        // 旧插件实例放到后台安全释放
+        if (oldPlugins.isNotEmpty()) {
+            scope.launch(Dispatchers.IO) {
+                oldPlugins.forEach { runCatching { it.dispose() } }
+            }
         }
 
         // 异步刷新各插件账号信息
@@ -348,13 +395,18 @@ class AppState(
         }
     }
 
+    override fun reloadPlugins() {
+        val (loaded, origins, failures) = loadPluginFoldersFromDisk()
+        applyLoadedPlugins(loaded, origins, failures)
+    }
+
     override fun switchSource(sourceId: String): Boolean {
         val src = sourceForId(sourceId) ?: return false
         if (!isSourceEnabled(sourceId)) return false
         _activeSourceId.value = src.info().id
         updateSettings { it.copy(source = src.info().id) }
         clearSourceData()
-        scope.launch { refreshActiveSource() }
+        requestRefreshActiveSource()
         return true
     }
 
@@ -377,66 +429,88 @@ class AppState(
         showToast("已移除插件")
     }
 
+    fun requestRefreshActiveSource() {
+        refreshJob?.cancel()
+        refreshJob = scope.launch {
+            refreshActiveSource()
+        }
+    }
+
     suspend fun refreshActiveSource() {
-        val src = activeSource
+        val gen = ++refreshGen
+        val expectedSourceId = _activeSourceId.value
+        val src = sourceForId(expectedSourceId) ?: localSource
+        fun isStale(): Boolean = gen != refreshGen || _activeSourceId.value != expectedSourceId
+
         _isLoadingHome.value = true
         _homeError.value = null
         try {
             coroutineScope {
                 launch {
                     try {
-                        _homeBrowse.value = if (src.can("home")) src.home() else null
+                        val browse = if (src.can("home")) src.home() else null
+                        if (!isStale()) _homeBrowse.value = browse
                     } catch (e: Exception) {
-                        _homeError.value = e.message ?: I18n.t("Nothing here yet")
+                        if (!isStale()) _homeError.value = e.message ?: I18n.t("Nothing here yet")
                     } finally {
-                        _isLoadingHome.value = false
+                        if (!isStale()) _isLoadingHome.value = false
                     }
                 }
                 if (src.can("recent")) launch {
-                    _recentTracks.value = runCatching { src.recent() }.getOrDefault(emptyList())
+                    val rec = runCatching { src.recent() }.getOrDefault(emptyList())
+                    if (!isStale()) _recentTracks.value = rec
                 } else {
-                    _recentTracks.value = emptyList()
+                    if (!isStale()) _recentTracks.value = emptyList()
                 }
                 if (src.can("liked")) launch {
                     val liked = runCatching { src.liked(0).tracks.orEmpty() }.getOrDefault(emptyList())
-                    _likedTracks.value = liked
-                    if (liked.isNotEmpty()) {
-                        val merged = LinkedHashMap(_likedMap.value)
-                        liked.forEach { merged[it.compositeKey] = true }
-                        _likedMap.value = merged
+                    if (!isStale()) {
+                        _likedTracks.value = liked
+                        if (liked.isNotEmpty()) {
+                            val merged = LinkedHashMap(_likedMap.value)
+                            liked.forEach { merged[it.compositeKey] = true }
+                            _likedMap.value = merged
+                        }
                     }
                 } else {
-                    _likedTracks.value = emptyList()
+                    if (!isStale()) _likedTracks.value = emptyList()
                 }
                 if (src.can("playlists")) launch {
-                    _myPlaylists.value = runCatching { src.playlists() }.getOrDefault(emptyList())
+                    val pls = runCatching { src.playlists() }.getOrDefault(emptyList())
+                    if (!isStale()) _myPlaylists.value = pls
                 } else {
-                    _myPlaylists.value = emptyList()
+                    if (!isStale()) _myPlaylists.value = emptyList()
                 }
                 if (src.can("savedPlaylists")) launch {
-                    _savedPlaylists.value = runCatching { src.savedPlaylists() }.getOrDefault(emptyList())
+                    val spls = runCatching { src.savedPlaylists() }.getOrDefault(emptyList())
+                    if (!isStale()) _savedPlaylists.value = spls
                 } else {
-                    _savedPlaylists.value = emptyList()
+                    if (!isStale()) _savedPlaylists.value = emptyList()
                 }
                 if (src.can("savedAlbums")) launch {
-                    _savedAlbums.value = runCatching { src.savedAlbums(0).albums.orEmpty() }.getOrDefault(emptyList())
+                    val albs = runCatching { src.savedAlbums(0).albums.orEmpty() }.getOrDefault(emptyList())
+                    if (!isStale()) _savedAlbums.value = albs
                 } else {
-                    _savedAlbums.value = emptyList()
+                    if (!isStale()) _savedAlbums.value = emptyList()
                 }
                 if (src.can("stations")) launch {
-                    _stations.value = runCatching { src.stations() }.getOrDefault(emptyList())
+                    val sts = runCatching { src.stations() }.getOrDefault(emptyList())
+                    if (!isStale()) _stations.value = sts
                 } else {
-                    _stations.value = emptyList()
+                    if (!isStale()) _stations.value = emptyList()
                 }
                 if (src.can("shows")) launch {
-                    _shows.value = runCatching { src.shows() }.getOrDefault(emptyList())
+                    val shs = runCatching { src.shows() }.getOrDefault(emptyList())
+                    if (!isStale()) _shows.value = shs
                 } else {
-                    _shows.value = emptyList()
+                    if (!isStale()) _shows.value = emptyList()
                 }
             }
         } catch (e: Exception) {
-            _homeError.value = e.message ?: I18n.t("Nothing here yet")
-            _isLoadingHome.value = false
+            if (!isStale()) {
+                _homeError.value = e.message ?: I18n.t("Nothing here yet")
+                _isLoadingHome.value = false
+            }
         }
     }
 
@@ -626,6 +700,7 @@ class AppState(
     }
 
     suspend fun loadComments(track: Track) {
+        val gen = ++commentsGen
         commentsTrack = track
         commentsOffset = 0
         val src = sourceForId(track.source) ?: activeSource
@@ -633,32 +708,37 @@ class AppState(
             _comments.value = emptyList()
             _commentTotal.value = 0
             _commentsHasMore.value = false
+            _isLoadingComments.value = false
             return
         }
         _isLoadingComments.value = true
         try {
             val page = src.comments(track.id, 0)
+            if (gen != commentsGen || commentsTrack?.compositeKey != track.compositeKey) return
             val list = page.comments.orEmpty()
             _comments.value = list
             _commentTotal.value = page.total ?: list.size
             _commentsHasMore.value = page.more == true && list.isNotEmpty()
             commentsOffset = list.size
         } catch (_: Exception) {
+            if (gen != commentsGen || commentsTrack?.compositeKey != track.compositeKey) return
             _comments.value = emptyList()
             _commentsHasMore.value = false
         } finally {
-            _isLoadingComments.value = false
+            if (gen == commentsGen) _isLoadingComments.value = false
         }
     }
 
     suspend fun loadMoreComments() {
         val track = commentsTrack ?: return
+        val gen = commentsGen
         if (_isLoadingComments.value || !_commentsHasMore.value) return
         val src = sourceForId(track.source) ?: activeSource
         if (!src.can("comments")) return
         _isLoadingComments.value = true
         try {
             val page = src.comments(track.id, commentsOffset)
+            if (gen != commentsGen || commentsTrack?.compositeKey != track.compositeKey) return
             val incoming = page.comments.orEmpty()
             val seen = _comments.value.map { it.id }.toHashSet()
             val merged = _comments.value + incoming.filter { it.id.isBlank() || seen.add(it.id) }
@@ -667,7 +747,7 @@ class AppState(
             _commentsHasMore.value = page.more == true && incoming.isNotEmpty()
         } catch (_: Exception) {
         } finally {
-            _isLoadingComments.value = false
+            if (gen == commentsGen) _isLoadingComments.value = false
         }
     }
 
@@ -987,14 +1067,78 @@ class AppState(
         player.restoreSession(session)
     }
 
-    private fun restoreLastSession() {
-        runCatching {
-            if (sessionFile.isFile) {
-                val session = json.decodeFromString<SavedPlaybackSession>(sessionFile.readText(Charsets.UTF_8))
-                if (session.queue.isNotEmpty()) player.restoreSession(session)
+    suspend fun checkForPluginUpdates(manual: Boolean = false) {
+        if (_isCheckingUpdates.value) return
+        val origins = _pluginOrigins.value
+        val plugins = _pluginSources.value
+        val targets = plugins.mapNotNull { p ->
+            val pid = p.manifest.id
+            val origin = origins[pid] ?: return@mapNotNull null
+            Triple(pid, p.info().version.orEmpty(), origin.repo)
+        }
+        if (targets.isEmpty()) {
+            if (manual) showToast("暂无可检查更新的仓库插件")
+            return
+        }
+        _isCheckingUpdates.value = true
+        try {
+            val token = _settings.value.githubToken
+            val found = coroutineScope {
+                targets.map { (pid, curVer, repo) ->
+                    async(Dispatchers.IO) {
+                        val latest = PluginInstaller.fetchLatestReleaseVersion(repo, githubToken = token)
+                            ?: return@async null
+                        val currentNorm = curVer.ifBlank { origins[pid]?.version.orEmpty() }
+                        if (PluginInstaller.isNewerVersion(latest, currentNorm)) pid to latest else null
+                    }
+                }.awaitAll().filterNotNull().toMap()
             }
+            _availablePluginUpdates.value = found
+            if (manual) {
+                showToast(
+                    if (found.isEmpty()) "所有插件均已是最新版本"
+                    else "发现 ${found.size} 个插件有新版本"
+                )
+            }
+        } finally {
+            _isCheckingUpdates.value = false
         }
     }
+
+    suspend fun updatePlugin(pluginId: String): Boolean {
+        val origin = _pluginOrigins.value[pluginId] ?: return false
+        if (pluginId in _updatingPluginIds.value) return false
+        _updatingPluginIds.value = _updatingPluginIds.value + pluginId
+        return try {
+            PluginInstaller.installFromGitHub(origin.repo, pluginsDir, githubToken = _settings.value.githubToken)
+            _availablePluginUpdates.value = _availablePluginUpdates.value - pluginId
+            reloadPlugins()
+            showToast("已更新插件：$pluginId")
+            true
+        } catch (e: Exception) {
+            showToast("更新失败：${e.message ?: "未知错误"}")
+            false
+        } finally {
+            _updatingPluginIds.value = _updatingPluginIds.value - pluginId
+        }
+    }
+
+    suspend fun updateAllPlugins() {
+        val ids = _availablePluginUpdates.value.keys.toList()
+        if (ids.isEmpty()) return
+        var okCount = 0
+        for (id in ids) {
+            if (updatePlugin(id)) okCount++
+        }
+        if (okCount > 0) {
+            showToast("已完成 $okCount 个插件更新")
+        }
+    }
+
+    private fun readSavedSessionFromDisk(): SavedPlaybackSession? = runCatching {
+        if (sessionFile.isFile) json.decodeFromString<SavedPlaybackSession>(sessionFile.readText(Charsets.UTF_8))
+        else null
+    }.getOrNull()
 
     override fun controlPlayer(action: String): Boolean {
         when (action) {

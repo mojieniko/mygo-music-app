@@ -1,16 +1,22 @@
 package com.mojieniko.mygomusic.tv.core.artwork
 
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.Build
 import android.util.LruCache
 import coil3.ImageLoader
+import coil3.disk.DiskCache
 import coil3.intercept.Interceptor
+import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.ImageRequest
 import coil3.request.ImageResult
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
+import okio.Path.Companion.toOkioPath
+import java.io.File
 import com.mojieniko.mygomusic.tv.core.lyrics.BackdropRGBColor
 import com.mojieniko.mygomusic.tv.core.model.canonicalArtworkPixelSize
 import com.mojieniko.mygomusic.tv.core.model.sizedImageURL
@@ -256,7 +262,20 @@ object ArtworkLoader {
             }
             .build()
 
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val isLowRam = (am?.isLowRamDevice == true) || Build.VERSION.SDK_INT <= Build.VERSION_CODES.N_MR1
         return ImageLoader.Builder(context)
+            .memoryCache {
+                MemoryCache.Builder()
+                    .maxSizePercent(context, if (isLowRam) 0.15 else 0.22)
+                    .build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(File(context.cacheDir, "mygo_artwork_cache").toOkioPath())
+                    .maxSizeBytes(120L * 1024L * 1024L)
+                    .build()
+            }
             .components {
                 add(HighResArtworkInterceptor())
                 add(OkHttpNetworkFetcherFactory(callFactory = { artworkClient }))

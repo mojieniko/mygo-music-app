@@ -1,5 +1,6 @@
 package com.mojieniko.mygomusic.tv.ui.nowplaying
 
+import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -77,8 +78,10 @@ import com.mojieniko.mygomusic.tv.core.model.Track
 import com.mojieniko.mygomusic.tv.core.state.AppState
 import com.mojieniko.mygomusic.tv.ui.components.TVArtworkImage
 import com.mojieniko.mygomusic.tv.ui.components.rememberArtworkBackdropData
+import com.mojieniko.mygomusic.tv.ui.theme.LocalReducedEffects
 import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
 import com.mojieniko.mygomusic.tv.ui.theme.TVIcons
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -112,13 +115,25 @@ fun StageVisualizerCanvas(
     }
     val stageAccent by animateColorAsState(targetAccent, tween(600), label = "stageAccent")
 
+    val reducedEffects = LocalReducedEffects.current
+    val throttleTo30Fps = reducedEffects || Build.VERSION.SDK_INT <= Build.VERSION_CODES.N_MR1
     var livePos by remember(track.compositeKey) { mutableDoubleStateOf(appState.player.livePlaybackPosition()) }
-    LaunchedEffect(isPlaying, track.compositeKey, fallbackPos) {
+    LaunchedEffect(fallbackPos, isPlaying) {
+        val fresh = appState.player.livePlaybackPosition()
+        if (!isPlaying || abs(fresh - livePos) > 0.35) {
+            livePos = fresh
+        }
+    }
+    LaunchedEffect(isPlaying, track.compositeKey, throttleTo30Fps) {
         livePos = appState.player.livePlaybackPosition()
         if (!isPlaying) return@LaunchedEffect
+        var lastFrameNs = 0L
         while (true) {
-            withFrameNanos {
-                livePos = appState.player.livePlaybackPosition()
+            withFrameNanos { nowNs ->
+                if (!throttleTo30Fps || nowNs - lastFrameNs >= 32_000_000L) {
+                    lastFrameNs = nowNs
+                    livePos = appState.player.livePlaybackPosition()
+                }
             }
         }
     }

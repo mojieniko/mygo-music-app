@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.ui.draw.shadow
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -69,6 +70,7 @@ import com.mojieniko.mygomusic.tv.ui.nowplaying.NowPlayingPane
 import com.mojieniko.mygomusic.tv.ui.nowplaying.NowPlayingScreen
 import com.mojieniko.mygomusic.tv.ui.search.SearchScreen
 import com.mojieniko.mygomusic.tv.ui.settings.SettingsScreen
+import com.mojieniko.mygomusic.tv.ui.theme.LocalReducedEffects
 import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
 import com.mojieniko.mygomusic.tv.ui.theme.TVIcons
 
@@ -89,6 +91,8 @@ fun TVMainRootScreen(
     val context = LocalContext.current
     var selectedTab by remember { mutableStateOf(RootTab.HOME) }
     var nowPlayingPane by remember { mutableStateOf(NowPlayingPane.COVER) }
+    var nowPlayingImmersive by remember { mutableStateOf(false) }
+    var stageChromeHidden by remember { mutableStateOf(false) }
     val backStack = remember { mutableStateListOf<TVRoute>() }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
     val tabFocusRequesters = remember { RootTab.entries.associateWith { FocusRequester() } }
@@ -107,6 +111,14 @@ fun TVMainRootScreen(
     val companionStatus by companion.status.collectAsState()
     val accent = TVDesign.accentColor(settings.accentPreset)
 
+    // 切离正在播放或进入详情页时自动退出纯净全屏沉浸与律动隐退态
+    LaunchedEffect(selectedTab, backStack.isNotEmpty()) {
+        if (selectedTab != RootTab.NOW_PLAYING || backStack.isNotEmpty()) {
+            nowPlayingImmersive = false
+            stageChromeHidden = false
+        }
+    }
+
     // 屏幕常亮策略：仅在正在播放且停留在封面/歌词/律动主面时保持常亮
     val keepOn = isPlaying && backStack.isEmpty() && selectedTab == RootTab.NOW_PLAYING &&
         nowPlayingPane in setOf(NowPlayingPane.COVER, NowPlayingPane.LYRICS, NowPlayingPane.STAGE)
@@ -117,17 +129,20 @@ fun TVMainRootScreen(
     // 详情页全部弹出返回顶层时，把焦点稳妥归还到当前顶部 Tab
     val hasDetail = backStack.isNotEmpty()
     LaunchedEffect(hasDetail) {
-        if (hadDetail && !hasDetail && !(selectedTab == RootTab.NOW_PLAYING && nowPlayingPane == NowPlayingPane.STAGE)) {
+        if (hadDetail && !hasDetail && !(selectedTab == RootTab.NOW_PLAYING && (nowPlayingPane == NowPlayingPane.STAGE || nowPlayingImmersive))) {
             runCatching { tabFocusRequesters[selectedTab]?.requestFocus() }
         }
         hadDetail = hasDetail
     }
 
-    // 完整 TV 返回键状态机：详情 -> 上一页；律动 -> 封面；非首页 -> 首页；首页 2 秒内双按退出
+    // 完整 TV 返回键状态机：详情 -> 上一页；全屏沉浸 -> 退沉浸；律动 -> 封面；非首页 -> 首页；首页 2 秒内双按退出
     BackHandler(enabled = true) {
         when {
             backStack.isNotEmpty() -> {
                 backStack.removeAt(backStack.lastIndex)
+            }
+            selectedTab == RootTab.NOW_PLAYING && nowPlayingImmersive -> {
+                nowPlayingImmersive = false
             }
             selectedTab == RootTab.NOW_PLAYING && nowPlayingPane == NowPlayingPane.STAGE -> {
                 nowPlayingPane = NowPlayingPane.COVER
@@ -149,8 +164,9 @@ fun TVMainRootScreen(
     }
 
     val topRoute = backStack.lastOrNull()
-    val showTopBar = topRoute == null && !(selectedTab == RootTab.NOW_PLAYING && nowPlayingPane == NowPlayingPane.STAGE)
+    val showTopBar = topRoute == null && !(selectedTab == RootTab.NOW_PLAYING && (nowPlayingPane == NowPlayingPane.STAGE || nowPlayingImmersive || stageChromeHidden))
 
+    CompositionLocalProvider(LocalReducedEffects provides settings.reducedEffects) {
     Box(modifier = Modifier.fillMaxSize().background(TVDesign.DeepBackground)) {
         TVAmbientBackdrop(
             artworkUrl = currentTrack?.album?.imageUrl,
@@ -252,6 +268,9 @@ fun TVMainRootScreen(
                         RootTab.NOW_PLAYING -> NowPlayingScreen(
                             appState = appState,
                             selectedPane = nowPlayingPane,
+                            isImmersive = nowPlayingImmersive,
+                            onToggleImmersive = { nowPlayingImmersive = !nowPlayingImmersive },
+                            onChromeHiddenChanged = { stageChromeHidden = it },
                             onSelectPane = { nowPlayingPane = it },
                             onGoHome = { selectedTab = RootTab.HOME },
                             onNavigate = { backStack.add(it) }
@@ -476,5 +495,6 @@ fun TVMainRootScreen(
                 }
             }
         }
+    }
     }
 }

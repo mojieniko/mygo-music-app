@@ -923,6 +923,84 @@ object TVIcons {
         }
     }
 
+    /** arrow.up.left.and.arrow.down.right：纯净全屏展开 */
+    val ExpandArrows: ImageVector by lazy {
+        vec("ExpandArrows") {
+            stroke(2.0f) {
+                moveTo(4.2f, 9.8f); lineTo(4.2f, 4.2f); lineTo(9.8f, 4.2f)
+                moveTo(4.2f, 4.2f); lineTo(10.0f, 10.0f)
+                moveTo(19.8f, 14.2f); lineTo(19.8f, 19.8f); lineTo(14.2f, 19.8f)
+                moveTo(19.8f, 19.8f); lineTo(14.0f, 14.0f)
+            }
+        }
+    }
+
+    /** arrow.down.right.and.arrow.up.left：退出纯净全屏 */
+    val CollapseArrows: ImageVector by lazy {
+        vec("CollapseArrows") {
+            stroke(2.0f) {
+                moveTo(10.0f, 4.6f); lineTo(10.0f, 10.0f); lineTo(4.6f, 10.0f)
+                moveTo(4.2f, 4.2f); lineTo(10.0f, 10.0f)
+                moveTo(14.0f, 19.4f); lineTo(14.0f, 14.0f); lineTo(19.4f, 14.0f)
+                moveTo(19.8f, 19.8f); lineTo(14.0f, 14.0f)
+            }
+        }
+    }
+
+    data class ThemeArtworkSpec(
+        val icon: ImageVector,
+        val paletteIndex: Int,
+        val tag: String
+    )
+
+    /**
+     * 对标 Apple 蓝本 `TVNavIconKind.resolveThemeArtwork`：为 16+ 常见中文/英文流派与榜单匹配专属图标与渐变色盘。
+     */
+    fun resolveThemeArtwork(title: String, subtitle: String? = null): ThemeArtworkSpec {
+        val text = "$title ${subtitle.orEmpty()}".lowercase()
+        return when {
+            containsAny(text, "飙升", "热歌", "榜", "chart", "top ", "hot", "billboard", "流行") ->
+                ThemeArtworkSpec(ChartBarFill, 0, "TOP")
+            containsAny(text, "新歌", "首发", "新碟", "new release", "fresh") ->
+                ThemeArtworkSpec(Sparkles, 1, "NEW")
+            containsAny(text, "摇滚", "金属", "朋克", "rock", "metal", "punk", "band") ->
+                ThemeArtworkSpec(Waveform, 5, "ROCK")
+            containsAny(text, "嘻哈", "说唱", "rap", "hip-hop", "hiphop", "trap") ->
+                ThemeArtworkSpec(MicFill, 3, "HIP-HOP")
+            containsAny(text, "国风", "古风", "戏曲", "华语", "民族", "chinese") ->
+                ThemeArtworkSpec(MusicNote, 9, "国风")
+            containsAny(text, "电音", "舞曲", "dj", "edm", "electronic", "house", "techno") ->
+                ThemeArtworkSpec(RadioWaves, 4, "EDM")
+            containsAny(text, "民谣", "原声", "吉他", "folk", "acoustic", "indie") ->
+                ThemeArtworkSpec(MusicNote, 8, "民谣")
+            containsAny(text, "粤语", "港台", "香港", "cantopop") ->
+                ThemeArtworkSpec(OpticalDisc, 7, "粤语")
+            containsAny(text, "欧美", "英语", "western", "english", "pop") ->
+                ThemeArtworkSpec(StarFill, 6, "欧美")
+            containsAny(text, "日韩", "acg", "动漫", "二次元", "j-pop", "k-pop", "anime", "ost") ->
+                ThemeArtworkSpec(Sparkles, 10, "ACG")
+            containsAny(text, "助眠", "轻音乐", "纯音乐", "学习", "专注", "放松", "睡眠", "sleep", "chill", "study", "ambient", "piano") ->
+                ThemeArtworkSpec(Clock, 2, "CHILL")
+            containsAny(text, "运动", "跑步", "健身", "燃脂", "workout", "run", "gym", "fitness") ->
+                ThemeArtworkSpec(Speedometer, 5, "RUN")
+            containsAny(text, "咖啡", "爵士", "蓝调", "jazz", "blues", "cafe", "bossa") ->
+                ThemeArtworkSpec(OpticalDisc, 9, "JAZZ")
+            containsAny(text, "经典", "怀旧", "金曲", "老歌", "classic", "retro", "80s", "90s") ->
+                ThemeArtworkSpec(StarFill, 3, "经典")
+            containsAny(text, "派对", "车载", "驾车", "夜店", "party", "drive", "car") ->
+                ThemeArtworkSpec(RadioWaves, 11, "DRIVE")
+            containsAny(text, "儿童", "亲子", "儿歌", "童话", "kids", "children") ->
+                ThemeArtworkSpec(HeartFill, 1, "KIDS")
+            containsAny(text, "影视", "电影", "剧集", "原声带", "movie", "soundtrack", "tv") ->
+                ThemeArtworkSpec(SquareFill, 6, "OST")
+            else ->
+                ThemeArtworkSpec(MusicNoteList, TVDesign.stablePaletteIndex(title), "")
+        }
+    }
+
+    private fun containsAny(haystack: String, vararg keywords: String): Boolean =
+        keywords.any { haystack.contains(it) }
+
     /** 对照 Apple 蓝本 `sfSymbol(for:)` 的探索胶囊图标映射 */
     fun forNavIcon(icon: String?): ImageVector = when (icon?.lowercase()?.trim()) {
         "chart" -> ChartBarFill

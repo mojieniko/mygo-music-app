@@ -1,8 +1,10 @@
+@file:OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+
 package com.mojieniko.mygomusic.tv.core.plugin
 
 import okhttp3.Response
 import java.nio.charset.Charset
-import java.util.Base64
+import kotlin.io.encoding.Base64
 
 /**
  * HTTP Set-Cookie 精确拆分与载荷判断（对照 Apple 端 `PluginHTTPUtilities`）。
@@ -125,7 +127,7 @@ object PluginHTTPUtilities {
         map["headerEntries"] = headerEntries
         map["setCookies"] = setCookies
         if (!isText) {
-            map["base64"] = Base64.getEncoder().encodeToString(rawBytes)
+            map["base64"] = Base64.Default.encode(rawBytes)
         }
         return map
     }

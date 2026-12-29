@@ -90,6 +90,7 @@ fun SettingsScreen(
 ) {
     var selected by remember { mutableStateOf(SettingsTab.COMPANION) }
     val settings by appState.settings.collectAsState()
+    val availableUpdates by appState.availablePluginUpdates.collectAsState()
     val accent = TVDesign.accentColor(settings.accentPreset)
     val sidebarFocus = remember { FocusRequester() }
 
@@ -131,8 +132,9 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
             )
             SettingsTab.entries.forEach { tab ->
+                val badge = if (tab == SettingsTab.PLUGINS && availableUpdates.isNotEmpty()) " (${availableUpdates.size})" else ""
                 SidebarItemRow(
-                    I18n.t(tab.titleKey),
+                    I18n.t(tab.titleKey) + badge,
                     tab.icon,
                     tab == selected,
                     accent,
@@ -162,6 +164,9 @@ private fun InstalledPluginsPane(appState: AppState, accent: Color, onOpenCompan
     val accounts by appState.accountsBySource.collectAsState()
     val activeId by appState.activeSourceId.collectAsState()
     val failures by appState.pluginLoadFailures.collectAsState()
+    val availableUpdates by appState.availablePluginUpdates.collectAsState()
+    val isCheckingUpdates by appState.isCheckingUpdates.collectAsState()
+    val updatingIds by appState.updatingPluginIds.collectAsState()
     val scope = rememberCoroutineScope()
     var expandedPluginId by remember { mutableStateOf<String?>(null) }
     var pendingRemove by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -171,7 +176,37 @@ private fun InstalledPluginsPane(appState: AppState, accent: Color, onOpenCompan
         contentPadding = PaddingValues(top = 6.dp, bottom = TVDesign.BottomInset),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { Text(I18n.t("Plugins"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
+        item(key = "plugins-header") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(I18n.t("Plugins"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (availableUpdates.isNotEmpty()) {
+                        TVActionPillButton(
+                            title = I18n.t("Update All"),
+                            icon = TVIcons.ArrowClockwise,
+                            prominent = true,
+                            accent = accent
+                        ) {
+                            scope.launch { appState.updateAllPlugins() }
+                        }
+                    }
+                    TVActionPillButton(
+                        title = if (isCheckingUpdates) I18n.t("Loading…") else I18n.t("Check for Updates"),
+                        icon = TVIcons.ArrowClockwise,
+                        prominent = false,
+                        accent = accent
+                    ) {
+                        if (!isCheckingUpdates) {
+                            scope.launch { appState.checkForPluginUpdates(manual = true) }
+                        }
+                    }
+                }
+            }
+        }
         if (plugins.isEmpty()) {
             item {
                 Column(
@@ -189,11 +224,13 @@ private fun InstalledPluginsPane(appState: AppState, accent: Color, onOpenCompan
                 }
             }
         } else {
-            items(plugins) { p ->
+            items(plugins, key = { it.info().id }) { p ->
                 val info = p.info()
                 val enabled = appState.isSourceEnabled(info.id)
                 val active = activeId == info.id
                 val acc = accounts[info.id]
+                val pendingVer = availableUpdates[info.id]
+                val isUpdating = info.id in updatingIds
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -213,12 +250,29 @@ private fun InstalledPluginsPane(appState: AppState, accent: Color, onOpenCompan
                             )
                         }
                     }
+                    val statusText = buildString {
+                        append(acc?.let { "${I18n.t("Signed in")} · ${it.name}" } ?: if (enabled) I18n.t("Enabled") else I18n.t("Disabled"))
+                        if (!pendingVer.isNullOrBlank()) {
+                            append(" · 可更新至 $pendingVer")
+                        }
+                    }
                     Text(
-                        acc?.let { "${I18n.t("Signed in")} · ${it.name}" } ?: if (enabled) I18n.t("Enabled") else I18n.t("Disabled"),
-                        color = if (acc != null) Color(0xFF56E08F) else Color.White.copy(alpha = 0.6f),
+                        statusText,
+                        color = if (!pendingVer.isNullOrBlank()) accent else if (acc != null) Color(0xFF56E08F) else Color.White.copy(alpha = 0.6f),
                         fontSize = 11.sp
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!pendingVer.isNullOrBlank()) {
+                            TVActionPillButton(
+                                title = if (isUpdating) I18n.t("Installing…") else I18n.t("Update"),
+                                prominent = true,
+                                accent = accent
+                            ) {
+                                if (!isUpdating) {
+                                    scope.launch { appState.updatePlugin(info.id) }
+                                }
+                            }
+                        }
                         if (!active && enabled) {
                             TVActionPillButton(I18n.t("Switch Source"), prominent = true, accent = accent) { appState.switchSource(info.id) }
                         }
@@ -457,47 +511,48 @@ private fun PluginStorePane(appState: AppState, accent: Color) {
                 }
             }
         } else {
-            entries.chunked(2).forEach { pair ->
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        pair.forEach { entry ->
-                            val installed = origins.values.any { it.repo.equals(entry.repo, ignoreCase = true) }
-                            val isCardInstalling = AppState.normalizeRepoKey(entry.repo) in installingRepos
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(TVDesign.GlassCapsuleFill)
-                                    .border(1.dp, TVDesign.GlassTopHighlightBorder, RoundedCornerShape(14.dp))
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+            items(
+                entries.chunked(2),
+                key = { pair -> "store-${pair.first().repo}" }
+            ) { pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    pair.forEach { entry ->
+                        val installed = origins.values.any { it.repo.equals(entry.repo, ignoreCase = true) }
+                        val isCardInstalling = AppState.normalizeRepoKey(entry.repo) in installingRepos
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(TVDesign.GlassCapsuleFill)
+                                .border(1.dp, TVDesign.GlassTopHighlightBorder, RoundedCornerShape(14.dp))
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(entry.shortName, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
-                                    Text("★ ${entry.stars}", color = Color(0xFFFFD60A), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                }
-                                Text(entry.repo, color = Color.White.copy(alpha = 0.55f), fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (entry.description.isNotBlank()) {
-                                    Text(entry.description, color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                }
-                                Spacer(Modifier.height(2.dp))
-                                TVActionPillButton(
-                                    title = if (installed) I18n.t("Installed") else if (isCardInstalling) I18n.t("Installing…") else I18n.t("Install"),
-                                    prominent = !installed,
-                                    accent = accent
-                                ) {
-                                    if (!isCardInstalling) {
-                                        scope.launch { appState.installPluginFromGitHub(entry.repo) }
-                                    }
+                                Text(entry.shortName, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+                                Text("★ ${entry.stars}", color = Color(0xFFFFD60A), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            Text(entry.repo, color = Color.White.copy(alpha = 0.55f), fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (entry.description.isNotBlank()) {
+                                Text(entry.description, color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                            Spacer(Modifier.height(2.dp))
+                            TVActionPillButton(
+                                title = if (installed) I18n.t("Installed") else if (isCardInstalling) I18n.t("Installing…") else I18n.t("Install"),
+                                prominent = !installed,
+                                accent = accent
+                            ) {
+                                if (!isCardInstalling) {
+                                    scope.launch { appState.installPluginFromGitHub(entry.repo) }
                                 }
                             }
                         }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         }

@@ -1,5 +1,6 @@
 package com.mojieniko.mygomusic.tv
 
+import android.content.ComponentName
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -8,12 +9,18 @@ import androidx.activity.compose.setContent
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import com.mojieniko.mygomusic.tv.core.player.PlaybackService
 import com.mojieniko.mygomusic.tv.ui.root.TVMainRootScreen
 import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
 
 class MainActivity : ComponentActivity() {
     private val myGoApp: MyGoTVApp
         get() = application as MyGoTVApp
+
+    private var controllerFuture: ListenableFuture<MediaController>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,6 +47,22 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        runCatching {
+            val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
+            controllerFuture = MediaController.Builder(this, token).buildAsync()
+        }
+    }
+
+    override fun onStop() {
+        controllerFuture?.let { future ->
+            MediaController.releaseFuture(future)
+        }
+        controllerFuture = null
+        super.onStop()
     }
 
     override fun onResume() {

@@ -48,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -111,10 +112,12 @@ import com.mojieniko.mygomusic.tv.ui.components.TVTrackRow
 import com.mojieniko.mygomusic.tv.ui.components.fadingVerticalEdges
 import com.mojieniko.mygomusic.tv.ui.components.rememberArtworkBackdropData
 import com.mojieniko.mygomusic.tv.ui.home.TVRoute
+import com.mojieniko.mygomusic.tv.ui.theme.LocalReducedEffects
 import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
 import com.mojieniko.mygomusic.tv.ui.theme.TVIcons
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sin
 
@@ -130,6 +133,9 @@ enum class NowPlayingPane(val labelKey: String, val icon: ImageVector) {
 fun NowPlayingScreen(
     appState: AppState,
     selectedPane: NowPlayingPane,
+    isImmersive: Boolean = false,
+    onToggleImmersive: () -> Unit = {},
+    onChromeHiddenChanged: (Boolean) -> Unit = {},
     onSelectPane: (NowPlayingPane) -> Unit,
     onGoHome: () -> Unit,
     onNavigate: (TVRoute) -> Unit
@@ -151,7 +157,7 @@ fun NowPlayingScreen(
         onDispose { appState.player.setStageAnalysisEnabled(false) }
     }
 
-    // 律动舞台 6 秒自动隐退
+    // 律动舞台 6 秒自动隐退（联动顶栏与底栏同步隐退）
     var lastActivityMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var chromeHidden by remember { mutableStateOf(false) }
     LaunchedEffect(selectedPane, isPlaying, lastActivityMs) {
@@ -163,9 +169,22 @@ fun NowPlayingScreen(
             chromeHidden = false
         }
     }
+    LaunchedEffect(chromeHidden) {
+        onChromeHiddenChanged(chromeHidden)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onChromeHiddenChanged(false) }
+    }
 
     val cur = track
     if (cur == null) {
+        val homeBrowse by appState.homeBrowse.collectAsState()
+        val recentTracks by appState.recentTracks.collectAsState()
+        val likedTracks by appState.likedTracks.collectAsState()
+        val canQuickStart = remember(homeBrowse, recentTracks, likedTracks) {
+            homeBrowse?.sections?.any { !it.tracks.isNullOrEmpty() } == true ||
+                recentTracks.isNotEmpty() || likedTracks.isNotEmpty()
+        }
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(I18n.t("Nothing Playing"), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
@@ -174,7 +193,14 @@ fun NowPlayingScreen(
                     color = Color.White.copy(alpha = 0.62f),
                     fontSize = 13.sp
                 )
-                TVActionPillButton(I18n.t("Home"), prominent = true, accent = fallbackAccent, onClick = onGoHome)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (canQuickStart) {
+                        TVActionPillButton(I18n.t("Start Listening"), TVIcons.PlayFill, prominent = true, accent = fallbackAccent) {
+                            appState.quickStartPlayback()
+                        }
+                    }
+                    TVActionPillButton(I18n.t("Home"), TVIcons.HouseFill, prominent = !canQuickStart, accent = fallbackAccent, onClick = onGoHome)
+                }
             }
         }
         return
@@ -214,27 +240,37 @@ fun NowPlayingScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when (selectedPane) {
-                    NowPlayingPane.COVER -> CoverHeroPane(appState, cur, accent, onShowSignal = { showSignalPath = true }, onNavigate = onNavigate)
-                    NowPlayingPane.LYRICS -> SplitAnchorPane(appState, cur, accent, onShowSignal = { showSignalPath = true }, onNavigate = onNavigate) {
+                    NowPlayingPane.COVER -> CoverHeroPane(appState, cur, accent, isImmersive = isImmersive, onShowSignal = { showSignalPath = true }, onNavigate = onNavigate)
+                    NowPlayingPane.LYRICS -> SplitAnchorPane(appState, cur, accent, isImmersive = isImmersive, onShowSignal = { showSignalPath = true }, onNavigate = onNavigate) {
                         SynchronizedLyricsPane(appState, cur.compositeKey, accent)
                     }
                     NowPlayingPane.STAGE -> Unit
-                    NowPlayingPane.QUEUE -> SplitAnchorPane(appState, cur, accent, onShowSignal = { showSignalPath = true }, onNavigate = onNavigate) {
+                    NowPlayingPane.QUEUE -> SplitAnchorPane(appState, cur, accent, isImmersive = isImmersive, onShowSignal = { showSignalPath = true }, onNavigate = onNavigate) {
                         QueuePane(appState, accent, onNavigate = onNavigate)
                     }
-                    NowPlayingPane.COMMENTS -> SplitAnchorPane(appState, cur, accent, onShowSignal = { showSignalPath = true }, onNavigate = onNavigate) {
+                    NowPlayingPane.COMMENTS -> SplitAnchorPane(appState, cur, accent, isImmersive = isImmersive, onShowSignal = { showSignalPath = true }, onNavigate = onNavigate) {
                         CommentsPane(appState, accent)
                     }
                 }
             }
 
-            // 底部居中悬浮液态玻璃模式栏（无框套框）
+            // 底部居中悬浮液态玻璃模式栏（无框套框；左侧全屏沉浸切换，律动页右侧风格切换）
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = TVDesign.HorizontalInset, vertical = 8.dp)
                     .alpha(chromeAlpha)
             ) {
+                if (selectedPane != NowPlayingPane.STAGE) {
+                    CircleIconBtn(
+                        icon = if (isImmersive) TVIcons.CollapseArrows else TVIcons.ExpandArrows,
+                        active = isImmersive,
+                        accent = fallbackAccent,
+                        size = 32.dp,
+                        modifier = Modifier.align(Alignment.CenterStart),
+                        onClick = onToggleImmersive
+                    )
+                }
                 Row(
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -297,6 +333,7 @@ private fun CoverHeroPane(
     appState: AppState,
     track: Track,
     accent: Color,
+    isImmersive: Boolean = false,
     onShowSignal: () -> Unit,
     onNavigate: (TVRoute) -> Unit
 ) {
@@ -327,9 +364,11 @@ private fun CoverHeroPane(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(48.dp)
     ) {
+        val coverSize = if (isImmersive) 288.dp else 264.dp
+        val glowBoxSize = if (isImmersive) 326.dp else 300.dp
         // 左侧带主色呼吸光晕的影院级大封面
         Box(
-            modifier = Modifier.size(300.dp),
+            modifier = Modifier.size(glowBoxSize),
             contentAlignment = Alignment.Center
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -346,7 +385,7 @@ private fun CoverHeroPane(
             }
             TVArtworkImage(
                 track.album.imageUrl,
-                size = 264.dp,
+                size = coverSize,
                 cornerRadius = 20.dp,
                 modifier = Modifier
                     .scale(coverScale)
@@ -487,16 +526,21 @@ private fun SplitAnchorPane(
     appState: AppState,
     track: Track,
     accent: Color,
+    isImmersive: Boolean = false,
     onShowSignal: () -> Unit,
     onNavigate: (TVRoute) -> Unit,
     content: @Composable () -> Unit
 ) {
     val isPlaying by appState.player.isPlaying.collectAsState()
     val isLoading by appState.player.isLoading.collectAsState()
+    val errMsg by appState.player.errorMessage.collectAsState()
     val likedMap by appState.likedMap.collectAsState()
     val isLiked = likedMap[track.compositeKey] == true
     val coverScale by animateFloatAsState(if (isPlaying) 1f else 0.94f, spring(dampingRatio = 0.8f), label = "splitCoverScale")
     val scope = rememberCoroutineScope()
+
+    val anchorWidth = if (isImmersive) 220.dp else 202.dp
+    val colWidth = if (isImmersive) 246.dp else 228.dp
 
     Row(
         modifier = Modifier
@@ -504,17 +548,16 @@ private fun SplitAnchorPane(
             .padding(
                 start = TVDesign.HorizontalInset,
                 end = TVDesign.HorizontalInset - 10.dp,
-                top = 8.dp,
+                top = if (isImmersive) 14.dp else 8.dp,
                 bottom = 8.dp
             ),
         horizontalArrangement = Arrangement.spacedBy(26.dp)
     ) {
         Column(
-            modifier = Modifier.width(228.dp).fillMaxHeight(),
+            modifier = Modifier.width(colWidth).fillMaxHeight(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            val anchorWidth = 202.dp
             TVArtworkImage(
                 track.album.imageUrl,
                 size = anchorWidth,
@@ -570,6 +613,42 @@ private fun SplitAnchorPane(
                     CircleIconBtn(if (isLiked) TVIcons.HeartFill else TVIcons.Heart, isLiked, accent, 30.dp) {
                         scope.launch { appState.toggleLike(track) }
                     }
+                }
+            }
+            if (!errMsg.isNullOrBlank()) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .width(anchorWidth)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0x33F55B3D))
+                        .border(0.8.dp, Color(0x55F55B3D), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(TVIcons.Warning, contentDescription = null, tint = Color(0xFFFFBC42), modifier = Modifier.size(13.dp))
+                    Text(
+                        errMsg.orEmpty(),
+                        color = Color.White.copy(alpha = 0.92f),
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        I18n.t("Retry"),
+                        color = accent,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { appState.player.retryCurrentTrack() }
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -706,22 +785,37 @@ private fun SynchronizedLyricsPane(
     val loaded by appState.player.lyricsLoaded.collectAsState()
     val isPlaying by appState.player.isPlaying.collectAsState()
     val fallbackPos by appState.player.positionSec.collectAsState()
+    val reducedEffects = LocalReducedEffects.current
     val listState = rememberLazyListState()
     val density = LocalDensity.current
 
-    var livePos by remember(trackKey) { mutableDoubleStateOf(appState.player.livePlaybackPosition()) }
-    LaunchedEffect(isPlaying, trackKey, fallbackPos) {
-        livePos = appState.player.livePlaybackPosition()
+    // 帧位置状态不下沉到顶层读取，消除非当前行每秒 60 次全树重组风暴
+    val livePosState = remember(trackKey) { mutableDoubleStateOf(appState.player.livePlaybackPosition()) }
+    LaunchedEffect(fallbackPos, isPlaying) {
+        val fresh = appState.player.livePlaybackPosition()
+        if (!isPlaying || abs(fresh - livePosState.doubleValue) > 0.35) {
+            livePosState.doubleValue = fresh
+        }
+    }
+    LaunchedEffect(isPlaying, trackKey) {
+        livePosState.doubleValue = appState.player.livePlaybackPosition()
         if (!isPlaying) return@LaunchedEffect
         while (true) {
             withFrameNanos {
-                livePos = appState.player.livePlaybackPosition()
+                livePosState.doubleValue = appState.player.livePlaybackPosition()
             }
         }
     }
 
-    val curIdx = remember(lines, livePos) { LyricsEngine.index(lines, livePos) }
-    val interlude = remember(lines, livePos, curIdx) { LyricsEngine.activeInterlude(lines, livePos, curIdx) }
+    val curIdx by remember(lines, livePosState) {
+        derivedStateOf { LyricsEngine.index(lines, livePosState.doubleValue) }
+    }
+    val interlude by remember(lines, livePosState) {
+        derivedStateOf {
+            val idx = LyricsEngine.index(lines, livePosState.doubleValue)
+            LyricsEngine.activeInterlude(lines, livePosState.doubleValue, idx)
+        }
+    }
 
     if (lines.isEmpty()) {
         if (!loaded) {
@@ -744,13 +838,24 @@ private fun SynchronizedLyricsPane(
             with(density) { (maxHeight * 0.28f).toPx().toInt() }
         }
         val hasIntroSlot = lines.firstOrNull()?.at?.let { it >= 2.2 } == true
+        var hasInitialScrolled by remember(trackKey, lines.size) { mutableStateOf(false) }
 
         LaunchedEffect(curIdx, lines.size, hasIntroSlot) {
             if (curIdx >= 0 && curIdx < lines.size) {
                 val targetIndex = if (hasIntroSlot) curIdx + 1 else curIdx
-                listState.animateScrollToItem(targetIndex, scrollOffset = -anchorOffsetPx)
+                if (!hasInitialScrolled) {
+                    hasInitialScrolled = true
+                    listState.scrollToItem(targetIndex, scrollOffset = -anchorOffsetPx)
+                } else {
+                    listState.animateScrollToItem(targetIndex, scrollOffset = -anchorOffsetPx)
+                }
             } else if (hasIntroSlot) {
-                listState.animateScrollToItem(0, scrollOffset = -anchorOffsetPx)
+                if (!hasInitialScrolled) {
+                    hasInitialScrolled = true
+                    listState.scrollToItem(0, scrollOffset = -anchorOffsetPx)
+                } else {
+                    listState.animateScrollToItem(0, scrollOffset = -anchorOffsetPx)
+                }
             }
         }
 
@@ -760,7 +865,7 @@ private fun SynchronizedLyricsPane(
             verticalArrangement = Arrangement.spacedBy(18.dp),
             modifier = Modifier
                 .fillMaxSize()
-                .fadingVerticalEdges(topFraction = 0.11f, bottomFraction = 0.16f)
+                .fadingVerticalEdges(topFraction = 0.11f, bottomFraction = 0.16f, enabled = !reducedEffects)
         ) {
             if (hasIntroSlot) {
                 item(key = "intro-interlude") {
@@ -768,7 +873,7 @@ private fun SynchronizedLyricsPane(
                     LyricsInterludeDotsRow(
                         window = if (showIntro) interlude else null,
                         isVisible = showIntro,
-                        position = livePos
+                        positionProvider = { livePosState.doubleValue }
                     )
                 }
             }
@@ -785,10 +890,15 @@ private fun SynchronizedLyricsPane(
                         isCurrent = (pres.tier == LyricHighlightTier.CURRENT),
                         isNear = (pres.tier == LyricHighlightTier.NEAR1),
                         targetScale = pres.scale.toFloat(),
-                        targetPrimaryAlpha = pres.primaryOpacity.toFloat(),
+                        targetPrimaryAlpha = when (pres.tier) {
+                            LyricHighlightTier.CURRENT -> 1f
+                            LyricHighlightTier.NEAR1 -> 0.56f
+                            LyricHighlightTier.NEAR2 -> 0.34f
+                            LyricHighlightTier.FAR -> 0.20f
+                        },
                         targetTransAlpha = pres.translationOpacity.toFloat(),
                         isCredit = isCredit,
-                        livePos = livePos,
+                        livePosProvider = { livePosState.doubleValue },
                         accent = accent,
                         onSeek = { appState.player.seek(line.at) }
                     )
@@ -797,7 +907,7 @@ private fun SynchronizedLyricsPane(
                         LyricsInterludeDotsRow(
                             window = if (isGapActive) interlude else null,
                             isVisible = isGapActive,
-                            position = livePos
+                            positionProvider = { livePosState.doubleValue }
                         )
                     }
                 }
@@ -846,12 +956,13 @@ private fun LyricsSkeletonView(accent: Color) {
 private fun LyricsInterludeDotsRow(
     window: LyricInterludeWindow?,
     isVisible: Boolean,
-    position: Double
+    positionProvider: () -> Double
 ) {
     val targetH = if (isVisible) 26f else 0f
     val heightFactor by animateFloatAsState(targetH, tween(220), label = "interludeH")
     if (heightFactor <= 0.5f) return
 
+    val position = if (isVisible) positionProvider() else 0.0
     val progress = if (window != null) {
         val span = max(0.1, window.to - window.from)
         ((position - window.from) / span).coerceIn(0.0, 1.0)
@@ -886,6 +997,129 @@ private fun LyricsInterludeDotsRow(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+private fun ActiveLyricWordFlow(
+    line: LyricLine,
+    fontSize: androidx.compose.ui.unit.TextUnit,
+    fontWeight: FontWeight,
+    livePosProvider: () -> Double,
+    accent: Color
+) {
+    val livePos = livePosProvider()
+    val words = remember(line.id) { LyricsEngine.displayWords(line) }
+    if (words.size > 120) {
+        Text(
+            line.text,
+            color = Color.White,
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            lineHeight = 34.sp
+        )
+        return
+    }
+    FlowRow(
+        horizontalArrangement = Arrangement.Start,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        words.forEach { word ->
+            val motion = LyricsEngine.wordMotion(word, livePos)
+            val wipe = motion.wipeProgress.toFloat().coerceIn(0f, 1f)
+            val glow = motion.glowIntensity.toFloat().coerceIn(0f, 1f)
+            val liftDp = (motion.liftY * 1.0).toFloat()
+            val wScale = motion.scale.toFloat().coerceIn(0.98f, 1.045f)
+            // 拆分核心文字与尾随空格，减少英文换行时因空白字符产生的误折行抖动
+            val coreText = remember(word.text) { word.text.trimEnd(' ') }
+            val hasTrailingSpace = word.text.length > coreText.length
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (coreText.isNotEmpty()) {
+                    if (wipe <= 0.001f) {
+                        Text(
+                            coreText,
+                            color = Color.White.copy(alpha = 0.34f),
+                            fontSize = fontSize,
+                            fontWeight = fontWeight,
+                            lineHeight = 34.sp
+                        )
+                    } else if (wipe >= 0.999f) {
+                        Text(
+                            coreText,
+                            color = Color.White,
+                            fontSize = fontSize,
+                            fontWeight = fontWeight,
+                            lineHeight = 34.sp,
+                            style = if (glow > 0.04f) {
+                                TextStyle(
+                                    shadow = Shadow(
+                                        color = Color.White.copy(alpha = 0.28f * glow),
+                                        offset = Offset.Zero,
+                                        blurRadius = 10f
+                                    )
+                                )
+                            } else TextStyle.Default,
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = wScale
+                                scaleY = wScale
+                                translationY = liftDp.dp.toPx()
+                            }
+                        )
+                    } else {
+                        val feather = 0.24f
+                        val lead = (wipe * (1f + feather) - feather).coerceIn(0f, 1f)
+                        val tail = (lead + feather).coerceIn(lead + 0.001f, 1f)
+                        Box(
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = wScale
+                                scaleY = wScale
+                                translationY = liftDp.dp.toPx()
+                            }
+                        ) {
+                            Text(
+                                coreText,
+                                color = Color.White.copy(alpha = 0.34f),
+                                fontSize = fontSize,
+                                fontWeight = fontWeight,
+                                lineHeight = 34.sp
+                            )
+                            Text(
+                                coreText,
+                                color = Color.White,
+                                fontSize = fontSize,
+                                fontWeight = fontWeight,
+                                lineHeight = 34.sp,
+                                style = TextStyle(
+                                    shadow = Shadow(
+                                        color = accent.copy(alpha = 0.42f * glow),
+                                        offset = Offset.Zero,
+                                        blurRadius = 14f
+                                    )
+                                ),
+                                modifier = Modifier
+                                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                                    .drawWithContent {
+                                        drawContent()
+                                        drawRect(
+                                            brush = Brush.horizontalGradient(
+                                                0f to Color.Black,
+                                                lead to Color.Black,
+                                                tail to Color.Transparent,
+                                                1f to Color.Transparent
+                                            ),
+                                            blendMode = BlendMode.DstIn
+                                        )
+                                    }
+                            )
+                        }
+                    }
+                }
+                if (hasTrailingSpace) {
+                    Spacer(Modifier.width(5.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun LyricLineRow(
     line: LyricLine,
     isCurrent: Boolean,
@@ -894,7 +1128,7 @@ private fun LyricLineRow(
     targetPrimaryAlpha: Float,
     targetTransAlpha: Float,
     isCredit: Boolean,
-    livePos: Double,
+    livePosProvider: () -> Double,
     accent: Color,
     onSeek: () -> Unit
 ) {
@@ -929,109 +1163,13 @@ private fun LyricLineRow(
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         if (isCurrent) {
-            val words = remember(line.id) { LyricsEngine.displayWords(line) }
-            if (words.size > 120) {
-                Text(
-                    line.text,
-                    color = Color.White,
-                    fontSize = fontSize,
-                    fontWeight = fontWeight,
-                    lineHeight = 34.sp
-                )
-            } else {
-                FlowRow(
-                    horizontalArrangement = Arrangement.Start,
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    words.forEach { word ->
-                        val motion = LyricsEngine.wordMotion(word, livePos)
-                        val wipe = motion.wipeProgress.toFloat().coerceIn(0f, 1f)
-                        val glow = motion.glowIntensity.toFloat().coerceIn(0f, 1f)
-                        val liftDp = (motion.liftY * 1.4).toFloat()
-                        val wScale = motion.scale.toFloat().coerceIn(0.95f, 1.15f)
-
-                        if (wipe <= 0.001f) {
-                            Text(
-                                word.text,
-                                color = Color.White.copy(alpha = 0.34f),
-                                fontSize = fontSize,
-                                fontWeight = fontWeight,
-                                lineHeight = 34.sp
-                            )
-                        } else if (wipe >= 0.999f) {
-                            Text(
-                                word.text,
-                                color = Color.White,
-                                fontSize = fontSize,
-                                fontWeight = fontWeight,
-                                lineHeight = 34.sp,
-                                style = if (glow > 0.04f) {
-                                    TextStyle(
-                                        shadow = Shadow(
-                                            color = Color.White.copy(alpha = 0.28f * glow),
-                                            offset = Offset.Zero,
-                                            blurRadius = 10f
-                                        )
-                                    )
-                                } else TextStyle.Default,
-                                modifier = Modifier.graphicsLayer {
-                                    scaleX = wScale
-                                    scaleY = wScale
-                                    translationY = liftDp.dp.toPx()
-                                }
-                            )
-                        } else {
-                            // 仅正在擦亮的单字启用离屏渐变羽化擦拭遮罩
-                            val feather = 0.24f
-                            val lead = (wipe * (1f + feather) - feather).coerceIn(0f, 1f)
-                            val tail = (lead + feather).coerceIn(lead + 0.001f, 1f)
-                            Box(
-                                modifier = Modifier.graphicsLayer {
-                                    scaleX = wScale
-                                    scaleY = wScale
-                                    translationY = liftDp.dp.toPx()
-                                }
-                            ) {
-                                Text(
-                                    word.text,
-                                    color = Color.White.copy(alpha = 0.34f),
-                                    fontSize = fontSize,
-                                    fontWeight = fontWeight,
-                                    lineHeight = 34.sp
-                                )
-                                Text(
-                                    word.text,
-                                    color = Color.White,
-                                    fontSize = fontSize,
-                                    fontWeight = fontWeight,
-                                    lineHeight = 34.sp,
-                                    style = TextStyle(
-                                        shadow = Shadow(
-                                            color = accent.copy(alpha = 0.42f * glow),
-                                            offset = Offset.Zero,
-                                            blurRadius = 14f
-                                        )
-                                    ),
-                                    modifier = Modifier
-                                        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                                        .drawWithContent {
-                                            drawContent()
-                                            drawRect(
-                                                brush = Brush.horizontalGradient(
-                                                    0f to Color.Black,
-                                                    lead to Color.Black,
-                                                    tail to Color.Transparent,
-                                                    1f to Color.Transparent
-                                                ),
-                                                blendMode = BlendMode.DstIn
-                                            )
-                                        }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            ActiveLyricWordFlow(
+                line = line,
+                fontSize = fontSize,
+                fontWeight = fontWeight,
+                livePosProvider = livePosProvider,
+                accent = accent
+            )
         } else {
             Text(
                 line.text,
@@ -1060,9 +1198,18 @@ private fun QueuePane(appState: AppState, accent: Color, onNavigate: (TVRoute) -
     val curOrderIdx by appState.player.currentOrderIndex.collectAsState()
     val isPlaying by appState.player.isPlaying.collectAsState()
     val likedMap by appState.likedMap.collectAsState()
+    val reducedEffects = LocalReducedEffects.current
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
     var showClearConfirm by remember { mutableStateOf(false) }
     var menuTarget by remember { mutableStateOf<Pair<Int, Track>?>(null) }
+
+    // 打开待播清单时自动定位到当前播放曲目附近
+    LaunchedEffect(Unit) {
+        if (curOrderIdx > 1 && curOrderIdx < queue.size) {
+            listState.scrollToItem((curOrderIdx - 1).coerceAtLeast(0))
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
@@ -1072,17 +1219,18 @@ private fun QueuePane(appState: AppState, accent: Color, onNavigate: (TVRoute) -
         ) {
             Text("${I18n.t("Up Next")} · ${queue.size}", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             if (queue.size > 1) {
-                TVActionPillButton(I18n.t("Clear Queue"), prominent = false, accent = accent) {
+                TVActionPillButton(I18n.t("Clear Queue"), TVIcons.Trash, prominent = false, accent = accent) {
                     showClearConfirm = true
                 }
             }
         }
         LazyColumn(
+            state = listState,
             verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 32.dp),
-            modifier = Modifier.weight(1f).fillMaxWidth().fadingVerticalEdges(0.02f, 0.08f)
+            modifier = Modifier.weight(1f).fillMaxWidth().fadingVerticalEdges(0.02f, 0.08f, enabled = !reducedEffects)
         ) {
-            itemsIndexed(queue) { idx, tr ->
+            itemsIndexed(queue, key = { idx, tr -> "q-$idx-${tr.compositeKey}" }) { idx, tr ->
                 TVTrackRow(
                     track = tr,
                     index = idx,
@@ -1164,9 +1312,9 @@ private fun CommentsPane(appState: AppState, accent: Color) {
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 32.dp),
-                modifier = Modifier.weight(1f).fillMaxWidth().fadingVerticalEdges(0.02f, 0.08f)
+                modifier = Modifier.weight(1f).fillMaxWidth().fadingVerticalEdges(0.02f, 0.08f, enabled = !LocalReducedEffects.current)
             ) {
-                itemsIndexed(comments) { _, c ->
+                itemsIndexed(comments, key = { idx, c -> "c-$idx-${c.id}" }) { _, c ->
                     var focused by remember { mutableStateOf(false) }
                     val shape = RoundedCornerShape(14.dp)
                     val isCommentLiked = c.liked == true

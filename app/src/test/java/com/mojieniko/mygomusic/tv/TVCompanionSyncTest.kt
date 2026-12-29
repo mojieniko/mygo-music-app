@@ -79,7 +79,7 @@ class TVCompanionSyncTest {
         """.trimIndent()
 
         val payload = json.decodeFromString<TVCompanionSyncPayload>(swiftPayloadJson)
-        val tmpRoot = createTempDir("mygo-sync-test")
+        val tmpRoot = java.nio.file.Files.createTempDirectory("mygo-sync-test").toFile()
         try {
             val pluginsDir = File(tmpRoot, "plugins")
             val dataDir = File(tmpRoot, "plugin-data")

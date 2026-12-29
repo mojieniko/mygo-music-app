@@ -310,7 +310,7 @@ private fun TrackListPane(
     onPlayTrack: (Int) -> Unit
 ) {
     LazyColumn(
-        contentPadding = PaddingValues(top = 6.dp, bottom = TVDesign.BottomInset),
+        contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp, bottom = TVDesign.BottomInset),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
@@ -332,7 +332,7 @@ private fun TrackListPane(
                 TVEmptyStateCard(emptyIcon, emptyText, emptySubtitle, accent)
             }
         } else {
-            itemsIndexed(tracks) { idx, tr ->
+            itemsIndexed(tracks, key = { idx, tr -> "lib-$idx-${tr.compositeKey}" }) { idx, tr ->
                 TVTrackRow(
                     track = tr,
                     index = idx,
@@ -368,12 +368,13 @@ private fun GridPane(
                 TVEmptyStateCard(emptyIcon, emptyText, emptySubtitle, accent)
             }
         } else {
-            items.chunked(4).forEach { row ->
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        row.forEach { (meta, route) ->
-                            TVPosterCard(meta.first, meta.second, meta.third, size = 136.dp) { onNavigate(route) }
-                        }
+            itemsIndexed(
+                items.chunked(4),
+                key = { rIdx, row -> "lib-grid-$rIdx-${row.first().first.first}" }
+            ) { _, row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    row.forEach { (meta, route) ->
+                        TVPosterCard(meta.first, meta.second, meta.third, size = 136.dp) { onNavigate(route) }
                     }
                 }
             }

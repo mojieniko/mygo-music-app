@@ -61,7 +61,17 @@ import com.mojieniko.mygomusic.tv.core.model.Station
 import com.mojieniko.mygomusic.tv.core.model.Track
 import com.mojieniko.mygomusic.tv.core.state.AppState
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import com.mojieniko.mygomusic.tv.ui.theme.LocalReducedEffects
 import com.mojieniko.mygomusic.tv.ui.components.TVActionPillButton
 import com.mojieniko.mygomusic.tv.ui.components.TVArtworkImage
 import com.mojieniko.mygomusic.tv.ui.components.TVGradientPosterCard
@@ -407,6 +417,24 @@ private fun DailyHeroCard(
     val deep by animateColorAsState(targetDeep, tween(600), label = "heroDeep")
     val rich by animateColorAsState(targetRich, tween(600), label = "heroRich")
     val glow by animateColorAsState(targetGlow, tween(600), label = "heroGlow")
+    val reducedEffects = LocalReducedEffects.current
+    val vinylOffsetX by animateDpAsState(
+        targetValue = if (isPlayingFromCard && !reducedEffects) 56.dp else 46.dp,
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessLow),
+        label = "heroVinylOffset"
+    )
+    val vinylRotation = if (isPlayingFromCard && !reducedEffects) {
+        val inf = rememberInfiniteTransition(label = "heroVinylSpin")
+        inf.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(12_000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "heroVinylAngle"
+        ).value
+    } else 0f
     val shape = RoundedCornerShape(TVDesign.HeroCornerRadius)
 
     Box(
@@ -526,11 +554,12 @@ private fun DailyHeroCard(
                         modifier = Modifier.offset(x = (-26).dp, y = 2.dp).rotate(-5.4f)
                     )
                 }
-                // 半抽出黑胶（带细微沟槽高光，避免死黑一团）
+                // 半抽出黑胶（带细微沟槽高光，播放中顺滑抽出并缓慢旋转）
                 Box(
                     modifier = Modifier
                         .size(112.dp)
-                        .offset(x = 46.dp)
+                        .offset(x = vinylOffsetX)
+                        .graphicsLayer { rotationZ = vinylRotation }
                         .clip(CircleShape)
                         .background(
                             Brush.radialGradient(
@@ -649,7 +678,17 @@ fun BrowseSectionBlock(
                     if (!link.imageUrl.isNullOrBlank()) {
                         TVPosterCard(link.title, link.subtitle, link.imageUrl, onClick = openLink)
                     } else {
-                        TVGradientPosterCard(link.title, link.subtitle, icon = TVIcons.Sparkles, onClick = openLink)
+                        val spec = remember(link.title, link.subtitle) {
+                            TVIcons.resolveThemeArtwork(link.title, link.subtitle)
+                        }
+                        TVGradientPosterCard(
+                            title = link.title,
+                            subtitle = link.subtitle,
+                            tag = spec.tag,
+                            icon = spec.icon,
+                            paletteIndex = spec.paletteIndex,
+                            onClick = openLink
+                        )
                     }
                 }
             }

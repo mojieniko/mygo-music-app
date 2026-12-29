@@ -4,14 +4,14 @@
 
 <h1 align="center">MyGo Music for Apple</h1>
 
-<p align="center">Let music and lyrics flow seamlessly in the palm of your hand.</p>
+<p align="center">Let music and lyrics flow seamlessly from your hand to the living room.</p>
 
 <p align="center">
   <a href="https://github.com/mojieniko/mygo-music-apple/releases/latest"><img src="https://img.shields.io/github/v/release/mojieniko/mygo-music-apple?style=flat-square&label=Release" alt="Latest release"></a>
-  <a href="https://github.com/mojieniko/mygo-music-apple/blob/main/LICENSE"><img src="https://img.shields.io/github/license/mojieniko/mygo-music-apple?style=flat-square" alt="License"></a>
+  <a href="https://github.com/mojieniko/mygo-music-apple/blob/main/LICENSE"><img src="https://img.shields.io/github/license/mojieniko/mygo-music-apple?style=flat-square&label=License" alt="License"></a>
   <img src="https://img.shields.io/badge/iOS%20%2F%20iPadOS-16.0%2B-8a72d6?style=flat-square" alt="iOS / iPadOS 16.0+">
   <img src="https://img.shields.io/badge/tvOS-17.0%2B-1c1c1e?style=flat-square" alt="tvOS 17.0+">
-  <img src="https://img.shields.io/badge/Swift-5.10-F05138?style=flat-square" alt="Swift 5.10">
+  <img src="https://img.shields.io/badge/Xcode-26%2B-147EFB?style=flat-square" alt="Xcode 26+">
 </p>
 
 <p align="center">
@@ -19,8 +19,24 @@
 </p>
 
 <p align="center">
-  An unofficial iOS / iPadOS and Apple tvOS port of MyGo Music. Bringing the plugin ecosystem, local music library, Apple Music-style Now Playing experience, and live lyrics to Apple mobile and living-room devices, independently maintained by the community.
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#key-features">Key Features</a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#build-from-source">Build from Source</a>
 </p>
+
+<p align="center">
+  An unofficial community port of MyGo Music across <b>iPhone</b>, <b>iPad</b>, and <b>Apple TV</b>.<br>
+  Bringing the open plugin ecosystem, local music library, and Apple Music-grade Now Playing & live lyrics experience to Apple devices.
+</p>
+
+## Supported Platforms
+
+| Platform | Minimum OS | Package | Highlights |
+| :--- | :--- | :--- | :--- |
+| **iPhone** | iOS 16.0+ | `MyGoMusic.ipa` | Classic tab bar & iOS 26+ Liquid Glass, Dynamic Island, shared artwork transitions |
+| **iPad** | iPadOS 16.0+ | `MyGoMusic.ipa` | Native floating sidebar, widescreen album wall, landscape split lyrics & Flow stage |
+| **Apple TV** | tvOS 17.0+ | `MyGoMusic-tvOS.ipa` | 10-foot living-room UI, Siri Remote controls, 4K Top Shelf, one-tap iPhone sync |
 
 ## Screenshots
 
@@ -32,7 +48,7 @@
   <img src="./docs/screenshots/ios18-lyrics.jpg" width="205" alt="iPhone iOS 16–18 Synced Lyrics">
   <img src="./docs/screenshots/ios18-stage.jpg" width="205" alt="iPhone iOS 16–18 Flow Stage">
 </p>
-<p align="center"><sub>iPhone (iOS 16 – 18) · Classic native tab bar, Home & album wall, Now Playing artwork view, bilingual synced lyrics, and Flow rhythmic lyric stage</sub></p>
+<p align="center"><sub>iPhone (iOS 16 – 18) · Classic native tab bar, Now Playing view, bilingual synced lyrics, and Flow stage</sub></p>
 
 ### iPhone (iOS 26+ · Liquid Glass)
 
@@ -42,9 +58,9 @@
   <img src="./docs/screenshots/ios26-lyrics.jpg" width="205" alt="iPhone iOS 26+ Synced Lyrics">
   <img src="./docs/screenshots/ios26-stage.jpg" width="205" alt="iPhone iOS 26+ Flow Stage">
 </p>
-<p align="center"><sub>iPhone (iOS 26+) · Native Liquid Glass floating tab bar, floating mini player bar, Now Playing artwork view, bilingual lyrics, and Flow rhythmic lyric stage</sub></p>
+<p align="center"><sub>iPhone (iOS 26+) · Native Liquid Glass floating tab bar and floating mini player bar</sub></p>
 
-### iPadOS (iPadOS 26+ · Widescreen Split & Liquid Glass)
+### iPadOS (Landscape Split · Liquid Glass)
 
 <p align="center">
   <img src="./docs/screenshots/ipados-home.jpg" width="410" alt="iPadOS Landscape Dual-Card Home">
@@ -54,9 +70,9 @@
   <img src="./docs/screenshots/ipados-lyrics.jpg" width="410" alt="iPadOS Landscape Split Synced Lyrics">
   <img src="./docs/screenshots/ipados-stage.jpg" width="410" alt="iPadOS Landscape Split Flow Stage">
 </p>
-<p align="center"><sub>iPadOS (iPadOS 26+) · Native Liquid Glass sidebar, widescreen vinyl Hero, full-width 4-column albums & multi-column tracks, 3-control floating mini bar, 516pt artwork view, and 41%:59% split lyrics / 60pt Flow stage</sub></p>
+<p align="center"><sub>iPadOS · Floating sidebar, widescreen 4-column album wall, centered Now Playing, and split lyrics / Flow stage</sub></p>
 
-### Apple TV (tvOS 17+ · Living-Room Native Experience)
+### Apple TV (tvOS 17+ · Living Room)
 
 <p align="center">
   <img src="./docs/screenshots/tvos-home.jpg" width="410" alt="Apple TV Living-Room Home">
@@ -66,68 +82,65 @@
   <img src="./docs/screenshots/tvos-lyrics.jpg" width="410" alt="Apple TV Bilingual Synced Lyrics">
   <img src="./docs/screenshots/tvos-stage.jpg" width="410" alt="Apple TV Full-Screen Flow Stage">
 </p>
-<p align="center"><sub>Apple TV (tvOS 17+) · Native 10-foot living-room Home & album wall, centered Now Playing view, bilingual synced lyrics, and full-screen Flow rhythmic lyric stage</sub></p>
+<p align="center"><sub>Apple TV · Native 10-foot Home, Now Playing controls, bilingual lyrics, and full-screen Flow stage</sub></p>
 
 ## Key Features
 
-### Dual-Generation Native UI & Apple Music-Style Motion
-- **System-Native Adaptation**: Built on native `UITabBarController` and `LNPopupController`, seamlessly supporting **iOS 16 – 18 classic tab bars**, **iOS 26+ Liquid Glass floating tab bars & mini player bars**, and **iPadOS 18/26 native `.tabSidebar`, aligned widescreen Home & details, 3-control mini player bar, and 41%:59% dual-pane split layouts**.
-- **1:1 Shared Artwork Transitions**: Full-screen album artwork view, soft adaptive artwork-tinted gradient backdrop, pure UIKit high-stiffness spring physics for 1:1 cover expand and interactive pull-to-dismiss transitions, and fluid cover-to-lyrics switching.
-- **Thoughtful Gestures & Smoothness**: Swipe horizontally on the mini player bar to skip directly to the next or previous track (preserving button/headphone 3-second rewind behavior), marquee scrolling for long titles, memory-only instant artwork rendering with async disk fallback, pull-to-refresh across browse pages, swipe actions, and multi-select batch operations.
-- **Bilingual Synced Lyrics & Rhythmic Stage**: High-refresh `LazyVStack` line-by-line and word-by-word lyrics synchronization with translation alignment, a built-in multi-style **60fps rhythmic lyric stage (Flow, etc.)**, instant scrub-to-seek calibration, real-time Lock Screen lyrics, and standalone `.translation.lrc` persistence for offline downloads.
+### Native UI & Fluid Motion
+- **Full-System Native Design**: Adapts seamlessly across iOS 16 – 18 classic tab bars, iOS 26+ Liquid Glass floating controls, iPadOS floating sidebars with landscape split views, and Apple TV living-room navigation.
+- **Effortless Playback Interaction**: Artwork-tinted backdrops, 1:1 spring-driven shared cover expand and interactive pull-to-dismiss; horizontal swipe on the mini player to skip tracks, smooth scrolling lists with pull-to-refresh, swipe actions, and batch selection.
+- **Bilingual Lyrics & Rhythmic Stage**: Line-by-line and word-by-word synced lyrics with translation support, instant scrub calibration, Lock Screen live lyrics, and a multi-style 60fps Flow stage; offline downloads keep translations intact.
 
-### High-Resolution Audio & Reliable Streaming Cache
-- **Local Streaming Proxy Cache**: Built-in `AudioStreamProxy` supports simultaneous playback and caching with full HTTP 206 partial range resumption, EOF 416 handling, and strict write validation to prevent cache corruption.
-- **Transparent Audio Signal Path**: Dynamic lossless format badges (FLAC, MP3, WAV, AAC, M4A, etc.), real-time audio signal path inspection, and independent audio quality settings for Wi-Fi and Cellular networks.
-- **Complete Listening Capabilities**: Gapless playback, single-track and full-album offline downloads with background keep-alive, sleep timer, `.spokenAudio` podcast mode with resume-position memory, track-isolated hot comments, and saving the current queue as a playlist.
+### High-Resolution Audio & Reliable Playback
+- **Transparent Audio Quality**: Lossless / Hi-Res Lossless format badges, live audio signal path inspection, and independent quality preferences for Wi-Fi and Cellular.
+- **Dependable Streaming & Listening**: Simultaneous streaming and local caching, gapless playback, single-track and full-album offline downloads, sleep timer, podcast resume memory, hot comments, and saving queues as playlists.
 
-### Deep iOS / iPadOS Integration
-- **System Media Integration**: Full support for Dynamic Island, Lock Screen, and Control Center controls with tap-to-open app routing.
-- **Local Library & Files Integration**: Automatically scans shared folders in the iOS Files app and supports opening audio files or `.zip` plugin archives directly from other apps.
-- **System Shortcuts**: Spotlight search playback recovery, Home Screen Quick Actions, global external keyboard shortcuts (`⌘P`, `⌘←`, `⌘→`, `⌘F`), portrait lock on iPhone, and full multi-orientation support on iPad.
+### Deep Apple Ecosystem Integration
+- **iPhone & iPad Integration**: Dynamic Island, Lock Screen, and Control Center controls with tap-to-open routing; automatic scanning of shared folders in the Files app, direct opening of external audio and plugin archives, Spotlight playback recovery, Home Screen Quick Actions, and keyboard shortcuts (`⌘P` / `⌘←` / `⌘→` / `⌘F`).
+- **Apple TV & One-Tap Companion Sync**: Global Siri Remote Play/Pause support, OLED-friendly idle protection, and auto-hiding stage controls; open **Settings → Sync to Apple TV** on iPhone to scan a QR code or pick your TV over the local network to push plugins, signed-in sessions, and preferences in one tap.
 
-### Native Apple tvOS Experience & Companion Sync
-- **10-Foot Living-Room Interaction**: Full Siri Remote global ⏯ Play/Pause support, focus-driven navigation, context menus, OLED-friendly idle-timer control, and 6-second auto-hiding chrome in full-screen Flow stage.
-- **High-Res Artwork & Visual Polish**: Whitelisted CDN high-res upgrades (`800` / `1080`) with concurrent caching, seamless 1:1 edge-blended artist heroes, Lossless / Hi-Res Lossless signal path sheets, and a single-app static 4K Top Shelf wallpaper compatible with free 7-day signing.
-- **iPhone Companion Sync**: Scan a QR code or auto-discover over Bonjour via **Settings → Sync to Apple TV** on iPhone to push installed plugins, signed-in sessions, and preferences straight to your Apple TV.
+### Open Plugins & Personalization
+- **Open Plugin Ecosystem**: Built-in plugin engine supporting community scripts and TypeScript plugins with isolated web sign-in sessions; all playable content comes strictly from user-configured plugins or local files.
+- **Appearance & Alternate Icons**: Light, Dark, and System themes, 5 accent color presets, and one-tap **MyGo Music / Apple Music** app icon switching under **Settings → Appearance**.
 
-### Modern Plugin Ecosystem & Personalization
-- **Native & TypeScript Plugin Engine**: Powered by JavaScriptCore with automatic TypeScript transpilation (supporting ESM default and aliased imports) and isolated web sign-in sessions for custom sources; available content depends entirely on user-installed plugins.
-- **Appearance Customization**: Light, Dark, and System appearance modes, 5 accent color presets, and one-tap alternate app icon switching (**MyGo Music / Apple Music**) inside **Settings → Appearance**.
-
-## Download & Sideloading
+## Installation
 
 Download the latest packages from [Releases](https://github.com/mojieniko/mygo-music-apple/releases/latest):
-- **iOS / iPadOS**: `MyGoMusic.ipa` (requires **iOS 16.0 / iPadOS 16.0** or later)
-- **Apple tvOS**: `MyGoMusic-tvOS.ipa` (requires **tvOS 17.0** or later; install via Sideloadly, AltStore, or Xcode wireless deployment — ships with a static 4K Top Shelf wallpaper using a single App ID for reliable 7-day free signing)
+- **iPhone / iPad**: `MyGoMusic.ipa` (iOS 16.0 / iPadOS 16.0+)
+- **Apple TV**: `MyGoMusic-tvOS.ipa` (tvOS 17.0+, ships with a static 4K Top Shelf wallpaper compatible with free 7-day signing)
 
-Since the app is not distributed on the App Store, install it via any of the sideloading methods below:
+<details>
+<summary><b>iPhone / iPad Sideloading Guide (TrollStore / Sideloadly / AltStore)</b></summary>
 
-### Option 1: TrollStore (Recommended, Permanent Signing)
+#### Option 1: TrollStore (Recommended, Permanent Signing)
 For devices supporting [TrollStore](https://github.com/opa334/TrollStore) (iOS 16.0 – 16.6.1 / 17.0 or jailbroken devices):
-1. Download the latest `MyGoMusic.ipa` on your iPhone or iPad.
-2. Open the system Share sheet and install directly with **TrollStore** — no 7-day re-signing required.
-3. If app icon or Dynamic Island tap caching occurs after an update, open **TrollStore → Settings → Refresh App Registrations**.
+1. Download the latest `MyGoMusic.ipa` on your device.
+2. Open the system Share sheet and install directly with **TrollStore**.
+3. If app icon or Dynamic Island caching occurs after an update, go to **TrollStore → Settings → Refresh App Registrations**.
 
-### Option 2: Desktop Sideloading Tools (Non-Jailbroken, iOS 16+)
-For stock iOS / iPadOS devices (free Apple IDs require refreshing every 7 days; paid Apple Developer accounts last 1 year):
+#### Option 2: Desktop Sideloading Tools (Non-Jailbroken, iOS 16+)
+Free Apple IDs require refreshing every 7 days; paid Apple Developer accounts last 1 year:
+- **Sideloadly (Windows / macOS, Easiest Setup)**: Install [Sideloadly](https://sideloadly.io/), connect your device, drag `MyGoMusic.ipa` in, enter your Apple ID, and click **Start**. Before launching, trust the certificate in **Settings → General → VPN & Device Management** and enable **Developer Mode** under **Privacy & Security** if prompted.
+- **AltStore / SideStore (Automated Refresh)**: Set up [AltStore](https://altstore.io/) or [SideStore](https://sidestore.io/) following their official guides, save `MyGoMusic.ipa` to the Files app, and tap `+` in **My Apps** to install (SideStore supports on-device refresh without a computer).
+- **Other Signers (Feather, ESign, etc.)**: Import `MyGoMusic.ipa` and sign with your own certificate.
 
-- **Sideloadly (Windows / macOS, Easiest Setup)**
-  1. Install [Sideloadly](https://sideloadly.io/) on your computer and connect your iPhone / iPad via USB.
-  2. Drag `MyGoMusic.ipa` into Sideloadly, enter your Apple ID, and click **Start**.
-  3. Before the first launch, trust your certificate in **Settings → General → VPN & Device Management**, and enable **Settings → Privacy & Security → Developer Mode** if prompted.
-- **AltStore / SideStore (Automated Refresh)**
-  1. Set up [AltStore](https://altstore.io/) or [SideStore](https://sidestore.io/) on your device following their official guides.
-  2. Save `MyGoMusic.ipa` to the Files app, open AltStore / SideStore → **My Apps**, and tap `+` to install (SideStore supports on-device refreshes without a computer).
-- **Other Signers (Feather, ESign, etc.)**
-  - Import `MyGoMusic.ipa` and sign with your own certificate.
+</details>
+
+<details>
+<summary><b>Apple TV Sideloading & Sync Guide</b></summary>
+
+1. Install `MyGoMusic-tvOS.ipa` onto your Apple TV wirelessly using [Sideloadly](https://sideloadly.io/) or **Xcode** on macOS.
+2. No tedious TV keyboard entry required: open **Settings → Sync to Apple TV** on iPhone, scan the QR code or select your Apple TV on the local network to transfer plugins, sign-in sessions, and appearance preferences in one tap.
+3. The package uses a single-app static 4K Top Shelf wallpaper so free 7-day signing works reliably without App Group extensions.
+
+</details>
 
 > [!TIP]
-> When re-signing with a sideloading tool, keep the default Bundle ID (`com.egoist.mygomusic.ios`) or allow the tool to preserve entitlements so Dynamic Island tap-to-open, in-app icon switching, and file opening associations work properly.
+> When re-signing the iPhone / iPad app, keep the default Bundle ID (`com.egoist.mygomusic.ios`) so Dynamic Island tap-to-open, alternate app icons, and external file associations continue working properly.
 
 ## Build from Source
 
-Requires macOS with Xcode installed:
+Requires macOS with **Xcode 26+** installed:
 
 ```bash
 git clone https://github.com/mojieniko/mygo-music-apple.git
@@ -147,7 +160,7 @@ cd mygo-music-apple
 
 ## Disclaimer
 
-This project is a community-maintained iOS / iPadOS port of [MyGo Music](https://github.com/egoist/mygo-music) and is not affiliated with the upstream author or any music streaming service. All playable content is provided by user-configured plugins or local audio files.
+This project is a community-maintained **iOS / iPadOS / tvOS** port of [MyGo Music](https://github.com/egoist/mygo-music) and is not affiliated with the upstream author or any music streaming service. All playable content is provided solely by user-configured plugins or local audio files.
 
 ## License
 

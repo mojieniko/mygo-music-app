@@ -421,6 +421,8 @@ public enum TVCompanionSyncService {
 
         var pluginDataMap: [String: TVCompanionSyncedPluginData] = [:]
         if options.includePluginCredentials {
+            // 打包前先强制刷盘各插件内存态存储，避免丢失防抖窗口内刚写入的 Cookie/Token
+            app.flushAllPluginStorage()
             let dataFolders = (try? fm.contentsOfDirectory(
                 at: app.pluginDataDir,
                 includingPropertiesForKeys: [.isDirectoryKey],
@@ -830,8 +832,16 @@ public final class TVCompanionBonjourBrowser: ObservableObject {
         params.includePeerToPeer = true
         let conn = NWConnection(to: endpoint, using: params)
         resolvingConnections[id] = conn
+        let timeoutWork = DispatchWorkItem { [weak self, weak conn] in
+            conn?.cancel()
+            Task { @MainActor [weak self] in
+                self?.resolvingConnections.removeValue(forKey: id)
+            }
+        }
+        queue.asyncAfter(deadline: .now() + 4.0, execute: timeoutWork)
         conn.stateUpdateHandler = { [weak self, weak conn] state in
             if case .failed = state {
+                timeoutWork.cancel()
                 conn?.cancel()
                 Task { @MainActor [weak self] in
                     self?.resolvingConnections.removeValue(forKey: id)
@@ -839,6 +849,7 @@ public final class TVCompanionBonjourBrowser: ObservableObject {
                 return
             }
             guard case .ready = state, let activeConn = conn else { return }
+            timeoutWork.cancel()
             let resolved: (String, UInt16)? = {
                 guard let remote = activeConn.currentPath?.remoteEndpoint,
                       case .hostPort(let host, let port) = remote else {

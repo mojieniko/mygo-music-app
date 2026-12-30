@@ -144,11 +144,11 @@ public struct TVSearchView: View {
                 searchDebounceTask?.cancel()
                 let q = newVal.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !q.isEmpty else { return }
+                // 输入防抖仅刷新实时建议，避免半成品关键词顶掉建议胶囊并污染搜索历史
                 searchDebounceTask = Task {
-                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    try? await Task.sleep(nanoseconds: 280_000_000)
                     guard !Task.isCancelled else { return }
                     await app.updateSuggestions(for: q)
-                    await app.performSearch()
                 }
             }
             .navigationDestination(for: TVRoute.self) { route in
@@ -188,8 +188,8 @@ public struct TVSearchView: View {
                                         showNowPlaying = true
                                     }
                                 },
-                                onOpenAlbum: { navPath.append(TVRoute.album($0)) },
-                                onOpenArtist: { navPath.append(TVRoute.artist($0)) }
+                                onOpenAlbum: { navPath.append(TVRoute.album($0, sourceID: tr.source)) },
+                                onOpenArtist: { navPath.append(TVRoute.artist($0, sourceID: tr.source)) }
                             )
                         }
                     }

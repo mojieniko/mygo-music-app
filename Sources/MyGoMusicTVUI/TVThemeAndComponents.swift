@@ -76,7 +76,7 @@ public struct TVGlassSurfaceModifier: ViewModifier {
 
     public func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        #if os(tvOS)
+        #if os(tvOS) && compiler(>=6.2)
         if #available(tvOS 26.0, *) {
             content
                 .background(
@@ -341,6 +341,27 @@ public final class TVArtworkCache {
 
     private init() {}
 
+    /// 清空磁盘图片缓存（供设置页清理缓存与内存压力释放调用）
+    public func clearDiskCache() {
+        try? FileManager.default.removeItem(at: diskDir)
+        try? FileManager.default.createDirectory(at: diskDir, withIntermediateDirectories: true)
+    }
+
+    /// 统计磁盘图片缓存总字节数
+    public func diskCacheBytes() -> Int64 {
+        let fm = FileManager.default
+        guard let urls = try? fm.contentsOfDirectory(at: diskDir, includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles]) else {
+            return 0
+        }
+        var total: Int64 = 0
+        for u in urls {
+            if let size = (try? u.resourceValues(forKeys: [.fileSizeKey]))?.fileSize {
+                total += Int64(size)
+            }
+        }
+        return total
+    }
+
     /// 将任意请求像素收敛为酷狗/网易/QQ 等主流音乐 CDN 通用标准档位，避免非标尺寸（如 422）触发 404 灰图
     public nonisolated static func canonicalPixelSize(_ requested: Int) -> Int {
         canonicalArtworkPixelSize(requested)
@@ -481,6 +502,8 @@ public final class TVArtworkCache {
 
             guard let data = rawData,
                   let cg = Self.decodeCGImage(data: data, maxPixelSize: px) else {
+                // 解码失败说明磁盘缓存文件已损坏，立即删除自愈避免后续反复命中灰图
+                try? FileManager.default.removeItem(at: diskPath)
                 return (nil, nil)
             }
             let dom = extractColor ? Self.sampleDominantRGB(from: cg) : nil

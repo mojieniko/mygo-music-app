@@ -1070,7 +1070,17 @@ public enum PluginInstaller {
             throw SourceError.message("EOCD not found in zip archive")
         }
 
+        let maxEntries = 512
+        let maxSingleFileBytes = 8 * 1024 * 1024
+        let maxTotalBytes = 32 * 1024 * 1024
+        var totalExtractedBytes = 0
+        let destStd = destination.standardizedFileURL.path
+        let destPrefix = destStd.hasSuffix("/") ? destStd : destStd + "/"
+
         let totalEntries = Int(readUInt16(eocdOffset + 10))
+        guard totalEntries <= maxEntries else {
+            throw SourceError.message("Zip archive contains too many entries (\(totalEntries))")
+        }
         var cdOffset = Int(readUInt32(eocdOffset + 16))
         guard cdOffset >= 0 && cdOffset <= count else {
             throw SourceError.message("Invalid central directory offset in zip archive")
@@ -1093,10 +1103,10 @@ public enum PluginInstaller {
                 throw SourceError.message("Truncated entry name in zip archive")
             }
             let nameBytes = bytes[(cdOffset + 46)..<(cdOffset + 46 + nameLen)]
-            let entryName = String(decoding: nameBytes, as: UTF8.self)
+            let entryName = String(decoding: nameBytes, as: UTF8.self).replacingOccurrences(of: "\\", with: "/")
             cdOffset += 46 + nameLen + extraLen + commentLen
 
-            // 忽略 macOS 打包附加元数据并防止路径穿越
+            // 忽略 macOS 打包附加元数据并严格防止路径穿越
             if entryName.hasPrefix("__MACOSX/") || entryName == "__MACOSX" {
                 continue
             }
@@ -1105,7 +1115,10 @@ public enum PluginInstaller {
                 continue
             }
 
-            let outURL = destination.appendingPathComponent(cleanRel)
+            let outURL = destination.appendingPathComponent(cleanRel).standardizedFileURL
+            guard outURL.path.hasPrefix(destPrefix) else {
+                continue
+            }
             if entryName.hasSuffix("/") {
                 try FileManager.default.createDirectory(at: outURL, withIntermediateDirectories: true)
                 continue
@@ -1113,6 +1126,9 @@ public enum PluginInstaller {
 
             if (flags & 0x0001) != 0 {
                 throw SourceError.message("Encrypted zip archives are not supported")
+            }
+            if uncompSize > maxSingleFileBytes {
+                throw SourceError.message("Zip entry exceeds maximum allowed size: \(entryName)")
             }
 
             guard localHeaderOffset + 30 <= count, readUInt32(localHeaderOffset) == 0x04034b50 else {
@@ -1127,22 +1143,32 @@ public enum PluginInstaller {
 
             try FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
 
+            let outData: Data
             if method == 0 {
                 // Stored (无压缩)
-                let slice = Data(bytes[dataStart..<(dataStart + compSize)])
-                try slice.write(to: outURL, options: .atomic)
+                guard compSize <= maxSingleFileBytes else {
+                    throw SourceError.message("Zip entry exceeds maximum allowed size: \(entryName)")
+                }
+                outData = Data(bytes[dataStart..<(dataStart + compSize)])
             } else if method == 8 {
                 // Deflate (流式解压，避免边界 0 字节静默丢失)
-                let outData = try decompressRawDeflate(
+                outData = try decompressRawDeflate(
                     bytes: bytes,
                     startOffset: dataStart,
                     compressedSize: compSize,
                     expectedUncompressedSize: uncompSize
                 )
-                try outData.write(to: outURL, options: .atomic)
+                guard outData.count <= maxSingleFileBytes else {
+                    throw SourceError.message("Zip entry exceeds maximum allowed size: \(entryName)")
+                }
             } else {
                 throw SourceError.message("Unsupported zip compression method \(method) for \(entryName)")
             }
+            totalExtractedBytes += outData.count
+            guard totalExtractedBytes <= maxTotalBytes else {
+                throw SourceError.message("Zip archive exceeds maximum uncompressed size")
+            }
+            try outData.write(to: outURL, options: .atomic)
         }
     }
 
@@ -1197,23 +1223,24 @@ public enum PluginInstaller {
             if hadPrevious { try fm.moveItem(at: dest, to: backup) }
             do {
                 try fm.moveItem(at: staging, to: dest)
+                let destMain = dest.appendingPathComponent(relMain).standardizedFileURL
+                let cacheURL = dataRootDir
+                    .appendingPathComponent(stagedManifest.id, isDirectory: true)
+                    .appendingPathComponent(".transpiled-cache-v2.json")
+                PluginModuleTranspiler.writeBundleCache(
+                    precompiled,
+                    entryURL: destMain,
+                    pluginDir: dest,
+                    cacheFileURL: cacheURL
+                )
+                let verified = try JSPluginSource(pluginDir: dest, dataRootDir: dataRootDir)
+                if hadPrevious { try? fm.removeItem(at: backup) }
+                return verified
             } catch {
+                try? fm.removeItem(at: dest)
                 if hadPrevious { try? fm.moveItem(at: backup, to: dest) }
                 throw error
             }
-            if hadPrevious { try? fm.removeItem(at: backup) }
-
-            let destMain = dest.appendingPathComponent(relMain).standardizedFileURL
-            let cacheURL = dataRootDir
-                .appendingPathComponent(stagedManifest.id, isDirectory: true)
-                .appendingPathComponent(".transpiled-cache-v2.json")
-            PluginModuleTranspiler.writeBundleCache(
-                precompiled,
-                entryURL: destMain,
-                pluginDir: dest,
-                cacheFileURL: cacheURL
-            )
-            return try JSPluginSource(pluginDir: dest, dataRootDir: dataRootDir)
         }
 
         let stagedPlugin = try JSPluginSource(pluginDir: staging, dataRootDir: dataRootDir)
@@ -1225,12 +1252,14 @@ public enum PluginInstaller {
         if hadPrevious { try fm.moveItem(at: dest, to: backup) }
         do {
             try fm.moveItem(at: staging, to: dest)
+            let verified = try JSPluginSource(pluginDir: dest, dataRootDir: dataRootDir)
+            if hadPrevious { try? fm.removeItem(at: backup) }
+            return verified
         } catch {
+            try? fm.removeItem(at: dest)
             if hadPrevious { try? fm.moveItem(at: backup, to: dest) }
             throw error
         }
-        if hadPrevious { try? fm.removeItem(at: backup) }
-        return try JSPluginSource(pluginDir: dest, dataRootDir: dataRootDir)
     }
 
     /// 查找包含 plugin.json 的根目录（忽略 __MACOSX，最多向下探查 2 层目录）

@@ -1183,6 +1183,13 @@ public func canonicalArtworkPixelSize(_ requested: Int) -> Int {
     return 1080
 }
 
+private enum ArtworkUpgradeRegexCache {
+    // 预编译 3 条高清升级正则，避免列表高速滚动时重复构造 NSRegularExpression
+    static let kugou = try? NSRegularExpression(pattern: #"(/(?:uploadpic/softhead|stdmusic|uploadpic/sinf)/)(\d+)(/)"#, options: [.caseInsensitive])
+    static let netease = try? NSRegularExpression(pattern: #"([?&]param=)(\d+)y(\d+)"#, options: [.caseInsensitive])
+    static let qq = try? NSRegularExpression(pattern: #"(T00[12]R)(\d+)x(\d+)"#, options: [.caseInsensitive])
+}
+
 /// 针对大屏/高清展示场景（targetPixelSize >= 640），对主流音乐源写死低分辨率缩略图的 CDN 链接做白名单高清升级。
 /// 调用方应将升级结果置于请求候选首位、原始 URL 置于次位，确保即使冷门旧资源无高清档位也能无缝回退。
 public func upgradedHighResArtworkURL(for urlString: String, targetPixelSize: Int) -> String? {
@@ -1196,8 +1203,7 @@ public func upgradedHighResArtworkURL(for urlString: String, targetPixelSize: In
     // 1. 酷狗 CDN：插件普遍写死 /400/，实测 800/1080 档位稳定返回高清图（绝不可移除尺寸段，否则返回 52×52）
     if host.contains("kugou.com") {
         let targetSeg = px >= 1000 ? 1080 : 800
-        let pattern = #"(/(?:uploadpic/softhead|stdmusic|uploadpic/sinf)/)(\d+)(/)"#
-        if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) {
+        if let regex = ArtworkUpgradeRegexCache.kugou {
             let nsRange = NSRange(urlString.startIndex..<urlString.endIndex, in: urlString)
             if let match = regex.firstMatch(in: urlString, options: [], range: nsRange),
                let numRange = Range(match.range(at: 2), in: urlString),
@@ -1217,8 +1223,7 @@ public func upgradedHighResArtworkURL(for urlString: String, targetPixelSize: In
 
     // 2. 网易云音乐 CDN：升级 ?param=WxH 参数至目标高清档位
     if host.contains("music.126.net") {
-        let pattern = #"([?&]param=)(\d+)y(\d+)"#
-        if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) {
+        if let regex = ArtworkUpgradeRegexCache.netease {
             let nsRange = NSRange(urlString.startIndex..<urlString.endIndex, in: urlString)
             if let match = regex.firstMatch(in: urlString, options: [], range: nsRange),
                let wRange = Range(match.range(at: 2), in: urlString),
@@ -1239,8 +1244,7 @@ public func upgradedHighResArtworkURL(for urlString: String, targetPixelSize: In
     // 3. QQ 音乐 CDN：升级 T001R/T002R 缩略图为 800x800 高清图
     if host.contains("y.gtimg.cn") {
         let targetSeg = 800
-        let pattern = #"(T00[12]R)(\d+)x(\d+)"#
-        if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) {
+        if let regex = ArtworkUpgradeRegexCache.qq {
             let nsRange = NSRange(urlString.startIndex..<urlString.endIndex, in: urlString)
             if let match = regex.firstMatch(in: urlString, options: [], range: nsRange),
                let wRange = Range(match.range(at: 2), in: urlString),

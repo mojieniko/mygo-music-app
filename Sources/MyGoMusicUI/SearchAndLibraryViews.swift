@@ -482,13 +482,21 @@ public struct LibraryView: View {
                 allowedContentTypes: [.audio, .mp3, .wav, .mpeg4Audio, .folder],
                 allowsMultipleSelection: true
             ) { result in
-                if case .success(let urls) = result {
-                    let importedCount = app.localSource.importAudioFiles(urls)
-                    if importedCount > 0 {
-                        Task { await app.refreshActiveSource() }
-                    } else {
-                        app.showToast(I18n.t("No audio files imported"))
+                switch result {
+                case .success(let urls):
+                    let localSrc = app.localSource
+                    Task {
+                        let importedCount = await Task.detached(priority: .userInitiated) {
+                            localSrc.importAudioFiles(urls)
+                        }.value
+                        if importedCount > 0 {
+                            await app.refreshActiveSource()
+                        } else {
+                            app.showToast(I18n.t("No audio files imported"))
+                        }
                     }
+                case .failure(let err):
+                    app.showToast(err.localizedDescription)
                 }
             }
         }

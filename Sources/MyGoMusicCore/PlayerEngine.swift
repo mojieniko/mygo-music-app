@@ -1529,7 +1529,7 @@ public final class AudioStreamProxy: NSObject, AVAssetResourceLoaderDelegate, UR
         } catch { return false }
     }
 
-    fileprivate static func isErrorDocument(_ response: HTTPURLResponse) -> Bool {
+    static func isErrorDocument(_ response: HTTPURLResponse) -> Bool {
         let mime = response.mimeType?.lowercased() ?? ""
         return mime == "text/html" || mime == "application/json" || mime.hasSuffix("+json")
     }
@@ -1594,6 +1594,8 @@ public final class PlayerEngine: ObservableObject {
     @Published public private(set) var currentTrackWaveform: [Float] = []
     /// 当前曲目的实时音频容器标识（例如 FLAC / MP3 / WAV (PCM) / AAC / M4A，用于播放页底部徽章与信号路径面板）
     @Published public private(set) var activeSignalCodec: String = "Audio"
+    /// 音频信号路径采样率/位深探测完成后的递增修订号，确保 UI 徽标与弹窗实时刷新
+    @Published public private(set) var signalPathRevision: Int = 0
 
     public var sourceResolver: ((String) -> MusicSource?)?
     public var qualityProvider: (() -> String)?
@@ -2727,7 +2729,15 @@ public final class PlayerEngine: ObservableObject {
             startSpectrumTimelineAnalysis(forFile: localAudioURL, gen: gen)
         }
 
-        // 同时解析真实采样率/位深并为安全本地非 FLAC 文件挂载实时 Tap（驱动实时频谱视觉律动）
+        // 读取真实采样率/位深（本地 FLAC 解析 STREAMINFO、ALAC 解析 FormatFlags、有损格式位深置 0）
+        let flacProbe = (resolvedLocalFileURL?.pathExtension.lowercased() == "flac" || activeSignalCodec.uppercased().contains("FLAC"))
+            ? resolvedLocalFileURL.flatMap { Self.parseFLACStreamInfo(from: $0) }
+            : nil
+        if let flacProbe {
+            self.activeSignalSampleRateHz = flacProbe.sampleRate
+            self.activeSignalBitDepth = flacProbe.bitDepth
+            self.signalPathRevision &+= 1
+        }
         let isLocalSafeTapTarget = (resolvedLocalFileURL != nil) && (resolvedLocalFileURL!.pathExtension.lowercased() != "flac")
         let meter = isLocalSafeTapTarget ? AudioBandMeter() : nil
         Task { [weak self, weak item] in
@@ -2739,14 +2749,33 @@ public final class PlayerEngine: ObservableObject {
             if let fmts = try? await audioTrack.load(.formatDescriptions),
                let firstDesc = fmts.first,
                let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(firstDesc)?.pointee {
-                if asbd.mSampleRate > 0 {
+                if asbd.mSampleRate > 0 && flacProbe == nil {
                     self.activeSignalSampleRateHz = Int(asbd.mSampleRate.rounded())
                 }
-                if asbd.mBitsPerChannel > 0 {
+                let upperCodec = self.activeSignalCodec.uppercased()
+                let isKnownLossless = upperCodec.contains("FLAC")
+                    || upperCodec.contains("ALAC")
+                    || upperCodec.contains("WAV")
+                    || upperCodec.contains("APE")
+                    || upperCodec.contains("LOSSLESS")
+                if let flacProbe {
+                    self.activeSignalSampleRateHz = flacProbe.sampleRate
+                    self.activeSignalBitDepth = flacProbe.bitDepth
+                } else if asbd.mBitsPerChannel > 0 {
                     self.activeSignalBitDepth = Int(asbd.mBitsPerChannel)
-                } else if self.activeSignalCodec == "FLAC" || self.activeSignalCodec == "WAV" {
+                } else if asbd.mFormatID == kAudioFormatAppleLossless {
+                    switch asbd.mFormatFlags {
+                    case kAppleLosslessFormatFlag_32BitSourceData: self.activeSignalBitDepth = 32
+                    case kAppleLosslessFormatFlag_24BitSourceData: self.activeSignalBitDepth = 24
+                    case kAppleLosslessFormatFlag_20BitSourceData: self.activeSignalBitDepth = 20
+                    default: self.activeSignalBitDepth = 16
+                    }
+                } else if isKnownLossless {
                     self.activeSignalBitDepth = 16
+                } else {
+                    self.activeSignalBitDepth = 0
                 }
+                self.signalPathRevision &+= 1
             }
             if let meter, let tap = self.makeAudioTap(for: meter) {
                 let parameters = AVMutableAudioMixInputParameters(track: audioTrack)
@@ -4208,6 +4237,24 @@ public final class PlayerEngine: ObservableObject {
             out.append(Float(val))
         }
         return out
+    }
+
+    /// 从本地 FLAC 文件头（fLaC + STREAMINFO 块）直接解析真实采样率与位深
+    nonisolated public static func parseFLACStreamInfo(from fileURL: URL) -> (sampleRate: Int, bitDepth: Int)? {
+        guard let handle = try? FileHandle(forReadingFrom: fileURL) else { return nil }
+        defer { try? handle.close() }
+        guard let header = try? handle.read(upToCount: 42), header.count >= 42 else { return nil }
+        let b = [UInt8](header)
+        // "fLaC" magic + STREAMINFO block type (0x00)
+        guard b[0] == 0x66, b[1] == 0x4C, b[2] == 0x61, b[3] == 0x43, (b[4] & 0x7F) == 0 else { return nil }
+        let blockLen = (Int(b[5]) << 16) | (Int(b[6]) << 8) | Int(b[7])
+        guard blockLen >= 34 else { return nil }
+        // STREAMINFO offset 10..17 (relative to b[8]): 20 bits sampleRate, 3 bits channels-1, 5 bits bps-1
+        let sampleRate = (Int(b[18]) << 12) | (Int(b[19]) << 4) | (Int(b[20]) >> 4)
+        let bpsMinus1 = ((Int(b[20]) & 0x01) << 4) | (Int(b[21]) >> 4)
+        let bitDepth = bpsMinus1 + 1
+        guard sampleRate > 0, (8...32).contains(bitDepth) else { return nil }
+        return (sampleRate, bitDepth)
     }
 
     nonisolated public static func resolvedCodecLabel(streamType: String?, url: URL?) -> String {

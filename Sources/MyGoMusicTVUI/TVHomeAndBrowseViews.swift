@@ -2338,25 +2338,20 @@ public struct TVBrowsePageDetailView: View {
 
     private func shouldUseGridLayout(for section: MusicSection, totalSections: Int) -> Bool {
         if totalSections <= 1 { return true }
-        let maxCollectionCount = max(
+        let counts: [Int] = [
             section.links?.count ?? 0,
-            max(
-                section.playlists?.count ?? 0,
-                max(
-                    section.albums?.count ?? 0,
-                    max(
-                        section.artists?.count ?? 0,
-                        max(section.shows?.count ?? 0, section.stations?.count ?? 0)
-                    )
-                )
-            )
-        )
-        return maxCollectionCount > 12
+            section.playlists?.count ?? 0,
+            section.albums?.count ?? 0,
+            section.artists?.count ?? 0,
+            section.shows?.count ?? 0,
+            section.stations?.count ?? 0
+        ]
+        return (counts.max() ?? 0) > 12
     }
 
     private func singleSectionItemCount(_ sections: [MusicSection]) -> Int? {
         guard sections.count == 1, let sec = sections.first else { return nil }
-        let counts = [
+        let counts: [Int] = [
             sec.links?.count ?? 0,
             sec.playlists?.count ?? 0,
             sec.albums?.count ?? 0,

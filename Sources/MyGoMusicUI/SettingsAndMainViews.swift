@@ -390,7 +390,8 @@ public struct SettingsView: View {
                         Spacer()
                         Button(I18n.t("Clear the Cache"), role: .destructive) {
                             app.player.diskCache.clear()
-                            cacheUsedBytes = app.player.diskCache.usedBytes()
+                            ArtworkImageLoader.clearDiskCache()
+                            cacheUsedBytes = app.player.diskCache.usedBytes() + ArtworkImageLoader.diskCacheBytes()
                         }
                     }
                     HStack {
@@ -499,7 +500,9 @@ public struct SettingsView: View {
                 allowedContentTypes: [.folder, .zip],
                 allowsMultipleSelection: false
             ) { result in
-                if case .success(let urls) = result, let url = urls.first {
+                switch result {
+                case .success(let urls):
+                    guard let url = urls.first else { return }
                     Task {
                         let secured = url.startAccessingSecurityScopedResource()
                         defer {
@@ -507,6 +510,8 @@ public struct SettingsView: View {
                         }
                         await app.importLocalPlugin(from: url)
                     }
+                case .failure(let err):
+                    app.showToast(err.localizedDescription)
                 }
             }
     }
@@ -2751,7 +2756,7 @@ private struct VerticalScrollTrackingModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .mygoSafeAreaPaddingBottom(bottomOverlayInset)
-            #if canImport(UIKit)
+            #if canImport(UIKit) && !(os(iOS) && canImport(LNPopupController))
             .background(
                 VerticalScrollProbeRepresentable { metrics in
                     reportVerticalScroll(metrics)

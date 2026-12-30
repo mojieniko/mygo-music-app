@@ -1027,6 +1027,7 @@ final class MyGoMusicTests: XCTestCase {
         XCTAssertEqual(model.player.lockScreenLyricsProvider?(), true)
 
         model.settings.lockScreenLyrics = false
+        model.flushSettingsNow()
         let reloadedModel = AppModel(baseDataDir: tmpRoot)
         XCTAssertFalse(reloadedModel.settings.lockScreenLyrics)
         XCTAssertEqual(reloadedModel.player.lockScreenLyricsProvider?(), false)

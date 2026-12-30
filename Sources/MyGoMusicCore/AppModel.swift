@@ -299,11 +299,21 @@ public final class AppModel: ObservableObject {
 
     @Published public var settings: AppSettings {
         didSet {
-            I18n.setLanguage(settings.language)
-            player.volume = settings.volume
-            player.diskCache.limitMB = settings.cacheMB
-            player.updateTransitionConfiguration(gapless: settings.gaplessPlayback)
-            saveSettings()
+            if oldValue.language != settings.language {
+                I18n.setLanguage(settings.language)
+            }
+            if oldValue.volume != settings.volume {
+                player.volume = settings.volume
+            }
+            if oldValue.cacheMB != settings.cacheMB {
+                player.diskCache.limitMB = settings.cacheMB
+            }
+            if oldValue.gaplessPlayback != settings.gaplessPlayback {
+                player.updateTransitionConfiguration(gapless: settings.gaplessPlayback)
+            }
+            if oldValue != settings {
+                saveSettings()
+            }
             if oldValue.captions != settings.captions {
                 if settings.captions {
                     Task { @MainActor [weak self] in
@@ -1354,8 +1364,14 @@ public final class AppModel: ObservableObject {
             let targetQuality = settings.wifiQuality.rawValue
             let cacheKey = AudioDiskCache.cacheKey(sourceID: sid, trackID: track.id, quality: targetQuality)
             let streamInfo = try await src.stream(id: track.id, quality: targetQuality)
-            let rawURL = streamInfo.url.trimmingCharacters(in: .whitespacesAndNewlines)
+                let rawURL = streamInfo.url.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let audioURL = URL(string: rawURL) ?? (rawURL.hasPrefix("/") ? URL(fileURLWithPath: rawURL) : nil) else {
+                showToast(I18n.t("Download failed"))
+                return
+            }
+            let isHLS = audioURL.pathExtension.lowercased() == "m3u8"
+                || (streamInfo.type?.lowercased().contains("mpegurl") == true)
+            if !audioURL.isFileURL && (PlayerEngine.unsupportedAudioFormat(url: audioURL, stream: streamInfo) != nil || isHLS) {
                 showToast(I18n.t("Download failed"))
                 return
             }
@@ -1378,11 +1394,14 @@ public final class AppModel: ObservableObject {
                 }
                 let (downloadedTmp, response) = try await URLSession.shared.download(for: req)
                 defer { try? FileManager.default.removeItem(at: downloadedTmp) }
-                if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                    showToast(I18n.t("Download failed"))
-                    return
+                if let http = response as? HTTPURLResponse {
+                    guard (200..<300).contains(http.statusCode), !AudioStreamProxy.isErrorDocument(http) else {
+                        showToast(I18n.t("Download failed"))
+                        return
+                    }
                 }
-                try FileManager.default.copyItem(at: downloadedTmp, to: tempAudioFile)
+                try? FileManager.default.removeItem(at: tempAudioFile)
+                try FileManager.default.moveItem(at: downloadedTmp, to: tempAudioFile)
                 extHint = AudioStreamProxy.knownFileExtension(streamType: streamInfo.type, url: audioURL) ?? "mp3"
             }
 
@@ -1474,6 +1493,13 @@ public final class AppModel: ObservableObject {
         }
     }
 
+    /// 强刷所有已加载插件的内存态存储至磁盘，供跨端同步打包前调用
+    public func flushAllPluginStorage() {
+        for src in pluginSources {
+            src.flushStorage()
+        }
+    }
+
     public func addTrack(_ track: Track, toPlaylist playlistID: String) async {
         let sid = track.source ?? activeSourceID
         guard let src = source(forID: sid), src.can("addToPlaylist") else { return }
@@ -1484,6 +1510,27 @@ public final class AppModel: ObservableObject {
         } catch {
             showToast(I18n.t("Couldn't add it to the playlist. Try again later."))
         }
+    }
+
+    /// 批量将多首曲目按音源分组一次性加入目标歌单，并仅刷新一次
+    public func addTracks(_ tracks: [Track], toPlaylist playlistID: String) async -> Int {
+        guard !tracks.isEmpty else { return 0 }
+        let grouped = Dictionary(grouping: tracks) { $0.source ?? activeSourceID }
+        var added = 0
+        for (sid, list) in grouped {
+            guard let src = source(forID: sid), src.can("addToPlaylist") else { continue }
+            let ids = list.map(\.id)
+            do {
+                try await src.addToPlaylist(id: playlistID, trackIds: ids)
+                added += ids.count
+            } catch {
+                // 单组失败不阻断其余音源分组
+            }
+        }
+        if added > 0 {
+            await refreshActiveSource()
+        }
+        return added
     }
 
     public func removeTrack(_ trackID: String, fromPlaylist playlistID: String, sourceID: String) async -> Bool {
@@ -2656,6 +2703,7 @@ public final class AppModel: ObservableObject {
         if activeSourceID == id {
             switchSource(to: enabledSources.first?.info().id ?? LocalMusicSource.sourceID)
         }
+        persistTVBackupSnapshot()
     }
 
     // MARK: - 播客实时语音识别字幕（对应 internal/app/ui_captions.go）
@@ -3424,11 +3472,29 @@ public final class AppModel: ObservableObject {
 
     // MARK: - 设置与会话持久化
 
-    private func saveSettings() {
+    private var pendingSettingsSaveWorkItem: DispatchWorkItem?
+
+    /// 立即同步落盘当前设置（供测试及退出前调用）
+    public func flushSettingsNow() {
+        pendingSettingsSaveWorkItem?.cancel()
+        pendingSettingsSaveWorkItem = nil
         let file = baseDataDir.appendingPathComponent("settings.json")
         if let data = try? JSONEncoder().encode(settings) {
             try? data.write(to: file, options: .atomic)
         }
+    }
+
+    private func saveSettings() {
+        let file = baseDataDir.appendingPathComponent("settings.json")
+        let snapshot = settings
+        pendingSettingsSaveWorkItem?.cancel()
+        let work = DispatchWorkItem {
+            if let data = try? JSONEncoder().encode(snapshot) {
+                try? data.write(to: file, options: .atomic)
+            }
+        }
+        pendingSettingsSaveWorkItem = work
+        sessionWrites.asyncAfter(deadline: .now() + 0.15, execute: work)
         persistTVBackupSnapshot()
     }
 

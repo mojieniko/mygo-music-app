@@ -176,6 +176,7 @@ public struct TVSettingsView: View {
         .alert(I18n.t("Confirm Clear Audio Cache"), isPresented: $showClearCacheConfirm) {
             Button(I18n.t("Clear Audio Cache"), role: .destructive) {
                 app.player.diskCache.clear()
+                TVArtworkCache.shared.clearDiskCache()
                 app.showToast(I18n.t("Cache cleared"))
             }
             Button(I18n.t("Cancel"), role: .cancel) {}

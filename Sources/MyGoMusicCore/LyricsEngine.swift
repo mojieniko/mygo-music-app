@@ -156,7 +156,13 @@ public enum LyricsEngine {
         }
 
         out = sortPreservingOrder(out)
-        return finalizeTimeline(&out)
+        out = finalizeTimeline(&out)
+
+        // 当插件同时返回逐字 lines 与独立 translation LRC 字符串时，自动对齐合并缺失译文
+        if let trLRC = raw.translation?.trimmingCharacters(in: .whitespacesAndNewlines), !trLRC.isEmpty {
+            applyTranslationLRC(trLRC, to: &out)
+        }
+        return out
     }
 
     /// 由 LRC 与翻译构建歌词行（对应 lyrics.Build）
@@ -165,22 +171,28 @@ public enum LyricsEngine {
         var parsed = parseLRC(lrc)
         var lines = finalizeTimeline(&parsed)
 
-        // 将翻译匹配到时间差在 1500ms 内最近的一行
+        if !translation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            applyTranslationLRC(translation, to: &lines)
+        }
+        return lines
+    }
+
+    /// 将独立翻译 LRC 按 1500ms 窗口内最近空闲行对齐合并
+    private static func applyTranslationLRC(_ translation: String, to lines: inout [LyricLine]) {
         for tr in parseLRC(translation) where !tr.text.isEmpty {
             var best = -1
             var bestGap: TimeInterval = 1.5
-            for i in lines.indices {
+            for i in lines.indices where lines[i].translation.isEmpty {
                 let gap = abs(lines[i].at - tr.at)
                 if gap < bestGap {
                     best = i
                     bestGap = gap
                 }
             }
-            if best >= 0 && lines[best].translation.isEmpty {
+            if best >= 0 {
                 lines[best].translation = tr.text
             }
         }
-        return lines
     }
 
     /// 稳定按时间戳升序排列（保持同时间戳行原有前后顺序）

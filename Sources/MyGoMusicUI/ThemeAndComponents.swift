@@ -139,6 +139,7 @@ private final class ArtworkConcurrencyLimiter: @unchecked Sendable {
     private let limit: Int
     private var running: Int = 0
     private var waiters: [(id: UUID, continuation: CheckedContinuation<Bool, Never>)] = []
+    private var cancelledIDs: Set<UUID> = []
 
     init(limit: Int) {
         self.limit = max(1, limit)
@@ -150,6 +151,11 @@ private final class ArtworkConcurrencyLimiter: @unchecked Sendable {
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 lock.lock()
+                if cancelledIDs.remove(waiterID) != nil || Task.isCancelled {
+                    lock.unlock()
+                    continuation.resume(returning: false)
+                    return
+                }
                 if running < limit {
                     running += 1
                     lock.unlock()
@@ -164,6 +170,8 @@ private final class ArtworkConcurrencyLimiter: @unchecked Sendable {
             var cancelledCont: CheckedContinuation<Bool, Never>?
             if let idx = waiters.firstIndex(where: { $0.id == waiterID }) {
                 cancelledCont = waiters.remove(at: idx).continuation
+            } else {
+                cancelledIDs.insert(waiterID)
             }
             lock.unlock()
             cancelledCont?.resume(returning: false)
@@ -351,18 +359,55 @@ public final class ArtworkImageLoader: ObservableObject {
         return dominantColorCache.object(forKey: key as NSString)?.value
     }
 
+    private static let memoryWarningToken: NSObjectProtocol? = {
+        #if canImport(UIKit)
+        return NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            Task { @MainActor in
+                ArtworkImageLoader.clearMemoryCache()
+            }
+        }
+        #else
+        return nil
+        #endif
+    }()
+
     /// 清空全部内存解码缓存（供单元测试或内存警告清理）
     public static func clearMemoryCache() {
+        _ = memoryWarningToken
         decodedCache.removeAllObjects()
         recentStrongImages.removeAll()
         recentStrongOrder.removeAll()
         dominantColorCache.removeAllObjects()
     }
 
-    /// 清空并移除全部磁盘图片缓存（仅供单元测试隔离校验）
-    public static func clearDiskCacheForTesting() {
+    /// 统计磁盘图片缓存总字节数
+    public static func diskCacheBytes() -> Int64 {
+        let fm = FileManager.default
+        guard let urls = try? fm.contentsOfDirectory(at: diskCacheDir, includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles]) else {
+            return 0
+        }
+        var total: Int64 = 0
+        for u in urls {
+            if let size = (try? u.resourceValues(forKeys: [.fileSizeKey]))?.fileSize {
+                total += Int64(size)
+            }
+        }
+        return total
+    }
+
+    /// 清空磁盘图片缓存
+    public static func clearDiskCache() {
         try? FileManager.default.removeItem(at: diskCacheDir)
         try? FileManager.default.createDirectory(at: diskCacheDir, withIntermediateDirectories: true)
+    }
+
+    /// 清空并移除全部磁盘图片缓存（仅供单元测试隔离校验）
+    public static func clearDiskCacheForTesting() {
+        clearDiskCache()
     }
 
     /// 使用 ImageIO 在后台完成单图降采样并生成轻量磁盘缓存，避免 NAS 原图数 MB 数据反复重解码
@@ -1710,6 +1755,7 @@ public struct TrackRowView: View {
     public let onPlay: () -> Void
 
     @State private var swipeOffset: CGFloat = 0
+    @GestureState private var isSwipeGestureActive: Bool = false
     @State private var didTriggerSwipeHaptic = false
 
     public init(
@@ -1919,7 +1965,8 @@ public struct TrackRowView: View {
                         Image(systemName: liked ? "heart.fill" : "heart")
                             .font(.system(size: 15))
                             .foregroundStyle(liked ? MyGoTheme.accent : .secondary.opacity(0.7))
-                            .frame(width: 28, height: 28)
+                            .frame(width: 40, height: 40)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(I18n.t(liked ? "Unlike" : "Like"))
@@ -1931,7 +1978,8 @@ public struct TrackRowView: View {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(.secondary)
-                        .frame(width: 28, height: 28)
+                        .frame(width: 40, height: 40)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(I18n.t("More Actions"))
@@ -1951,6 +1999,9 @@ public struct TrackRowView: View {
         .opacity(track.unavailable == true ? 0.45 : 1.0)
         .gesture(
             DragGesture(minimumDistance: 28, coordinateSpace: .local)
+                .updating($isSwipeGestureActive) { _, state, _ in
+                    state = true
+                }
                 .onChanged { value in
                     guard !isSelectionMode, track.unavailable != true else { return }
                     let dx = value.translation.width
@@ -1995,6 +2046,15 @@ public struct TrackRowView: View {
                     }
                 }
         )
+        .mygoOnChange(of: isSwipeGestureActive) { _, active in
+            // 手势被 ScrollView 或系统边缘手势取消时不会调用 onEnded，在此兜底弹簧复位避免行卡死
+            if !active && swipeOffset != 0 {
+                withAnimation(.spring(response: 0.30, dampingFraction: 0.78)) {
+                    swipeOffset = 0
+                }
+                didTriggerSwipeHaptic = false
+            }
+        }
         .contextMenu {
             if !isSelectionMode {
                 trackActionMenuItems()
@@ -2343,10 +2403,12 @@ private struct BatchPlaylistPickerSheet: View {
                             guard !isSubmitting else { return }
                             isSubmitting = true
                             Task {
-                                for track in tracks {
-                                    await app.addTrack(track, toPlaylist: pl.id)
+                                let addedCount = await app.addTracks(tracks, toPlaylist: pl.id)
+                                if addedCount > 0 {
+                                    app.showToast(I18n.tf("Added %d tracks to playlist", addedCount))
+                                } else {
+                                    app.showToast(I18n.t("Couldn't add it to the playlist. Try again later."))
                                 }
-                                app.showToast(I18n.tf("Added %d tracks to playlist", tracks.count))
                                 isSubmitting = false
                                 onCompleted()
                                 dismiss()

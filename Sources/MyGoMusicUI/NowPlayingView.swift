@@ -299,8 +299,16 @@ public struct NowPlayingView: View {
         }
         .mygoOnChange(of: app.player.currentTrack?.compositeKey) { _, _ in cancelArtworkFlight() }
         .mygoOnChange(of: app.isNowPlayingPresented) { _, presented in
-            if !presented { cancelArtworkFlight() }
+            if !presented {
+                cancelArtworkFlight()
+                if !navPath.isEmpty {
+                    navPath = NavigationPath()
+                }
+            }
             syncIdleTimerState()
+        }
+        .mygoOnChange(of: isPadSplitCanvas) { _, _ in
+            syncModalBridgePaneKind(app.activeNowPlayingPane)
         }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: .mygoDebugDemoLyricsMorph)) { _ in

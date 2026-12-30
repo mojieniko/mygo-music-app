@@ -391,6 +391,11 @@ public final class LocalMusicSource: MusicSource, @unchecked Sendable {
         try? fm.removeItem(at: lrcURL)
         try? fm.removeItem(at: audioURL.deletingPathExtension().appendingPathExtension("translation.lrc"))
 
+        let coverDir = dataDir.appendingPathComponent("covers", isDirectory: true)
+        let coverKey = PluginCrypto.md5Hex(audioURL.standardizedFileURL.path)
+        let coverURL = coverDir.appendingPathComponent("\(coverKey).jpg")
+        try? fm.removeItem(at: coverURL)
+
         changeMetadataCache { cache in
             cache.removeValue(forKey: removedPath)
         }
@@ -777,9 +782,13 @@ public final class LocalMusicSource: MusicSource, @unchecked Sendable {
         )
     }
 
+    private let libraryIOQueue = DispatchQueue(label: "mygo.local.library.io", qos: .utility)
+
     private func saveLibraryLocked() {
-        if let data = try? JSONEncoder().encode(lib) {
-            try? data.write(to: dataDir.appendingPathComponent("library.json"), options: .atomic)
+        guard let data = try? JSONEncoder().encode(lib) else { return }
+        let target = dataDir.appendingPathComponent("library.json")
+        libraryIOQueue.async {
+            try? data.write(to: target, options: .atomic)
         }
     }
 

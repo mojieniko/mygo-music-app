@@ -1403,8 +1403,9 @@ private struct TVSynchronizedLyricsView: View {
 
                             Spacer().frame(height: 300)
                         }
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, 36)
                     }
+                    .tvUnclippedScroll()
                     .mask(
                         LinearGradient(
                             stops: [
@@ -1417,6 +1418,7 @@ private struct TVSynchronizedLyricsView: View {
                             endPoint: .bottom
                         )
                     )
+                    .padding(.horizontal, -36)
                     .onChange(of: curIdx) { _, target in
                         scrollToLyric(target: target, count: lines.count, firstAt: lines.first?.at ?? 0, proxy: proxy, animated: true)
                     }
@@ -1584,6 +1586,7 @@ private struct TVInteractiveProgressBar: View {
         let _ = player.position
         let _ = player.seekSettledRevision
         let _ = player.activeSignalCodec
+        let _ = player.signalPathRevision
         let signalPath = player.currentAudioSignalPath(sourceDisplayName: sourceName)
         let isPaused = !isSurfaceVisible || scenePhase != .active || !player.isPlaying
         TimelineView(.animation(minimumInterval: 0.10, paused: isPaused)) { _ in
@@ -1647,27 +1650,51 @@ private struct TVInteractiveProgressBar: View {
                 #endif
                 .tvFocusSection()
 
-                ZStack {
-                    HStack {
-                        Text(TVDesign.formatDuration(cur))
-                        Spacer()
-                        Text("-\(TVDesign.formatDuration(max(0, dur - cur)))")
-                    }
-                    .font(.system(size: 20, weight: .medium, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(isFocused ? .white : .white.opacity(0.62))
+                if compactBadge {
+                    VStack(spacing: 10) {
+                        HStack {
+                            Text(TVDesign.formatDuration(cur))
+                            Spacer()
+                            Text("-\(TVDesign.formatDuration(max(0, dur - cur)))")
+                        }
+                        .font(.system(size: 20, weight: .medium, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(isFocused ? .white : .white.opacity(0.62))
 
-                    if showAudioBadge {
-                        TVAudioFormatBadge(
-                            signalPath: signalPath,
-                            stream: player.currentStream,
-                            track: track,
-                            compact: compactBadge,
-                            onTap: onTapAudioBadge
-                        )
+                        if showAudioBadge {
+                            TVAudioFormatBadge(
+                                signalPath: signalPath,
+                                stream: player.currentStream,
+                                track: track,
+                                compact: true,
+                                onTap: onTapAudioBadge
+                            )
+                        }
                     }
+                    .tvFocusSection()
+                } else {
+                    ZStack {
+                        HStack {
+                            Text(TVDesign.formatDuration(cur))
+                            Spacer()
+                            Text("-\(TVDesign.formatDuration(max(0, dur - cur)))")
+                        }
+                        .font(.system(size: 20, weight: .medium, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(isFocused ? .white : .white.opacity(0.62))
+
+                        if showAudioBadge {
+                            TVAudioFormatBadge(
+                                signalPath: signalPath,
+                                stream: player.currentStream,
+                                track: track,
+                                compact: false,
+                                onTap: onTapAudioBadge
+                            )
+                        }
+                    }
+                    .tvFocusSection()
                 }
-                .tvFocusSection()
             }
         }
     }

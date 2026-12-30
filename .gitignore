@@ -18,3 +18,21 @@ app_icon_verified.png
 clean_vector_icon.png
 crop_avatar_top.png
 cropped_desktop_icon.png
+
+# Android / Gradle
+*.iml
+.gradle/
+.kotlin/
+**/local.properties
+android-tv/local.properties
+.idea/
+android-tv/build/
+android-tv/app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.jks
+*.keystore
+keystore.properties
+*.apk
+*.aab

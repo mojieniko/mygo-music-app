@@ -16,9 +16,34 @@ public enum TVNowPlayingChromePolicy {
     public static func shouldAutoHideChrome(
         isFullScreenModal: Bool,
         pane: TVNowPlayingView.Pane,
-        isPlaying: Bool
+        isPlaying: Bool,
+        hasOverlayOrDetail: Bool = false
     ) -> Bool {
-        isFullScreenModal && pane == .stage && isPlaying
+        isFullScreenModal && pane == .stage && isPlaying && !hasOverlayOrDetail
+    }
+}
+
+public enum TVNowPlayingFocusUpTarget: Equatable, Sendable {
+    case coverPrimaryPlay
+    case compactPrimaryPlay
+    case systemDefault
+}
+
+public enum TVNowPlayingFocusPolicy {
+    /// 防止从播放页底栏按 ↑ 时因上方左/右区域非聚焦空白而直接射穿至顶部系统 TabBar
+    public static func resolveUpTargetFromBottomBar(
+        isFullScreenToggle: Bool,
+        pane: TVNowPlayingView.Pane,
+        rightPaneHasFocusableContent: Bool
+    ) -> TVNowPlayingFocusUpTarget {
+        switch pane {
+        case .cover:
+            return .coverPrimaryPlay
+        case .lyrics, .queue, .comments:
+            return (isFullScreenToggle || !rightPaneHasFocusableContent) ? .compactPrimaryPlay : .systemDefault
+        case .stage:
+            return .systemDefault
+        }
     }
 }
 
@@ -90,6 +115,30 @@ public struct TVNowPlayingView: View {
     @State private var chromeIdleTask: Task<Void, Never>? = nil
     @FocusState private var focusedControl: NowPlayingFocus?
     @Namespace private var compactColumnFocusScope
+    @Namespace private var coverControlsFocusScope
+    @Namespace private var bottomBarFocusScope
+
+    private var canAutoHideChrome: Bool {
+        TVNowPlayingChromePolicy.shouldAutoHideChrome(
+            isFullScreenModal: isFullScreenModal,
+            pane: selectedPane,
+            isPlaying: player.isPlaying,
+            hasOverlayOrDetail: !navPath.isEmpty || showArtistPicker || showSignalPathSheet
+        )
+    }
+
+    private var rightPaneHasFocusableContent: Bool {
+        switch selectedPane {
+        case .lyrics:
+            return !player.lyrics.isEmpty
+        case .queue:
+            return !player.orderedQueue.isEmpty
+        case .comments:
+            return !app.currentTrackComments.isEmpty
+        case .cover, .stage:
+            return false
+        }
+    }
 
     private func resetChromeAutoHideTimer(reveal: Bool = true) {
         chromeIdleTask?.cancel()
@@ -99,11 +148,7 @@ public struct TVNowPlayingView: View {
                 chromeHidden = false
             }
         }
-        guard TVNowPlayingChromePolicy.shouldAutoHideChrome(
-            isFullScreenModal: isFullScreenModal,
-            pane: selectedPane,
-            isPlaying: player.isPlaying
-        ) else {
+        guard canAutoHideChrome else {
             if chromeHidden {
                 withAnimation(.easeOut(duration: 0.25)) {
                     chromeHidden = false
@@ -114,11 +159,7 @@ public struct TVNowPlayingView: View {
         chromeIdleTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 6_000_000_000)
             guard !Task.isCancelled else { return }
-            if TVNowPlayingChromePolicy.shouldAutoHideChrome(
-                isFullScreenModal: isFullScreenModal,
-                pane: selectedPane,
-                isPlaying: player.isPlaying
-            ) {
+            if canAutoHideChrome {
                 withAnimation(.easeInOut(duration: 0.48)) {
                     chromeHidden = true
                 }
@@ -248,6 +289,29 @@ public struct TVNowPlayingView: View {
                                 .padding(.top, 10)
                                 .padding(.bottom, isFullScreenModal ? 8 : 4)
                                 .opacity(chromeHidden ? 0 : 1)
+                                .allowsHitTesting(!chromeHidden)
+                                #if os(tvOS)
+                                .focusScope(bottomBarFocusScope)
+                                .onMoveCommand { dir in
+                                    if chromeHidden {
+                                        resetChromeAutoHideTimer(reveal: true)
+                                        return
+                                    }
+                                    guard dir == .up, isBottomBarFocus(focusedControl) else { return }
+                                    switch TVNowPlayingFocusPolicy.resolveUpTargetFromBottomBar(
+                                        isFullScreenToggle: focusedControl == .fullScreenToggle,
+                                        pane: selectedPane,
+                                        rightPaneHasFocusableContent: rightPaneHasFocusableContent
+                                    ) {
+                                    case .coverPrimaryPlay:
+                                        focusedControl = .coverPrimaryPlay
+                                    case .compactPrimaryPlay:
+                                        focusedControl = .compactPrimaryPlay
+                                    case .systemDefault:
+                                        break
+                                    }
+                                }
+                                #endif
                                 .tvFocusSection()
                         }
                         .zIndex(1)
@@ -259,6 +323,7 @@ public struct TVNowPlayingView: View {
                                 Spacer(minLength: 0)
                             }
                             .opacity(chromeHidden ? 0 : 1)
+                            .allowsHitTesting(!chromeHidden)
                             .zIndex(2)
                         }
                     }
@@ -307,11 +372,7 @@ public struct TVNowPlayingView: View {
             .onMoveCommand { _ in
                 if chromeHidden {
                     resetChromeAutoHideTimer(reveal: true)
-                } else if TVNowPlayingChromePolicy.shouldAutoHideChrome(
-                    isFullScreenModal: isFullScreenModal,
-                    pane: selectedPane,
-                    isPlaying: player.isPlaying
-                ) {
+                } else if canAutoHideChrome {
                     resetChromeAutoHideTimer(reveal: false)
                 }
             }
@@ -346,13 +407,18 @@ public struct TVNowPlayingView: View {
             resetChromeAutoHideTimer(reveal: true)
         }
         .onChange(of: focusedControl) { _, _ in
-            if TVNowPlayingChromePolicy.shouldAutoHideChrome(
-                isFullScreenModal: isFullScreenModal,
-                pane: selectedPane,
-                isPlaying: player.isPlaying
-            ) {
+            if canAutoHideChrome {
                 resetChromeAutoHideTimer(reveal: true)
             }
+        }
+        .onChange(of: navPath.count) { _, _ in
+            resetChromeAutoHideTimer(reveal: true)
+        }
+        .onChange(of: showArtistPicker) { _, _ in
+            resetChromeAutoHideTimer(reveal: true)
+        }
+        .onChange(of: showSignalPathSheet) { _, _ in
+            resetChromeAutoHideTimer(reveal: true)
         }
         .sheet(isPresented: $showArtistPicker) {
             TVMultiArtistPickerSheet(
@@ -450,6 +516,9 @@ public struct TVNowPlayingView: View {
                     ) {
                         selectPaneKeepingFocus(pane)
                     }
+                    #if os(tvOS)
+                    .prefersDefaultFocus(selectedPane == pane, in: bottomBarFocusScope)
+                    #endif
                 }
             }
             .padding(7)
@@ -634,6 +703,9 @@ public struct TVNowPlayingView: View {
                         ) {
                             player.togglePlay()
                         }
+                        #if os(tvOS)
+                        .prefersDefaultFocus(true, in: coverControlsFocusScope)
+                        #endif
 
                         TVIconPillButton(systemImage: "forward.fill", active: false, accent: accent) {
                             player.next()
@@ -674,6 +746,11 @@ public struct TVNowPlayingView: View {
         .padding(.horizontal, TVDesign.horizontalInset)
         .padding(.top, isFullScreenModal ? 32 : 8)
         .padding(.bottom, 12)
+        .frame(maxWidth: .infinity)
+        #if os(tvOS)
+        .focusScope(coverControlsFocusScope)
+        #endif
+        .tvFocusSection()
     }
 
     // MARK: - 面板 2：38%:62% 双栏大字逐字擦除双语歌词（与队列/评论共用 440pt 零跳动左锚点）
@@ -699,6 +776,8 @@ public struct TVNowPlayingView: View {
         .padding(.horizontal, TVDesign.horizontalInset)
         .padding(.top, topPad)
         .padding(.bottom, 12)
+        .frame(maxWidth: .infinity)
+        .tvFocusSection()
     }
 
     // MARK: - 面板 3：1920×1080 纯净全屏 60fps 律动舞台
@@ -793,6 +872,8 @@ public struct TVNowPlayingView: View {
         .padding(.horizontal, TVDesign.horizontalInset)
         .padding(.top, topPad)
         .padding(.bottom, 12)
+        .frame(maxWidth: .infinity)
+        .tvFocusSection()
     }
 
     // MARK: - 面板 5：双栏歌曲热评（与歌词/队列严格同左锚点）
@@ -874,6 +955,8 @@ public struct TVNowPlayingView: View {
         .padding(.horizontal, TVDesign.horizontalInset)
         .padding(.top, topPad)
         .padding(.bottom, 12)
+        .frame(maxWidth: .infinity)
+        .tvFocusSection()
     }
 
     // MARK: - 固定 440pt 左侧播控锚定柱（三双栏页完全一致，内部严格居中对称，绝不挤压底栏）
@@ -939,6 +1022,7 @@ public struct TVNowPlayingView: View {
                     onNext: { player.next() }
                 )
                 .frame(width: coverSize)
+                .tvFocusSection()
             }
 
             let compactSourceName = track.source.flatMap { app.source(forID: $0)?.info().name } ?? app.activeSource.info().name
@@ -979,6 +1063,8 @@ public struct TVNowPlayingView: View {
                 }
             }
             .padding(.top, 2)
+            .frame(width: coverSize)
+            .tvFocusSection()
         }
         #if os(tvOS)
         .focusScope(compactColumnFocusScope)

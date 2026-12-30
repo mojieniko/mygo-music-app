@@ -1033,6 +1033,7 @@ private struct TVStageQuietCommentCard: View {
     let accent: Color
     let rhythm: AudioRhythmState
     let onTap: () -> Void
+    @FocusState private var isFocused: Bool
 
     var body: some View {
         Button(action: onTap) {
@@ -1076,9 +1077,17 @@ private struct TVStageQuietCommentCard: View {
             }
             .padding(34)
             .frame(maxWidth: 880, alignment: .leading)
-            .tvGlassSurface(cornerRadius: 28, strokeOpacity: 0.16 + 0.08 * rhythm.vocal)
+            .tvGlassSurface(cornerRadius: 28, strokeOpacity: isFocused ? 0.55 : (0.16 + 0.08 * rhythm.vocal))
+            .overlay(
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .stroke(isFocused ? Color.white.opacity(0.88) : .clear, lineWidth: 2.5)
+            )
+            .scaleEffect(isFocused ? 1.035 : 1.0)
+            .shadow(color: .black.opacity(isFocused ? 0.45 : 0.0), radius: isFocused ? 24 : 0, y: isFocused ? 12 : 0)
+            .animation(.spring(response: 0.28, dampingFraction: 0.8), value: isFocused)
         }
         .tvCleanFocusButton()
+        .focused($isFocused)
     }
 }
 

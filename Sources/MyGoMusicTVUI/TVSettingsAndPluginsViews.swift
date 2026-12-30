@@ -52,6 +52,7 @@ public struct TVSettingsView: View {
     @State private var showSignOutPluginConfirm: Bool = false
     @State private var showClearCacheConfirm: Bool = false
     @FocusState private var focusedSection: SectionTab?
+    @Namespace private var settingsSidebarFocusScope
 
     public init(companion: TVCompanionServer, initialSection: SectionTab = .plugins) {
         self.companion = companion
@@ -93,6 +94,9 @@ public struct TVSettingsView: View {
                                 Task { await app.loadCommunityPlugins() }
                             }
                         }
+                        #if os(tvOS)
+                        .prefersDefaultFocus(selectedSection == tab, in: settingsSidebarFocusScope)
+                        #endif
                     }
 
                     Spacer()
@@ -110,6 +114,9 @@ public struct TVSettingsView: View {
                 .frame(width: TVDesign.sidebarWidth)
                 .padding(24)
                 .tvGlassSurface(cornerRadius: 28, strokeOpacity: 0.14)
+                #if os(tvOS)
+                .focusScope(settingsSidebarFocusScope)
+                #endif
                 .tvFocusSection()
 
                 // 右侧详情面板（与左侧栏顶边精确基线对齐）
@@ -133,6 +140,7 @@ public struct TVSettingsView: View {
                 }
                 .tvUnclippedScroll()
                 .frame(maxWidth: .infinity)
+                .tvFocusSection()
             }
             .padding(.horizontal, TVDesign.horizontalInset)
             .padding(.top, 20)

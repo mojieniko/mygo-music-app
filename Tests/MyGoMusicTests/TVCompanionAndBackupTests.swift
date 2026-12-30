@@ -1103,4 +1103,72 @@ final class TVCompanionAndBackupTests: XCTestCase {
         XCTAssertNotNil(exactHit)
         XCTAssertEqual(exactHit?.exact, true)
     }
+
+    func testTVNowPlayingFocusUpPolicyPreventsJumpingOverControlsToTopTabBar() {
+        // 1. 封面模式：无论是否从全屏键按 ↑ 或右栏标志位如何，均优先落到主播放/暂停键
+        XCTAssertEqual(
+            TVNowPlayingFocusPolicy.resolveUpTargetFromBottomBar(
+                isFullScreenToggle: false,
+                pane: .cover,
+                rightPaneHasFocusableContent: false
+            ),
+            .coverPrimaryPlay
+        )
+        XCTAssertEqual(
+            TVNowPlayingFocusPolicy.resolveUpTargetFromBottomBar(
+                isFullScreenToggle: true,
+                pane: .cover,
+                rightPaneHasFocusableContent: true
+            ),
+            .coverPrimaryPlay
+        )
+
+        // 2. 双栏模式：全屏键按 ↑ 或右栏无内容时，落到左栏主播放/暂停键；有内容时交还系统进入右栏
+        for pane: TVNowPlayingView.Pane in [.lyrics, .queue, .comments] {
+            XCTAssertEqual(
+                TVNowPlayingFocusPolicy.resolveUpTargetFromBottomBar(
+                    isFullScreenToggle: true,
+                    pane: pane,
+                    rightPaneHasFocusableContent: true
+                ),
+                .compactPrimaryPlay
+            )
+            XCTAssertEqual(
+                TVNowPlayingFocusPolicy.resolveUpTargetFromBottomBar(
+                    isFullScreenToggle: false,
+                    pane: pane,
+                    rightPaneHasFocusableContent: false
+                ),
+                .compactPrimaryPlay
+            )
+            XCTAssertEqual(
+                TVNowPlayingFocusPolicy.resolveUpTargetFromBottomBar(
+                    isFullScreenToggle: false,
+                    pane: pane,
+                    rightPaneHasFocusableContent: true
+                ),
+                .systemDefault
+            )
+        }
+
+        // 3. 律动模式：保持系统默认聚焦行为
+        XCTAssertEqual(
+            TVNowPlayingFocusPolicy.resolveUpTargetFromBottomBar(
+                isFullScreenToggle: false,
+                pane: .stage,
+                rightPaneHasFocusableContent: false
+            ),
+            .systemDefault
+        )
+
+        // 4. 全屏律动有弹层或详情导航时不得自动隐退外围控制栏
+        XCTAssertFalse(
+            TVNowPlayingChromePolicy.shouldAutoHideChrome(
+                isFullScreenModal: true,
+                pane: .stage,
+                isPlaying: true,
+                hasOverlayOrDetail: true
+            )
+        )
+    }
 }

@@ -338,6 +338,7 @@ public struct TVLibraryView: View {
     @State private var navPath = NavigationPath()
     @State private var localTracksCache: [Track] = []
     @FocusState private var focusedCategory: Category?
+    @Namespace private var librarySidebarFocusScope
 
     public init(showNowPlaying: Binding<Bool>) {
         self._showNowPlaying = showNowPlaying
@@ -378,6 +379,9 @@ public struct TVLibraryView: View {
                                     Task { await loadLocalTracks() }
                                 }
                             }
+                            #if os(tvOS)
+                            .prefersDefaultFocus(selectedCategory == cat, in: librarySidebarFocusScope)
+                            #endif
                         }
 
                         Spacer()
@@ -399,6 +403,9 @@ public struct TVLibraryView: View {
                     .frame(width: TVDesign.sidebarWidth)
                     .padding(24)
                     .tvGlassSurface(cornerRadius: 28, strokeOpacity: 0.14)
+                    #if os(tvOS)
+                    .focusScope(librarySidebarFocusScope)
+                    #endif
                     .tvFocusSection()
 
                     // 右侧详情内容区（与左侧边栏顶部基线精确对齐）
@@ -411,6 +418,7 @@ public struct TVLibraryView: View {
                     }
                     .tvUnclippedScroll()
                     .frame(maxWidth: .infinity)
+                    .tvFocusSection()
                 }
                 .padding(.horizontal, TVDesign.horizontalInset)
                 .padding(.top, 20)

@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -93,6 +94,8 @@ fun LibraryScreen(
     val accent = TVDesign.accentColor(settings.accentPreset)
     val scope = rememberCoroutineScope()
     var menuTarget by remember { mutableStateOf<Pair<List<Track>, Int>?>(null) }
+    val firstTrackFocus = remember { FocusRequester() }
+    var firstTrackMounted by remember { mutableStateOf(false) }
 
     val allPlaylists = remember(playlists, savedPlaylists) {
         val seen = HashSet<String>()
@@ -145,6 +148,11 @@ fun LibraryScreen(
                         .focusProperties {
                             left = FocusRequester.Cancel
                             if (isLast) down = FocusRequester.Cancel
+                            if (cat == selected && firstTrackMounted &&
+                                selected in setOf(LibraryCategory.LIKED, LibraryCategory.RECENT, LibraryCategory.LOCAL)
+                            ) {
+                                right = firstTrackFocus
+                            }
                         }
                 ) { selected = cat }
             }
@@ -179,7 +187,9 @@ fun LibraryScreen(
                     onShuffle = { appState.player.playShuffled(likedTracks); onOpenNowPlaying() },
                     onLongClick = { i -> menuTarget = likedTracks to i },
                     onPlayTrack = { i -> appState.player.playQueue(likedTracks, i); onOpenNowPlaying() },
-                    leftFocus = sidebarFocus
+                    leftFocus = sidebarFocus,
+                    firstTrackFocus = firstTrackFocus,
+                    onFirstTrackMounted = { firstTrackMounted = it }
                 )
                 LibraryCategory.RECENT -> TrackListPane(
                     title = I18n.t("Recently Played"),
@@ -195,7 +205,9 @@ fun LibraryScreen(
                     onShuffle = { appState.player.playShuffled(recentTracks); onOpenNowPlaying() },
                     onLongClick = { i -> menuTarget = recentTracks to i },
                     onPlayTrack = { i -> appState.player.playQueue(recentTracks, i); onOpenNowPlaying() },
-                    leftFocus = sidebarFocus
+                    leftFocus = sidebarFocus,
+                    firstTrackFocus = firstTrackFocus,
+                    onFirstTrackMounted = { firstTrackMounted = it }
                 )
                 LibraryCategory.LOCAL -> TrackListPane(
                     title = I18n.t("Local Files"),
@@ -211,7 +223,9 @@ fun LibraryScreen(
                     onShuffle = { appState.player.playShuffled(localTracks); onOpenNowPlaying() },
                     onLongClick = { i -> menuTarget = localTracks to i },
                     onPlayTrack = { i -> appState.player.playQueue(localTracks, i); onOpenNowPlaying() },
-                    leftFocus = sidebarFocus
+                    leftFocus = sidebarFocus,
+                    firstTrackFocus = firstTrackFocus,
+                    onFirstTrackMounted = { firstTrackMounted = it }
                 )
                 LibraryCategory.PLAYLISTS -> GridPane(
                     title = I18n.t("Playlists"),
@@ -324,7 +338,9 @@ private fun TrackListPane(
     onShuffle: () -> Unit,
     onLongClick: (Int) -> Unit,
     onPlayTrack: (Int) -> Unit,
-    leftFocus: FocusRequester? = null
+    leftFocus: FocusRequester? = null,
+    firstTrackFocus: FocusRequester? = null,
+    onFirstTrackMounted: (Boolean) -> Unit = {}
 ) {
     LazyColumn(
         contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp, bottom = TVDesign.BottomInset),
@@ -357,6 +373,15 @@ private fun TrackListPane(
             }
         } else {
             itemsIndexed(tracks, key = { idx, tr -> "lib-$idx-${tr.compositeKey}" }) { idx, tr ->
+                if (idx == 0 && firstTrackFocus != null) {
+                    DisposableEffect(Unit) {
+                        onFirstTrackMounted(true)
+                        onDispose { onFirstTrackMounted(false) }
+                    }
+                }
+                val rowMod = Modifier
+                    .then(if (idx == 0 && firstTrackFocus != null) Modifier.focusRequester(firstTrackFocus) else Modifier)
+                    .then(if (leftFocus != null) Modifier.focusProperties { left = leftFocus } else Modifier)
                 TVTrackRow(
                     track = tr,
                     index = idx,
@@ -364,7 +389,7 @@ private fun TrackListPane(
                     isPlaying = isPlaying,
                     isLiked = likedMap[tr.compositeKey] == true,
                     accent = accent,
-                    modifier = if (leftFocus != null) Modifier.focusProperties { left = leftFocus } else Modifier,
+                    modifier = rowMod,
                     onLongClick = { onLongClick(idx) },
                     onClick = { onPlayTrack(idx) }
                 )

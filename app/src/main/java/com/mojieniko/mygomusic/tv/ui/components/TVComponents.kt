@@ -1292,6 +1292,7 @@ fun <T> TVSegmentedControl(
     iconFor: ((T) -> ImageVector)? = null,
     labelFor: (T) -> String,
     firstItemLeftFocus: FocusRequester? = null,
+    lastItemFocusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier,
     onSelect: (T) -> Unit
 ) {
@@ -1309,14 +1310,23 @@ fun <T> TVSegmentedControl(
         verticalAlignment = Alignment.CenterVertically
     ) {
         options.forEachIndexed { idx, option ->
+            val tabMod = Modifier
+                .then(
+                    if (idx == options.lastIndex && lastItemFocusRequester != null) {
+                        Modifier.focusRequester(lastItemFocusRequester)
+                    } else Modifier
+                )
+                .then(
+                    if (idx == 0 && firstItemLeftFocus != null) {
+                        Modifier.focusProperties { left = firstItemLeftFocus }
+                    } else Modifier
+                )
             TVGlassPillTab(
                 title = labelFor(option),
                 icon = iconFor?.invoke(option),
                 selected = (option == selected),
                 accent = accent,
-                modifier = if (idx == 0 && firstItemLeftFocus != null) {
-                    Modifier.focusProperties { left = firstItemLeftFocus }
-                } else Modifier,
+                modifier = tabMod,
                 onClick = { onSelect(option) }
             )
         }

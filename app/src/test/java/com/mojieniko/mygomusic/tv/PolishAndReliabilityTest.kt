@@ -6,6 +6,7 @@ import com.mojieniko.mygomusic.tv.core.model.AppSettings
 import com.mojieniko.mygomusic.tv.core.model.Base64ByteArraySerializer
 import com.mojieniko.mygomusic.tv.core.model.I18n
 import com.mojieniko.mygomusic.tv.core.player.AudioOutputCandidate
+import com.mojieniko.mygomusic.tv.core.player.detectLosslessAudioFormat
 import com.mojieniko.mygomusic.tv.core.player.selectPreferredOutputDevice
 import com.mojieniko.mygomusic.tv.ui.components.decodeQRCodeDataUri
 import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
@@ -199,5 +200,18 @@ class PolishAndReliabilityTest {
             "Forbidden directional focusProperties on non-clickable container(s):\n" + violations.joinToString("\n"),
             violations.isEmpty()
         )
+    }
+
+    @Test
+    fun detectLosslessAudioFormatRejectsLossyCodecsEvenWhenRequestedLossless() {
+        assertFalse(detectLosslessAudioFormat("MP3", "mp3", "lossless"))
+        assertFalse(detectLosslessAudioFormat("audio/mpeg", "mp3", "lossless"))
+        assertFalse(detectLosslessAudioFormat("AAC", "m4a", "lossless"))
+        assertFalse(detectLosslessAudioFormat("OGG", "ogg", "lossless"))
+        assertFalse(detectLosslessAudioFormat("MP3", "", "high"))
+
+        assertTrue(detectLosslessAudioFormat("FLAC", "flac", "lossless"))
+        assertTrue(detectLosslessAudioFormat("WAV", "", "high"))
+        assertTrue(detectLosslessAudioFormat("", "", "lossless"))
     }
 }

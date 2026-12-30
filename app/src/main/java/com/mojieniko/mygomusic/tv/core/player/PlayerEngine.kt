@@ -712,13 +712,8 @@ class PlayerEngine(
         return result
     }
 
-    private fun isLosslessFormat(codecOrMime: String?, stream: StreamInfo?): Boolean {
-        val c = codecOrMime.orEmpty().uppercase()
-        val t = stream?.type.orEmpty().uppercase()
-        val q = stream?.quality.orEmpty().lowercase()
-        return q == "lossless" || c.contains("FLAC") || c.contains("ALAC") || c.contains("WAV") ||
-            c.contains("PCM") || t.contains("FLAC") || t.contains("WAV") || t.contains("LOSSLESS")
-    }
+    private fun isLosslessFormat(codecOrMime: String?, stream: StreamInfo?): Boolean =
+        detectLosslessAudioFormat(codecOrMime, stream?.type, stream?.quality)
 
     fun usedCacheBytes(): Long = try {
         cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
@@ -813,6 +808,25 @@ class PlayerEngine(
 }
 
 data class AudioOutputCandidate(val type: Int, val productName: String)
+
+/**
+ * 判定实际音频流是否为真无损：若探测到的编码或容器明确为 MP3/AAC/OGG/Opus 等有损格式，
+ * 即使请求档位标注为 lossless 也一律按有损展示，杜绝「无损 · MP3」误标。
+ */
+fun detectLosslessAudioFormat(
+    codecOrMime: String?,
+    streamType: String?,
+    streamQuality: String?
+): Boolean {
+    val c = codecOrMime.orEmpty().uppercase()
+    val t = streamType.orEmpty().uppercase()
+    val q = streamQuality.orEmpty().lowercase()
+    val lossyTokens = listOf("MP3", "MPEG", "AAC", "MP4A", "OGG", "VORBIS", "OPUS", "WMA", "M4A")
+    if (lossyTokens.any { c.contains(it) || t.contains(it) }) return false
+    val losslessTokens = listOf("FLAC", "ALAC", "WAV", "PCM", "APE", "DSD", "AIFF", "LOSSLESS")
+    if (losslessTokens.any { c.contains(it) || t.contains(it) }) return true
+    return q == "lossless"
+}
 
 /**
  * 按真实听音优先级选择音频输出设备（避免常驻 HDMI 抢占活跃蓝牙音箱 / USB DAC 识别）。

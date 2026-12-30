@@ -164,6 +164,7 @@ fun ArtistDetailScreen(
     val latestReleaseFocus = remember { FocusRequester() }
     val emptyActionFocus = remember { FocusRequester() }
     val miniPillFocus = remember { FocusRequester() }
+    val rightMostActionFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val targetSource = remember(sourceId) { appState.sourceForId(sourceId) ?: appState.activeSource }
 
@@ -693,8 +694,9 @@ fun ArtistDetailScreen(
                             Text(stats, color = Color.White.copy(alpha = 0.84f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
 
-                        if (tracks.isNotEmpty() || (targetSource.can("followArtist") && displayArtist.id.isNotBlank())) {
-                            val btnUpTarget = if (currentTrack != null) miniPillFocus else FocusRequester.Cancel
+                        val canFollow = targetSource.can("followArtist") && displayArtist.id.isNotBlank()
+                        val hasActionRow = tracks.isNotEmpty() || canFollow
+                        if (hasActionRow) {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp)) {
                                 if (tracks.isNotEmpty()) {
                                     TVActionPillButton(
@@ -704,7 +706,7 @@ fun ArtistDetailScreen(
                                         accent = accent,
                                         modifier = Modifier
                                             .focusRequester(playAllFocus)
-                                            .focusProperties { up = btnUpTarget }
+                                            .focusProperties { up = FocusRequester.Cancel }
                                     ) {
                                         appState.player.playQueue(tracks, 0)
                                         onOpenNowPlaying()
@@ -714,19 +716,36 @@ fun ArtistDetailScreen(
                                         TVIcons.Shuffle,
                                         prominent = false,
                                         accent = accent,
-                                        modifier = Modifier.focusProperties { up = btnUpTarget }
+                                        modifier = (if (!canFollow) Modifier.focusRequester(rightMostActionFocus) else Modifier)
+                                            .focusProperties {
+                                                if (!canFollow && currentTrack != null) {
+                                                    up = miniPillFocus
+                                                    right = miniPillFocus
+                                                } else {
+                                                    up = FocusRequester.Cancel
+                                                }
+                                            }
                                     ) {
                                         appState.player.playShuffled(tracks)
                                         onOpenNowPlaying()
                                     }
                                 }
-                                if (targetSource.can("followArtist") && displayArtist.id.isNotBlank()) {
+                                if (canFollow) {
                                     TVActionPillButton(
                                         title = if (isFollowing) I18n.t("Following") else I18n.t("Follow"),
                                         icon = if (isFollowing) TVIcons.Checkmark else TVIcons.Plus,
                                         prominent = false,
                                         accent = accent,
-                                        modifier = Modifier.focusProperties { up = btnUpTarget }
+                                        modifier = Modifier
+                                            .focusRequester(rightMostActionFocus)
+                                            .focusProperties {
+                                                if (currentTrack != null) {
+                                                    up = miniPillFocus
+                                                    right = miniPillFocus
+                                                } else {
+                                                    up = FocusRequester.Cancel
+                                                }
+                                            }
                                     ) {
                                         scope.launch {
                                             isFollowing = appState.toggleFollowArtist(sourceId, displayArtist.id, isFollowing)
@@ -739,8 +758,9 @@ fun ArtistDetailScreen(
 
                     // 8. 右上角迷你正在播放胶囊
                     currentTrack?.let { cur ->
-                        val pillDownTarget = when {
-                            tracks.isNotEmpty() -> playAllFocus
+                        val hasArtistActionRow = tracks.isNotEmpty() || (targetSource.can("followArtist") && displayArtist.id.isNotBlank())
+                        val pillTarget = when {
+                            hasArtistActionRow -> rightMostActionFocus
                             albums.isNotEmpty() -> latestReleaseFocus
                             else -> emptyActionFocus
                         }
@@ -758,7 +778,8 @@ fun ArtistDetailScreen(
                                     .focusProperties {
                                         up = FocusRequester.Cancel
                                         right = FocusRequester.Cancel
-                                        down = pillDownTarget
+                                        left = pillTarget
+                                        down = pillTarget
                                     },
                                 onClick = onOpenNowPlaying
                             )
@@ -1529,6 +1550,9 @@ private fun SimpleCollectionDetail(
     val emptyActionFocus = remember { FocusRequester() }
     val miniPillFocus = remember { FocusRequester() }
     val artistLinkFocus = remember { FocusRequester() }
+    val rightMostActionFocus = remember { FocusRequester() }
+    val hasSaveBtn = canSave && onToggleSave != null
+    val hasActionRow = tracks.isNotEmpty() || hasSaveBtn
     val scope = rememberCoroutineScope()
     var menuTarget by remember { mutableStateOf<Int?>(null) }
 
@@ -1558,9 +1582,9 @@ private fun SimpleCollectionDetail(
                 Box(modifier = Modifier.fillMaxWidth()) {
                     // 右上角迷你正在播放入口（方案 A：无左上角关闭按钮）
                     currentTrack?.let { cur ->
-                        val pillDownTarget = when {
+                        val pillTarget = when {
+                            hasActionRow -> rightMostActionFocus
                             headerArtistLink != null -> artistLinkFocus
-                            tracks.isNotEmpty() -> playAllFocus
                             else -> emptyActionFocus
                         }
                         Box(modifier = Modifier.align(Alignment.TopEnd)) {
@@ -1573,7 +1597,8 @@ private fun SimpleCollectionDetail(
                                     .focusProperties {
                                         up = FocusRequester.Cancel
                                         right = FocusRequester.Cancel
-                                        down = pillDownTarget
+                                        left = pillTarget
+                                        down = pillTarget
                                     },
                                 onClick = onOpenNowPlaying
                             )
@@ -1635,7 +1660,8 @@ private fun SimpleCollectionDetail(
                                         .focusRequester(artistLinkFocus)
                                         .focusProperties {
                                             left = FocusRequester.Cancel
-                                            up = if (currentTrack != null) miniPillFocus else FocusRequester.Cancel
+                                            up = FocusRequester.Cancel
+                                            if (currentTrack != null) right = miniPillFocus
                                         },
                                     onClick = headerArtistLink.second
                                 )
@@ -1646,12 +1672,7 @@ private fun SimpleCollectionDetail(
                             if (!description.isNullOrBlank()) {
                                 Text(description, color = Color.White.copy(alpha = 0.58f), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
-                            if (tracks.isNotEmpty() || (canSave && onToggleSave != null)) {
-                                val btnUpTarget = when {
-                                    headerArtistLink != null -> artistLinkFocus
-                                    currentTrack != null -> miniPillFocus
-                                    else -> FocusRequester.Cancel
-                                }
+                            if (hasActionRow) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp)) {
                                     if (tracks.isNotEmpty()) {
                                         TVActionPillButton(
@@ -1661,7 +1682,9 @@ private fun SimpleCollectionDetail(
                                             accent = accent,
                                             modifier = Modifier
                                                 .focusRequester(playAllFocus)
-                                                .focusProperties { up = btnUpTarget }
+                                                .focusProperties {
+                                                    up = if (headerArtistLink != null) artistLinkFocus else FocusRequester.Cancel
+                                                }
                                         ) {
                                             appState.player.playQueue(tracks, 0)
                                             onOpenNowPlaying()
@@ -1671,20 +1694,47 @@ private fun SimpleCollectionDetail(
                                             TVIcons.Shuffle,
                                             prominent = false,
                                             accent = accent,
-                                            modifier = Modifier.focusProperties { up = btnUpTarget }
+                                            modifier = (if (!hasSaveBtn) Modifier.focusRequester(rightMostActionFocus) else Modifier)
+                                                .focusProperties {
+                                                    when {
+                                                        headerArtistLink != null -> {
+                                                            up = artistLinkFocus
+                                                            if (!hasSaveBtn && currentTrack != null) right = miniPillFocus
+                                                        }
+                                                        !hasSaveBtn && currentTrack != null -> {
+                                                            up = miniPillFocus
+                                                            right = miniPillFocus
+                                                        }
+                                                        else -> up = FocusRequester.Cancel
+                                                    }
+                                                }
                                         ) {
                                             appState.player.playShuffled(tracks)
                                             onOpenNowPlaying()
                                         }
                                     }
-                                    if (canSave && onToggleSave != null) {
+                                    if (hasSaveBtn) {
                                         TVActionPillButton(
                                             title = if (isSaved) I18n.t("Saved") else I18n.tc("Save", "library"),
                                             icon = if (isSaved) TVIcons.HeartFill else TVIcons.Heart,
                                             prominent = false,
                                             accent = accent,
-                                            modifier = Modifier.focusProperties { up = btnUpTarget },
-                                            onClick = onToggleSave
+                                            modifier = Modifier
+                                                .focusRequester(rightMostActionFocus)
+                                                .focusProperties {
+                                                    when {
+                                                        headerArtistLink != null -> {
+                                                            up = artistLinkFocus
+                                                            if (currentTrack != null) right = miniPillFocus
+                                                        }
+                                                        currentTrack != null -> {
+                                                            up = miniPillFocus
+                                                            right = miniPillFocus
+                                                        }
+                                                        else -> up = FocusRequester.Cancel
+                                                    }
+                                                },
+                                            onClick = { onToggleSave?.invoke() }
                                         )
                                     }
                                 }

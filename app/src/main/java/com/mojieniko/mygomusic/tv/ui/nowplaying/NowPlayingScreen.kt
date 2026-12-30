@@ -267,13 +267,16 @@ fun NowPlayingScreen(
         }
 
         val comments by appState.comments.collectAsState()
+        val queue by appState.player.queue.collectAsState()
         val hasStageFocusableCard = selectedPane == NowPlayingPane.STAGE && settings.hotComments && comments.isNotEmpty()
+        val hasRightListContent = (selectedPane == NowPlayingPane.QUEUE && queue.isNotEmpty()) ||
+            (selectedPane == NowPlayingPane.COMMENTS && comments.isNotEmpty())
         val episodeBackFocus = remember { FocusRequester() }
-        val bottomUpTarget: FocusRequester? = when {
-            selectedPane == NowPlayingPane.COVER && cur.isEpisode -> episodeBackFocus
-            selectedPane != NowPlayingPane.STAGE -> primaryPlayFocus
-            !hasStageFocusableCard -> FocusRequester.Cancel
-            else -> null
+        val splitHeartFocus = remember { FocusRequester() }
+        val immersiveUpTarget: FocusRequester = if (selectedPane == NowPlayingPane.COVER && cur.isEpisode) {
+            episodeBackFocus
+        } else {
+            primaryPlayFocus
         }
         val bottomActiveFocus = paneFocusRequesters.getValue(selectedPane)
         Column(modifier = Modifier.fillMaxSize()) {
@@ -298,6 +301,7 @@ fun NowPlayingScreen(
                         isImmersive = isImmersive,
                         playBtnFocus = primaryPlayFocus,
                         bottomBarFocus = bottomActiveFocus,
+                        heartFocus = splitHeartFocus,
                         onShowSignal = { showSignalPath = true },
                         onOpenArtists = openTrackArtists,
                         onNavigate = onNavigate
@@ -312,11 +316,12 @@ fun NowPlayingScreen(
                         isImmersive = isImmersive,
                         playBtnFocus = primaryPlayFocus,
                         bottomBarFocus = bottomActiveFocus,
+                        heartFocus = splitHeartFocus,
                         onShowSignal = { showSignalPath = true },
                         onOpenArtists = openTrackArtists,
                         onNavigate = onNavigate
                     ) {
-                        QueuePane(appState, accent, onLeftFocus = primaryPlayFocus, onNavigate = onNavigate)
+                        QueuePane(appState, accent, onLeftFocus = primaryPlayFocus, clearLeftFocus = splitHeartFocus, onNavigate = onNavigate)
                     }
                     NowPlayingPane.COMMENTS -> SplitAnchorPane(
                         appState = appState,
@@ -325,6 +330,7 @@ fun NowPlayingScreen(
                         isImmersive = isImmersive,
                         playBtnFocus = primaryPlayFocus,
                         bottomBarFocus = bottomActiveFocus,
+                        heartFocus = splitHeartFocus,
                         onShowSignal = { showSignalPath = true },
                         onOpenArtists = openTrackArtists,
                         onNavigate = onNavigate
@@ -354,7 +360,7 @@ fun NowPlayingScreen(
                                 left = FocusRequester.Cancel
                                 down = FocusRequester.Cancel
                                 right = paneFocusRequesters.getValue(NowPlayingPane.COVER)
-                                if (bottomUpTarget != null) up = bottomUpTarget
+                                up = immersiveUpTarget
                             },
                         onClick = onToggleImmersive
                     )
@@ -382,8 +388,18 @@ fun NowPlayingScreen(
                                 .focusRequester(paneFocusRequesters.getValue(pane))
                                 .focusProperties {
                                     down = FocusRequester.Cancel
-                                    if (bottomUpTarget != null) {
-                                        up = bottomUpTarget
+                                    val paneUpTarget: FocusRequester? = when (selectedPane) {
+                                        NowPlayingPane.COVER -> if (cur.isEpisode) episodeBackFocus else primaryPlayFocus
+                                        NowPlayingPane.LYRICS -> primaryPlayFocus
+                                        NowPlayingPane.QUEUE, NowPlayingPane.COMMENTS -> when {
+                                            pane == NowPlayingPane.COVER || pane == NowPlayingPane.LYRICS -> primaryPlayFocus
+                                            hasRightListContent -> null
+                                            else -> primaryPlayFocus
+                                        }
+                                        NowPlayingPane.STAGE -> if (!hasStageFocusableCard) FocusRequester.Cancel else null
+                                    }
+                                    if (paneUpTarget != null) {
+                                        up = paneUpTarget
                                     }
                                     if (pane == NowPlayingPane.entries.first()) {
                                         left = if (selectedPane != NowPlayingPane.STAGE) immersiveBtnFocus else FocusRequester.Cancel
@@ -674,7 +690,12 @@ private fun CoverHeroPane(
                 badgeDownFocus = playBtnFocus,
                 progressFocus = progressFocus,
                 badgeFocus = badgeFocus,
-                progressUpFocus = if (hasError) retryFocus else null
+                progressUpFocus = when {
+                    hasError -> retryFocus
+                    hasArtists -> artistFocus
+                    hasAlbumLink -> albumFocus
+                    else -> heartFocus
+                }
             )
 
             // 严格 5 键镜像对称播控（显式双向串联，按上键精准落无损徽标）
@@ -801,6 +822,7 @@ private fun SplitAnchorPane(
     isImmersive: Boolean = false,
     playBtnFocus: FocusRequester,
     bottomBarFocus: FocusRequester,
+    heartFocus: FocusRequester = remember { FocusRequester() },
     onShowSignal: () -> Unit,
     onOpenArtists: (Track) -> Unit,
     onNavigate: (TVRoute) -> Unit,
@@ -818,7 +840,6 @@ private fun SplitAnchorPane(
     val prevFocus = remember { FocusRequester() }
     val nextFocus = remember { FocusRequester() }
     val artistFocus = remember { FocusRequester() }
-    val heartFocus = remember { FocusRequester() }
     val retryFocus = remember { FocusRequester() }
     val hasArtists = track.resolvedArtistsForNavigation.isNotEmpty()
     val hasError = !errMsg.isNullOrBlank()
@@ -1608,6 +1629,7 @@ private fun QueuePane(
     appState: AppState,
     accent: Color,
     onLeftFocus: FocusRequester,
+    clearLeftFocus: FocusRequester = onLeftFocus,
     onNavigate: (TVRoute) -> Unit
 ) {
     val queue = appState.player.orderedQueue
@@ -1640,7 +1662,7 @@ private fun QueuePane(
                     TVIcons.Trash,
                     prominent = false,
                     accent = accent,
-                    modifier = Modifier.focusProperties { left = onLeftFocus }
+                    modifier = Modifier.focusProperties { left = clearLeftFocus }
                 ) {
                     showClearConfirm = true
                 }

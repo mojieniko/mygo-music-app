@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -101,6 +103,10 @@ fun SettingsScreen(
     val settings by appState.settings.collectAsState()
     val availableUpdates by appState.availablePluginUpdates.collectAsState()
     val accent = TVDesign.accentColor(settings.accentPreset)
+    val pluginsPrimaryFocus = remember { FocusRequester() }
+    val storePrimaryFocus = remember { FocusRequester() }
+    var pluginsPrimaryMounted by remember { mutableStateOf(false) }
+    var storePrimaryMounted by remember { mutableStateOf(false) }
 
     LaunchedEffect(selected) {
         if (selected == SettingsTab.STORE && appState.communityPlugins.value.isEmpty()) {
@@ -150,6 +156,13 @@ fun SettingsScreen(
                         .focusProperties {
                             left = FocusRequester.Cancel
                             if (isLast) down = FocusRequester.Cancel
+                            if (tab == selected) {
+                                when (selected) {
+                                    SettingsTab.PLUGINS -> if (pluginsPrimaryMounted) right = pluginsPrimaryFocus
+                                    SettingsTab.STORE -> if (storePrimaryMounted) right = storePrimaryFocus
+                                    else -> Unit
+                                }
+                            }
                         }
                 ) { selected = tab }
             }
@@ -160,8 +173,20 @@ fun SettingsScreen(
 
         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
             when (selected) {
-                SettingsTab.PLUGINS -> InstalledPluginsPane(appState, accent, leftFocus = sidebarFocus) { selected = SettingsTab.COMPANION }
-                SettingsTab.STORE -> PluginStorePane(appState, accent, leftFocus = sidebarFocus)
+                SettingsTab.PLUGINS -> InstalledPluginsPane(
+                    appState,
+                    accent,
+                    leftFocus = sidebarFocus,
+                    primaryFocus = pluginsPrimaryFocus,
+                    onPrimaryMounted = { pluginsPrimaryMounted = it }
+                ) { selected = SettingsTab.COMPANION }
+                SettingsTab.STORE -> PluginStorePane(
+                    appState,
+                    accent,
+                    leftFocus = sidebarFocus,
+                    primaryFocus = storePrimaryFocus,
+                    onPrimaryMounted = { storePrimaryMounted = it }
+                )
                 SettingsTab.COMPANION -> CompanionPane(companion, accent, leftFocus = sidebarFocus)
                 SettingsTab.PLAYBACK -> PlaybackPane(appState, accent, leftFocus = sidebarFocus)
                 SettingsTab.APPEARANCE -> AppearancePane(appState, accent, leftFocus = sidebarFocus)
@@ -176,6 +201,8 @@ private fun InstalledPluginsPane(
     appState: AppState,
     accent: Color,
     leftFocus: FocusRequester,
+    primaryFocus: FocusRequester,
+    onPrimaryMounted: (Boolean) -> Unit,
     onOpenCompanion: () -> Unit
 ) {
     val plugins by appState.pluginSources.collectAsState()
@@ -229,6 +256,10 @@ private fun InstalledPluginsPane(
         }
         if (plugins.isEmpty()) {
             item {
+                DisposableEffect(Unit) {
+                    onPrimaryMounted(true)
+                    onDispose { onPrimaryMounted(false) }
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -245,13 +276,22 @@ private fun InstalledPluginsPane(
                         TVIcons.QrCode,
                         prominent = true,
                         accent = accent,
-                        modifier = Modifier.focusProperties { left = leftFocus },
+                        modifier = Modifier
+                            .focusRequester(primaryFocus)
+                            .focusProperties { left = leftFocus },
                         onClick = onOpenCompanion
                     )
                 }
             }
         } else {
-            items(plugins, key = { it.info().id }) { p ->
+            itemsIndexed(plugins, key = { _, it -> it.info().id }) { pIdx, p ->
+                val isFirstPlugin = (pIdx == 0)
+                if (isFirstPlugin) {
+                    DisposableEffect(Unit) {
+                        onPrimaryMounted(true)
+                        onDispose { onPrimaryMounted(false) }
+                    }
+                }
                 val info = p.info()
                 val enabled = appState.isSourceEnabled(info.id)
                 val active = activeId == info.id
@@ -293,7 +333,8 @@ private fun InstalledPluginsPane(
                         val hasSwitchBtn = !active && enabled
                         val hasSignInBtn = p.can("signIn")
                         val hasConfigBtn = !info.settings.isNullOrEmpty()
-                        val leftMod = Modifier.focusProperties { left = leftFocus }
+                        val leftMod = (if (isFirstPlugin) Modifier.focusRequester(primaryFocus) else Modifier)
+                            .focusProperties { left = leftFocus }
                         if (hasUpdateBtn) {
                             TVActionPillButton(
                                 title = if (isUpdating) I18n.t("Installing…") else I18n.t("Update"),
@@ -441,7 +482,13 @@ private fun InstalledPluginsPane(
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun PluginStorePane(appState: AppState, accent: Color, leftFocus: FocusRequester) {
+private fun PluginStorePane(
+    appState: AppState,
+    accent: Color,
+    leftFocus: FocusRequester,
+    primaryFocus: FocusRequester,
+    onPrimaryMounted: (Boolean) -> Unit
+) {
     val entries by appState.communityPlugins.collectAsState()
     val installingRepos by appState.installingPluginRepos.collectAsState()
     val loading by appState.isLoadingCommunity.collectAsState()
@@ -454,7 +501,7 @@ private fun PluginStorePane(appState: AppState, accent: Color, leftFocus: FocusR
     var wasEditingRepo by remember { mutableStateOf(false) }
     var repoFocused by remember { mutableStateOf(false) }
     val repoFocusReq = remember { FocusRequester() }
-    val repoBoxFocus = remember { FocusRequester() }
+    val repoBoxFocus = primaryFocus
     val manualRepoKey = remember(repoInput) { AppState.normalizeRepoKey(repoInput) }
     val isManualInstalling = manualRepoKey.isNotEmpty() && manualRepoKey in installingRepos
 
@@ -517,14 +564,19 @@ private fun PluginStorePane(appState: AppState, accent: Color, leftFocus: FocusR
                                 RoundedCornerShape(10.dp)
                             )
                             .then(
-                                if (!editingRepo) Modifier
-                                    .focusRequester(repoBoxFocus)
-                                    .focusProperties { left = leftFocus }
-                                    .onFocusChanged { repoFocused = it.isFocused || it.hasFocus }
-                                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                                        editingRepo = true
+                                if (!editingRepo) {
+                                    DisposableEffect(Unit) {
+                                        onPrimaryMounted(true)
+                                        onDispose { onPrimaryMounted(false) }
                                     }
-                                else Modifier
+                                    Modifier
+                                        .focusRequester(repoBoxFocus)
+                                        .focusProperties { left = leftFocus }
+                                        .onFocusChanged { repoFocused = it.isFocused || it.hasFocus }
+                                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                                            editingRepo = true
+                                        }
+                                } else Modifier
                             )
                             .padding(horizontal = 12.dp, vertical = 9.dp)
                     ) {

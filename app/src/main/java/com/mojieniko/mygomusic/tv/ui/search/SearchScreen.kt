@@ -100,6 +100,7 @@ fun SearchScreen(
     var menuTarget by remember { mutableStateOf<Pair<List<Track>, Int>?>(null) }
     val textFieldFocus = remember { FocusRequester() }
     val searchBoxFocus = remember { FocusRequester() }
+    val lastKindFocus = remember { FocusRequester() }
     var wasEditing by remember { mutableStateOf(false) }
 
     // 按返回键先退出编辑态收起软键盘
@@ -213,14 +214,23 @@ fun SearchScreen(
                     TVIcons.MagnifyingGlass,
                     prominent = true,
                     accent = accent,
-                    modifier = if (query.isEmpty()) Modifier.focusProperties { right = FocusRequester.Cancel } else Modifier
+                    modifier = Modifier.focusProperties {
+                        if (query.isEmpty()) right = FocusRequester.Cancel
+                        if (currentTrack == null) down = lastKindFocus
+                    }
                 ) {
                     isEditing = false
                     keyboard?.hide()
                     appState.triggerSearch(debounceMs = 0L, withSuggestions = false)
                 }
                 if (query.isNotEmpty()) {
-                    TVActionPillButton("", TVIcons.Backspace, prominent = false, accent = accent) {
+                    TVActionPillButton(
+                        "",
+                        TVIcons.Backspace,
+                        prominent = false,
+                        accent = accent,
+                        modifier = if (currentTrack == null) Modifier.focusProperties { down = lastKindFocus } else Modifier
+                    ) {
                         val next = query.dropLast(1)
                         appState.setSearchQuery(next)
                         appState.triggerSearch(debounceMs = 350L, withSuggestions = true)
@@ -230,7 +240,10 @@ fun SearchScreen(
                         TVIcons.Xmark,
                         prominent = false,
                         accent = accent,
-                        modifier = Modifier.focusProperties { right = FocusRequester.Cancel }
+                        modifier = Modifier.focusProperties {
+                            right = FocusRequester.Cancel
+                            if (currentTrack == null) down = lastKindFocus
+                        }
                     ) {
                         appState.setSearchQuery("")
                     }
@@ -251,6 +264,7 @@ fun SearchScreen(
                     options = SearchKind.entries,
                     selected = kind,
                     accent = accent,
+                    lastItemFocusRequester = lastKindFocus,
                     iconFor = { k ->
                         when (k) {
                             SearchKind.TRACKS -> TVIcons.MusicNote

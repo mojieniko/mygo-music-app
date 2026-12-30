@@ -27,12 +27,15 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
@@ -104,6 +107,8 @@ sealed interface TVRoute {
 @Composable
 fun HomeScreen(
     appState: AppState,
+    heroPlayFocus: FocusRequester = remember { FocusRequester() },
+    onHeroMounted: (Boolean) -> Unit = {},
     onNavigate: (TVRoute) -> Unit,
     onOpenNowPlaying: () -> Unit
 ) {
@@ -160,6 +165,8 @@ fun HomeScreen(
                     section = section,
                     isPlayingFromCard = isQueueActive && isPlaying,
                     accent = accent,
+                    playFocus = heroPlayFocus,
+                    onHeroMounted = onHeroMounted,
                     onPlay = {
                         if (isQueueActive) {
                             appState.player.togglePlay()
@@ -449,9 +456,15 @@ private fun DailyHeroCard(
     section: MusicSection,
     isPlayingFromCard: Boolean,
     accent: Color,
+    playFocus: FocusRequester,
+    onHeroMounted: (Boolean) -> Unit,
     onPlay: () -> Unit,
     onOpen: () -> Unit
 ) {
+    DisposableEffect(Unit) {
+        onHeroMounted(true)
+        onDispose { onHeroMounted(false) }
+    }
     val tracks = section.tracks.orEmpty()
     val covers = remember(tracks) { DailyFeatureCardMath.featuredCoverURLs(tracks, 3) }
     val primaryUrl = covers.firstOrNull()
@@ -575,6 +588,7 @@ private fun DailyHeroCard(
                         icon = if (isPlayingFromCard) TVIcons.PauseFill else TVIcons.PlayFill,
                         prominent = true,
                         accent = accent,
+                        modifier = Modifier.focusRequester(playFocus),
                         onClick = onPlay
                     )
                     TVActionPillButton(

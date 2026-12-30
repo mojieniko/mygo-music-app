@@ -102,6 +102,8 @@ fun TVMainRootScreen(
     val nowPlayingPrimaryFocus = remember { FocusRequester() }
     val librarySidebarFocus = remember { FocusRequester() }
     val settingsSidebarFocus = remember { FocusRequester() }
+    val homeHeroPlayFocus = remember { FocusRequester() }
+    var homeHeroMounted by remember { mutableStateOf(false) }
     var hadDetail by remember { mutableStateOf(false) }
 
     // 冷启动首帧自动将焦点授予顶栏「首页」，避免用户第一下方向键被吞
@@ -218,6 +220,7 @@ fun TVMainRootScreen(
                                         if (tab == RootTab.entries.first()) left = FocusRequester.Cancel
                                         if (tab == RootTab.entries.last()) right = FocusRequester.Cancel
                                         when (selectedTab) {
+                                            RootTab.HOME -> if (homeHeroMounted) down = homeHeroPlayFocus
                                             RootTab.NOW_PLAYING -> if (currentTrack != null && nowPlayingPane != NowPlayingPane.STAGE) {
                                                 down = nowPlayingPrimaryFocus
                                             }
@@ -289,7 +292,13 @@ fun TVMainRootScreen(
                     }
                 } else {
                     when (selectedTab) {
-                        RootTab.HOME -> HomeScreen(appState, onNavigate = { backStack.add(it) }, onOpenNowPlaying = { selectedTab = RootTab.NOW_PLAYING })
+                        RootTab.HOME -> HomeScreen(
+                            appState,
+                            heroPlayFocus = homeHeroPlayFocus,
+                            onHeroMounted = { homeHeroMounted = it },
+                            onNavigate = { backStack.add(it) },
+                            onOpenNowPlaying = { selectedTab = RootTab.NOW_PLAYING }
+                        )
                         RootTab.SEARCH -> SearchScreen(appState, onNavigate = { backStack.add(it) }, onOpenNowPlaying = { selectedTab = RootTab.NOW_PLAYING })
                         RootTab.LIBRARY -> LibraryScreen(
                             appState = appState,

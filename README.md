@@ -38,7 +38,7 @@
 | **iPhone** | iOS 16.0+ | `MyGoMusic.ipa` | 兼顾经典原生底栏与 iOS 26+ Liquid Glass、灵动岛联动、共享封面转场 |
 | **iPad** | iPadOS 16.0+ | `MyGoMusic.ipa` | 原生悬浮侧边栏、宽屏专辑墙、横屏左右双栏歌词与律动舞台 |
 | **Apple TV** | tvOS 17.0+ | `MyGoMusic-tvOS.ipa` | 10-Foot 客厅大屏界面、Siri Remote 实体键支持、4K Top Shelf、iPhone 一键同步 |
-| **Android TV** | Android 7.0+ (API 24+) | `MyGoMusic-AndroidTV-v0.1.0.apk` | 10-Foot 客厅大屏、内嵌独立 QuickJS 插件引擎、Media3 无损流播、D-Pad 遥控器与 iPhone 一键同步 |
+| **Android TV** | Android 7.0+ (API 24+) | `MyGoMusic-AndroidTV.apk` | 10-Foot 客厅大屏、内嵌独立 QuickJS 插件引擎、Media3 无损流播、D-Pad 遥控器与 iPhone 一键同步 |
 
 ## 界面预览
 
@@ -122,7 +122,7 @@
 前往 [Releases](https://github.com/mojieniko/mygo-music-app/releases) 下载对应安装包：
 - **iPhone / iPad**：`MyGoMusic.ipa`（iOS 16.0 / iPadOS 16.0+）
 - **Apple TV**：`MyGoMusic-tvOS.ipa`（tvOS 17.0+，默认纯静态 4K Top Shelf 壁纸，兼容免费 7 天签名）
-- **Android TV**：`MyGoMusic-AndroidTV-v0.1.0.apk`（Android 7.0+ / API 24+，含 `arm64-v8a` 与 `armeabi-v7a` 双架构）
+- **Android TV**：`MyGoMusic-AndroidTV.apk`（Android 7.0+ / API 24+，含 `arm64-v8a` 与 `armeabi-v7a` 双架构）
 
 <details>
 <summary><b>iPhone / iPad 侧载安装指南（TrollStore / Sideloadly / AltStore 等）</b></summary>
@@ -153,9 +153,9 @@
 <details>
 <summary><b>Android TV 安装与同步指南</b></summary>
 
-1. 下载最新 `MyGoMusic-AndroidTV-v0.1.0.apk`，可通过 U 盘、局域网传输工具或 `adb` 安装到电视 / 盒子：
+1. 下载最新 `MyGoMusic-AndroidTV.apk`，可通过 U 盘、局域网传输工具或 `adb` 安装到电视 / 盒子：
    ```bash
-   adb install -r MyGoMusic-AndroidTV-v0.1.0.apk
+   adb install -r MyGoMusic-AndroidTV.apk
    ```
 2. 支持 **Android 7.0+ (API 24+)**，内置 `arm64-v8a` 与 `armeabi-v7a` 双架构与独立 QuickJS 插件引擎，不依赖系统 WebView 版本。
 3. 首次启动后可直接用 iPhone 版 **设置 → 同步到电视** 扫码一键同步插件、会员 Cookie 与偏好，也可在电视端 **设置 → 插件** 内直接扫码登录。

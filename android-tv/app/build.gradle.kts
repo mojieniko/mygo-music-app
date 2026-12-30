@@ -22,8 +22,8 @@ android {
         applicationId = "com.mojieniko.mygomusic.tv"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 12
+        versionName = "0.1.24.12"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")

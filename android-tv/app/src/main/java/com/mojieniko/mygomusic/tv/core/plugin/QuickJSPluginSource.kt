@@ -84,7 +84,7 @@ class QuickJSPluginSource(
 ) : MusicSource {
 
     companion object {
-        const val APP_VERSION = "0.1.24.11"
+        const val APP_VERSION = "0.1.24.12"
         private const val DEFAULT_TIMEOUT_MS = 30_000L
         private const val SIGN_IN_TIMEOUT_MS = 300_000L
         private val PLACEHOLDER_REGEX = Regex("""\{(setting|storage):([^{}]+)\}""")

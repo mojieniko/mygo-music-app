@@ -38,7 +38,7 @@
 | **iPhone** | iOS 16.0+ | `MyGoMusic.ipa` | Classic tab bar & iOS 26+ Liquid Glass, Dynamic Island, shared artwork transitions |
 | **iPad** | iPadOS 16.0+ | `MyGoMusic.ipa` | Native floating sidebar, widescreen album wall, landscape split lyrics & Flow stage |
 | **Apple TV** | tvOS 17.0+ | `MyGoMusic-tvOS.ipa` | 10-foot living-room UI, Siri Remote controls, 4K Top Shelf, one-tap iPhone sync |
-| **Android TV** | Android 7.0+ (API 24+) | `MyGoMusic-AndroidTV-v0.1.0.apk` | 10-foot living-room UI, embedded QuickJS plugin engine, Media3 lossless streaming, D-Pad remote & one-tap iPhone sync |
+| **Android TV** | Android 7.0+ (API 24+) | `MyGoMusic-AndroidTV.apk` | 10-foot living-room UI, embedded QuickJS plugin engine, Media3 lossless streaming, D-Pad remote & one-tap iPhone sync |
 
 ## Screenshots
 
@@ -122,7 +122,7 @@
 Download packages from [Releases](https://github.com/mojieniko/mygo-music-app/releases):
 - **iPhone / iPad**: `MyGoMusic.ipa` (iOS 16.0 / iPadOS 16.0+)
 - **Apple TV**: `MyGoMusic-tvOS.ipa` (tvOS 17.0+, ships with a static 4K Top Shelf wallpaper compatible with free 7-day signing)
-- **Android TV**: `MyGoMusic-AndroidTV-v0.1.0.apk` (Android 7.0+ / API 24+, universal `arm64-v8a` & `armeabi-v7a`)
+- **Android TV**: `MyGoMusic-AndroidTV.apk` (Android 7.0+ / API 24+, universal `arm64-v8a` & `armeabi-v7a`)
 
 <details>
 <summary><b>iPhone / iPad Sideloading Guide (TrollStore / Sideloadly / AltStore)</b></summary>
@@ -153,9 +153,9 @@ Free Apple IDs require refreshing every 7 days; paid Apple Developer accounts la
 <details>
 <summary><b>Android TV Installation & Sync Guide</b></summary>
 
-1. Download `MyGoMusic-AndroidTV-v0.1.0.apk` and install it via USB drive, LAN file transfer, or `adb`:
+1. Download `MyGoMusic-AndroidTV.apk` and install it via USB drive, LAN file transfer, or `adb`:
    ```bash
-   adb install -r MyGoMusic-AndroidTV-v0.1.0.apk
+   adb install -r MyGoMusic-AndroidTV.apk
    ```
 2. Supports **Android 7.0+ (API 24+)** with universal `arm64-v8a` / `armeabi-v7a` binaries and an embedded QuickJS plugin engine independent of the system WebView version.
 3. Open **Settings → Sync to TV** on iPhone to scan the QR code and push plugins, cookies, and preferences in one tap, or sign in directly via QR code under **Settings → Plugins** on TV.

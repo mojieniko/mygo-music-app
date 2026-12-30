@@ -17,6 +17,7 @@ import coil3.request.allowHardware
 import coil3.toBitmap
 import okio.Path.Companion.toOkioPath
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import com.mojieniko.mygomusic.tv.core.lyrics.BackdropRGBColor
 import com.mojieniko.mygomusic.tv.core.model.canonicalArtworkPixelSize
 import com.mojieniko.mygomusic.tv.core.model.sizedImageURL
@@ -45,6 +46,7 @@ object ArtworkLoader {
 
     private val rgbCache = LruCache<String, BackdropRGBColor>(400)
     private val blurredBackdropCache = LruCache<String, Bitmap>(24)
+    private val inFlightBackdrops = ConcurrentHashMap.newKeySet<String>()
 
     private val _rgbVersion = MutableStateFlow(0L)
     val rgbVersion: StateFlow<Long> = _rgbVersion.asStateFlow()
@@ -96,6 +98,7 @@ object ArtworkLoader {
         val key = rawUrl?.trim().orEmpty()
         if (key.isEmpty()) return
         if (cachedRGB(key) != null && cachedBlurredBackdrop(key) != null) return
+        if (!inFlightBackdrops.add(key)) return
 
         withContext(Dispatchers.IO) {
             try {
@@ -110,6 +113,8 @@ object ArtworkLoader {
                     sampleAndCacheDominantRGB(key, bmp)
                 }
             } catch (_: Throwable) {
+            } finally {
+                inFlightBackdrops.remove(key)
             }
         }
     }
@@ -333,12 +338,6 @@ object ArtworkLoader {
                     chain.withRequest(original.newBuilder().data(cand).build()).proceed()
                 }
                 if (res is SuccessResult) {
-                    if (cachedRGB(rawUrl) == null || cachedBlurredBackdrop(rawUrl) == null) {
-                        try {
-                            sampleAndCacheDominantRGB(rawUrl, res.image.toBitmap())
-                        } catch (_: Throwable) {
-                        }
-                    }
                     return res
                 }
                 if (res != null) lastResult = res

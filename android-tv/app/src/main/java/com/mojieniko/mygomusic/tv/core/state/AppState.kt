@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -93,7 +94,7 @@ class AppState(
     private val _homeBrowse = MutableStateFlow<Browse?>(null)
     val homeBrowse: StateFlow<Browse?> = _homeBrowse.asStateFlow()
 
-    private val _isLoadingHome = MutableStateFlow(false)
+    private val _isLoadingHome = MutableStateFlow(true)
     val isLoadingHome: StateFlow<Boolean> = _isLoadingHome.asStateFlow()
 
     private val _homeError = MutableStateFlow<String?>(null)
@@ -218,28 +219,191 @@ class AppState(
         player.updateGapless(_settings.value.gaplessPlayback)
         player.onNotice = { showToast(it) }
         ArtworkLoader.headersProvider = { url -> imageHeaders(url) }
-        // 冷启动主线程减负：插件扫描与会话读取放到 IO 线程，首帧立即出画面
+        // 冷启动秒开流水线：
+        // 1) 极速并发读取活跃音源 HomeSnapshot + session + 仅初始化活跃插件文件夹；
+        // 2) 立刻上屏真实快照并让活跃插件独占第一顺位拉取 home()；
+        // 3) 延后在后台加载其余非活跃插件、本地曲库扫描、账号信息与歌词补拉。
         scope.launch {
-            val (loaded, origins, failures, savedSession) = withContext(Dispatchers.IO) {
-                val loadRes = loadPluginFoldersFromDisk()
+            val activeIdAtStart = _activeSourceId.value
+            val fastSnap = withContext(Dispatchers.IO) {
+                val homeSnapJob = async { readHomeSnapshotFromDisk(activeIdAtStart) }
+                val sessionJob = async { readSavedSessionFromDisk() }
+                val activePluginJob = async { loadSinglePluginById(activeIdAtStart) }
+                FastStartupSnapshot(
+                    homeSnapshot = homeSnapJob.await(),
+                    savedSession = sessionJob.await(),
+                    activePlugin = activePluginJob.await()
+                )
+            }
+            fastSnap.homeSnapshot?.let { applyHomeSnapshot(it) }
+            fastSnap.activePlugin?.let { (src, origin) ->
+                attachPluginCallbacks(src)
+                _pluginSources.value = listOf(src)
+                if (origin != null) {
+                    _pluginOrigins.value = _pluginOrigins.value + (src.manifest.id to origin)
+                }
+            }
+            if (fastSnap.savedSession != null && fastSnap.savedSession.queue.isNotEmpty()) {
+                player.restoreSession(fastSnap.savedSession, fetchLyricsImmediately = false)
+            }
+            if (fastSnap.activePlugin != null || activeIdAtStart == LocalMusicSource.SOURCE_ID) {
+                requestRefreshActiveSource()
+            }
+
+            // 后台低优先级补齐其余插件与本地曲库（不释放已挂载的活跃插件实例）
+            launch(Dispatchers.IO) {
                 localSource.rescan()
-                val session = readSavedSessionFromDisk()
-                StartupSnapshot(loadRes.first, loadRes.second, loadRes.third, session)
+                val alreadyLoadedId = fastSnap.activePlugin?.first?.manifest?.id
+                val loadRes = loadPluginFoldersFromDisk(skipPluginIds = setOfNotNull(alreadyLoadedId))
+                val mergedSources = buildList {
+                    fastSnap.activePlugin?.first?.let { add(it) }
+                    addAll(loadRes.first)
+                }.sortedBy { it.pluginDir.name }
+                val mergedOrigins = LinkedHashMap<String, PluginOrigin>()
+                fastSnap.activePlugin?.let { (s, o) -> if (o != null) mergedOrigins[s.manifest.id] = o }
+                mergedOrigins.putAll(loadRes.second)
+
+                withContext(Dispatchers.Main.immediate) {
+                    val prevActiveId = _activeSourceId.value
+                    _pluginSources.value = mergedSources
+                    _pluginOrigins.value = mergedOrigins
+                    _pluginLoadFailures.value = loadRes.third
+                    val curId = _activeSourceId.value
+                    if (sourceForId(curId) == null || !isSourceEnabled(curId)) {
+                        val firstEnabled = mergedSources.firstOrNull { isSourceEnabled(it.manifest.id) }?.manifest?.id
+                            ?: LocalMusicSource.SOURCE_ID
+                        _activeSourceId.value = firstEnabled
+                    }
+                    if (_activeSourceId.value != prevActiveId || fastSnap.activePlugin == null) {
+                        clearSourceData()
+                        readHomeSnapshotFromDisk(_activeSourceId.value)?.let { applyHomeSnapshot(it) }
+                        requestRefreshActiveSource()
+                    }
+                }
+
+                // 延迟 1.5s 再刷新各插件账号态与恢复曲目歌词，避免与首屏 home() 争抢 QuickJS 线程
+                delay(1_500L)
+                val map = LinkedHashMap<String, Account>()
+                val ordered = mergedSources.sortedByDescending { it.manifest.id == _activeSourceId.value }
+                for (p in ordered) {
+                    if (!p.can("account")) continue
+                    runCatching { p.account() }.getOrNull()?.let { map[p.manifest.id] = it }
+                }
+                _accountsBySource.value = map
+                player.refreshCurrentTrackLyricsIfNeeded()
             }
-            applyLoadedPlugins(loaded, origins, failures)
-            if (savedSession != null && savedSession.queue.isNotEmpty()) {
-                player.restoreSession(savedSession)
-            }
-            requestRefreshActiveSource()
         }
     }
 
-    private data class StartupSnapshot(
-        val loaded: List<QuickJSPluginSource>,
-        val origins: Map<String, PluginOrigin>,
-        val failures: List<PluginLoadFailure>,
-        val savedSession: SavedPlaybackSession?
+    private data class FastStartupSnapshot(
+        val homeSnapshot: HomeSnapshot?,
+        val savedSession: SavedPlaybackSession?,
+        val activePlugin: Pair<QuickJSPluginSource, PluginOrigin?>?
     )
+
+    @Serializable
+    internal data class HomeSnapshot(
+        val sourceId: String = "",
+        val homeBrowse: Browse? = null,
+        val recentTracks: List<Track> = emptyList(),
+        val myPlaylists: List<Playlist> = emptyList(),
+        val savedPlaylists: List<Playlist> = emptyList(),
+        val savedAlbums: List<Album> = emptyList(),
+        val stations: List<Station> = emptyList(),
+        val shows: List<Show> = emptyList(),
+        val savedAtMs: Long = 0L
+    )
+
+    private fun homeSnapshotFile(sourceId: String): File {
+        val safe = sourceId.ifBlank { LocalMusicSource.SOURCE_ID }.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        return File(baseDataDir, "home-cache-$safe.json")
+    }
+
+    internal fun readHomeSnapshotFromDisk(sourceId: String): HomeSnapshot? = runCatching {
+        val f = homeSnapshotFile(sourceId)
+        if (!f.isFile || f.length() == 0L) return null
+        val snap = json.decodeFromString<HomeSnapshot>(f.readText(Charsets.UTF_8))
+        snap.takeIf { it.homeBrowse != null || it.recentTracks.isNotEmpty() || it.myPlaylists.isNotEmpty() }
+    }.getOrNull()
+
+    private fun saveHomeSnapshotToDisk(sourceId: String) {
+        val snap = HomeSnapshot(
+            sourceId = sourceId,
+            homeBrowse = _homeBrowse.value,
+            recentTracks = _recentTracks.value.take(40),
+            myPlaylists = _myPlaylists.value.take(40),
+            savedPlaylists = _savedPlaylists.value.take(40),
+            savedAlbums = _savedAlbums.value.take(40),
+            stations = _stations.value.take(40),
+            shows = _shows.value.take(40),
+            savedAtMs = System.currentTimeMillis()
+        )
+        if (snap.homeBrowse == null && snap.recentTracks.isEmpty() && snap.myPlaylists.isEmpty()) return
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val target = homeSnapshotFile(sourceId)
+                target.parentFile?.mkdirs()
+                val tmp = File(target.parentFile, "${target.name}.tmp")
+                tmp.writeText(json.encodeToString(snap), Charsets.UTF_8)
+                tmp.renameTo(target)
+            }
+        }
+    }
+
+    private fun applyHomeSnapshot(snap: HomeSnapshot) {
+        _homeBrowse.value = snap.homeBrowse
+        _recentTracks.value = snap.recentTracks
+        _myPlaylists.value = snap.myPlaylists
+        _savedPlaylists.value = snap.savedPlaylists
+        _savedAlbums.value = snap.savedAlbums
+        _stations.value = snap.stations
+        _shows.value = snap.shows
+        _homeError.value = null
+        _isLoadingHome.value = false
+    }
+
+    private fun attachPluginCallbacks(src: QuickJSPluginSource) {
+        val pid = src.manifest.id
+        src.onSignInPrompt = { prompt ->
+            if (_signInTargetSourceId.value == pid || _signInTargetSourceId.value == null) {
+                _signInTargetSourceId.value = pid
+                _signInPrompt.value = prompt
+            }
+        }
+        src.onOpenURL = { url ->
+            if (_signInTargetSourceId.value == pid || _signInTargetSourceId.value == null) {
+                _signInTargetSourceId.value = pid
+                _activeExternalAuthUrl.value = url
+            }
+        }
+        src.onWebSignIn = { req -> awaitWebSignInFromCompanion(req) }
+    }
+
+    private fun loadSinglePluginById(targetId: String): Pair<QuickJSPluginSource, PluginOrigin?>? {
+        if (targetId.isBlank() || targetId == LocalMusicSource.SOURCE_ID) return null
+        val folders = pluginsDir.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }.orEmpty()
+        // 优先匹配与 targetId 同名的目录（绝大多数情况 1 次命中）
+        val direct = folders.firstOrNull { it.name == targetId }
+        val candidates = if (direct != null) listOf(direct) else folders.filter { f ->
+            val mf = File(f, "plugin.json")
+            mf.isFile && runCatching { mf.readText(Charsets.UTF_8).contains("\"$targetId\"") }.getOrDefault(false)
+        }
+        for (folder in candidates) {
+            runCatching {
+                val src = QuickJSPluginSource(folder, pluginDataDir)
+                if (src.manifest.id == targetId) {
+                    val originFile = File(folder, ".origin.json")
+                    val origin = if (originFile.isFile) {
+                        runCatching { json.decodeFromString<PluginOrigin>(originFile.readText(Charsets.UTF_8)) }.getOrNull()
+                    } else null
+                    return src to origin
+                } else {
+                    src.dispose()
+                }
+            }
+        }
+        return null
+    }
 
     private fun loadSettings(): AppSettings = runCatching {
         if (settingsFile.isFile) json.decodeFromString<AppSettings>(settingsFile.readText(Charsets.UTF_8))
@@ -313,7 +477,9 @@ class AppState(
         clearPageCaches()
     }
 
-    private fun loadPluginFoldersFromDisk(): Triple<List<QuickJSPluginSource>, Map<String, PluginOrigin>, List<PluginLoadFailure>> {
+    private fun loadPluginFoldersFromDisk(
+        skipPluginIds: Set<String> = emptySet()
+    ): Triple<List<QuickJSPluginSource>, Map<String, PluginOrigin>, List<PluginLoadFailure>> {
         val loaded = mutableListOf<QuickJSPluginSource>()
         val origins = LinkedHashMap<String, PluginOrigin>()
         val failures = mutableListOf<PluginLoadFailure>()
@@ -322,22 +488,14 @@ class AppState(
             ?.filter { it.isDirectory && !it.name.startsWith(".") }
             ?.sortedBy { it.name }
             ?.forEach { folder ->
+                if (skipPluginIds.isNotEmpty() && folder.name in skipPluginIds) return@forEach
                 try {
                     val src = QuickJSPluginSource(folder, pluginDataDir)
-                    val pid = src.manifest.id
-                    src.onSignInPrompt = { prompt ->
-                        if (_signInTargetSourceId.value == pid || _signInTargetSourceId.value == null) {
-                            _signInTargetSourceId.value = pid
-                            _signInPrompt.value = prompt
-                        }
+                    if (src.manifest.id in skipPluginIds) {
+                        src.dispose()
+                        return@forEach
                     }
-                    src.onOpenURL = { url ->
-                        if (_signInTargetSourceId.value == pid || _signInTargetSourceId.value == null) {
-                            _signInTargetSourceId.value = pid
-                            _activeExternalAuthUrl.value = url
-                        }
-                    }
-                    src.onWebSignIn = { req -> awaitWebSignInFromCompanion(req) }
+                    attachPluginCallbacks(src)
                     loaded.add(src)
                     val originFile = File(folder, ".origin.json")
                     if (originFile.isFile) {
@@ -404,9 +562,11 @@ class AppState(
     override fun switchSource(sourceId: String): Boolean {
         val src = sourceForId(sourceId) ?: return false
         if (!isSourceEnabled(sourceId)) return false
-        _activeSourceId.value = src.info().id
-        updateSettings { it.copy(source = src.info().id) }
+        val newId = src.info().id
+        _activeSourceId.value = newId
+        updateSettings { it.copy(source = newId) }
         clearSourceData()
+        readHomeSnapshotFromDisk(newId)?.let { applyHomeSnapshot(it) }
         requestRefreshActiveSource()
         return true
     }
@@ -443,25 +603,53 @@ class AppState(
         val src = sourceForId(expectedSourceId) ?: localSource
         fun isStale(): Boolean = gen != refreshGen || _activeSourceId.value != expectedSourceId
 
-        _isLoadingHome.value = true
+        val hasWarmSnapshot = _homeBrowse.value != null || _recentTracks.value.isNotEmpty() || _myPlaylists.value.isNotEmpty()
+        if (!hasWarmSnapshot) {
+            _isLoadingHome.value = true
+        }
         _homeError.value = null
         try {
-            coroutineScope {
-                launch {
-                    try {
-                        val browse = if (src.can("home")) src.home() else null
-                        if (!isStale()) _homeBrowse.value = browse
-                    } catch (e: Exception) {
-                        if (!isStale()) _homeError.value = e.message ?: I18n.t("Nothing here yet")
-                    } finally {
-                        if (!isStale()) _isLoadingHome.value = false
+            // 阶段 A：首页主内容独占 QuickJS 通道，避免 8 个接口同时踩踏堵死首屏 home()
+            var loadedRecentInStageA = false
+            if (src.can("home")) {
+                try {
+                    val browse = src.home()
+                    if (!isStale()) {
+                        _homeBrowse.value = browse
+                        _isLoadingHome.value = false
+                        saveHomeSnapshotToDisk(expectedSourceId)
+                    }
+                } catch (e: Exception) {
+                    if (!isStale()) {
+                        if (!hasWarmSnapshot) {
+                            _homeError.value = e.message ?: I18n.t("Nothing here yet")
+                        }
+                        _isLoadingHome.value = false
                     }
                 }
-                if (src.can("recent")) launch {
-                    val rec = runCatching { src.recent() }.getOrDefault(emptyList())
-                    if (!isStale()) _recentTracks.value = rec
-                } else {
-                    if (!isStale()) _recentTracks.value = emptyList()
+            } else if (src.can("recent")) {
+                loadedRecentInStageA = true
+                val rec = runCatching { src.recent() }.getOrDefault(emptyList())
+                if (!isStale()) {
+                    _recentTracks.value = rec
+                    _isLoadingHome.value = false
+                    saveHomeSnapshotToDisk(expectedSourceId)
+                }
+            } else {
+                if (!isStale()) _isLoadingHome.value = false
+            }
+
+            if (isStale()) return
+
+            // 阶段 B：首屏就绪后并发补齐次要音乐库与发现区数据
+            coroutineScope {
+                if (!loadedRecentInStageA) {
+                    if (src.can("recent")) launch {
+                        val rec = runCatching { src.recent() }.getOrDefault(emptyList())
+                        if (!isStale()) _recentTracks.value = rec
+                    } else if (!hasWarmSnapshot) {
+                        if (!isStale()) _recentTracks.value = emptyList()
+                    }
                 }
                 if (src.can("liked")) launch {
                     val liked = runCatching { src.liked(0).tracks.orEmpty() }.getOrDefault(emptyList())
@@ -473,43 +661,48 @@ class AppState(
                             _likedMap.value = merged
                         }
                     }
-                } else {
+                } else if (!hasWarmSnapshot) {
                     if (!isStale()) _likedTracks.value = emptyList()
                 }
                 if (src.can("playlists")) launch {
                     val pls = runCatching { src.playlists() }.getOrDefault(emptyList())
                     if (!isStale()) _myPlaylists.value = pls
-                } else {
+                } else if (!hasWarmSnapshot) {
                     if (!isStale()) _myPlaylists.value = emptyList()
                 }
                 if (src.can("savedPlaylists")) launch {
                     val spls = runCatching { src.savedPlaylists() }.getOrDefault(emptyList())
                     if (!isStale()) _savedPlaylists.value = spls
-                } else {
+                } else if (!hasWarmSnapshot) {
                     if (!isStale()) _savedPlaylists.value = emptyList()
                 }
                 if (src.can("savedAlbums")) launch {
                     val albs = runCatching { src.savedAlbums(0).albums.orEmpty() }.getOrDefault(emptyList())
                     if (!isStale()) _savedAlbums.value = albs
-                } else {
+                } else if (!hasWarmSnapshot) {
                     if (!isStale()) _savedAlbums.value = emptyList()
                 }
                 if (src.can("stations")) launch {
                     val sts = runCatching { src.stations() }.getOrDefault(emptyList())
                     if (!isStale()) _stations.value = sts
-                } else {
+                } else if (!hasWarmSnapshot) {
                     if (!isStale()) _stations.value = emptyList()
                 }
                 if (src.can("shows")) launch {
                     val shs = runCatching { src.shows() }.getOrDefault(emptyList())
                     if (!isStale()) _shows.value = shs
-                } else {
+                } else if (!hasWarmSnapshot) {
                     if (!isStale()) _shows.value = emptyList()
                 }
             }
+            if (!isStale()) {
+                saveHomeSnapshotToDisk(expectedSourceId)
+            }
         } catch (e: Exception) {
             if (!isStale()) {
-                _homeError.value = e.message ?: I18n.t("Nothing here yet")
+                if (!hasWarmSnapshot) {
+                    _homeError.value = e.message ?: I18n.t("Nothing here yet")
+                }
                 _isLoadingHome.value = false
             }
         }

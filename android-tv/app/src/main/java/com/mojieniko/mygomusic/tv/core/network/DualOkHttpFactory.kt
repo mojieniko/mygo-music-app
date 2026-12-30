@@ -32,7 +32,6 @@ object DualOkHttpFactory {
 
     fun init(context: Context) {
         appContext = context.applicationContext
-        installConscryptIfAvailable()
     }
 
     /**
@@ -80,6 +79,7 @@ object DualOkHttpFactory {
     }
 
     val externalHttpClient: OkHttpClient by lazy {
+        installConscryptIfAvailable()
         OkHttpClient.Builder()
             .proxySelector(systemAwareProxySelector)
             .connectTimeout(15, TimeUnit.SECONDS)
@@ -91,6 +91,7 @@ object DualOkHttpFactory {
     }
 
     val externalFollowRedirectClient: OkHttpClient by lazy {
+        installConscryptIfAvailable()
         OkHttpClient.Builder()
             .proxySelector(systemAwareProxySelector)
             .connectTimeout(12, TimeUnit.SECONDS)
@@ -107,6 +108,7 @@ object DualOkHttpFactory {
      * 跨域强制剥离 Cookie / Authorization / Proxy-Authorization 防止凭据泄露。
      */
     val audioStreamHttpClient: OkHttpClient by lazy {
+        installConscryptIfAvailable()
         OkHttpClient.Builder()
             .proxySelector(systemAwareProxySelector)
             .connectTimeout(12, TimeUnit.SECONDS)

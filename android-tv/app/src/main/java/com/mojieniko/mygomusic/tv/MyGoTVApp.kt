@@ -11,6 +11,7 @@ import com.mojieniko.mygomusic.tv.core.state.AppState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -62,6 +63,11 @@ class MyGoTVApp : Application() {
         nsdService = TVCompanionNsdService(this)
         companionServer = TVCompanionServer(appState, nsdService)
         appScope.launch {
+            DualOkHttpFactory.installConscryptIfAvailable()
+        }
+        appScope.launch {
+            // 延后拉起伴侣局域网服务与 mDNS 注册，让冷启动首帧与首页加载零竞争
+            delay(1_500L)
             companionServer.start(preferredPort = 8790)
         }
     }

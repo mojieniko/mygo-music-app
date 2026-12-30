@@ -953,7 +953,7 @@ class PlayerEngine(
         )
     }
 
-    fun restoreSession(session: SavedPlaybackSession) {
+    fun restoreSession(session: SavedPlaybackSession, fetchLyricsImmediately: Boolean = true) {
         if (session.queue.isEmpty()) return
         _queue.value = session.queue
         _shuffle.value = session.shuffle
@@ -963,7 +963,7 @@ class PlayerEngine(
         _currentOrderIndex.value = orderIdx
         val qIdx = _order.value.getOrNull(orderIdx) ?: return
         val track = _queue.value.getOrNull(qIdx) ?: return
-        // 延迟加载：冷启动只恢复元数据与歌词，用户点击播放时才向插件请求最新流地址并初始化播放器
+        // 延迟加载：冷启动只恢复元数据，避免与首页请求抢占 QuickJS 单线程
         _currentTrack.value = track
         _currentStream.value = null
         _errorMessage.value = null
@@ -976,17 +976,25 @@ class PlayerEngine(
         pendingRestoreSeekSec = safePos
         _lyrics.value = emptyList()
         _lyricsLoaded.value = false
+        if (fetchLyricsImmediately) {
+            refreshCurrentTrackLyricsIfNeeded()
+        }
+    }
+
+    fun refreshCurrentTrackLyricsIfNeeded() {
+        val track = _currentTrack.value ?: return
+        if (_lyricsLoaded.value) return
         val source = sourceResolver(track.source)
-        if (source != null) {
-            scope.launch {
-                val raw = runCatching { source.lyrics(track.id) }.getOrNull()
-                if (_currentTrack.value?.compositeKey == track.compositeKey) {
-                    _lyrics.value = LyricsEngine.fromSource(raw)
-                    _lyricsLoaded.value = true
-                }
-            }
-        } else {
+        if (source == null) {
             _lyricsLoaded.value = true
+            return
+        }
+        scope.launch {
+            val raw = runCatching { source.lyrics(track.id) }.getOrNull()
+            if (_currentTrack.value?.compositeKey == track.compositeKey) {
+                _lyrics.value = LyricsEngine.fromSource(raw)
+                _lyricsLoaded.value = true
+            }
         }
     }
 

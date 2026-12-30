@@ -398,7 +398,8 @@ fun TVMetadataLinkPill(
             fontSize = if (compact) 10.sp else 12.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
         )
         Icon(
             TVIcons.ChevronRight,

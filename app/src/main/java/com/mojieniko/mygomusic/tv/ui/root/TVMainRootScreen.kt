@@ -31,6 +31,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +76,7 @@ import com.mojieniko.mygomusic.tv.ui.settings.SettingsScreen
 import com.mojieniko.mygomusic.tv.ui.theme.LocalReducedEffects
 import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
 import com.mojieniko.mygomusic.tv.ui.theme.TVIcons
+import kotlinx.coroutines.delay
 
 enum class RootTab(val labelKey: String, val icon: ImageVector) {
     HOME("Home", TVIcons.HouseFill),
@@ -105,6 +107,17 @@ fun TVMainRootScreen(
     val homeHeroPlayFocus = remember { FocusRequester() }
     var homeHeroMounted by remember { mutableStateOf(false) }
     var hadDetail by remember { mutableStateOf(false) }
+    var focusNowPlayingPlayTrigger by remember { mutableIntStateOf(0) }
+    var suppressNextDetailReturnFocus by remember { mutableStateOf(false) }
+
+    val openNowPlayingFromPlayback: () -> Unit = {
+        if (backStack.isNotEmpty()) {
+            suppressNextDetailReturnFocus = true
+            backStack.clear()
+        }
+        selectedTab = RootTab.NOW_PLAYING
+        focusNowPlayingPlayTrigger++
+    }
 
     // 冷启动首帧自动将焦点授予顶栏「首页」，避免用户第一下方向键被吞
     LaunchedEffect(Unit) {
@@ -139,13 +152,26 @@ fun TVMainRootScreen(
         onKeepScreenOnChanged(keepOn)
     }
 
-    // 详情页全部弹出返回顶层时，把焦点稳妥归还到当前顶部 Tab
+    // 详情页全部弹出返回顶层时，把焦点稳妥归还到当前顶部 Tab（点播自动切入播放页时除外）
     val hasDetail = backStack.isNotEmpty()
     LaunchedEffect(hasDetail) {
-        if (hadDetail && !hasDetail && !(selectedTab == RootTab.NOW_PLAYING && (nowPlayingPane == NowPlayingPane.STAGE || nowPlayingImmersive))) {
-            runCatching { tabFocusRequesters[selectedTab]?.requestFocus() }
+        if (hadDetail && !hasDetail) {
+            if (suppressNextDetailReturnFocus) {
+                suppressNextDetailReturnFocus = false
+            } else if (!(selectedTab == RootTab.NOW_PLAYING && (nowPlayingPane == NowPlayingPane.STAGE || nowPlayingImmersive))) {
+                runCatching { tabFocusRequesters[selectedTab]?.requestFocus() }
+            }
         }
         hadDetail = hasDetail
+    }
+
+    LaunchedEffect(focusNowPlayingPlayTrigger) {
+        if (focusNowPlayingPlayTrigger > 0) {
+            delay(60L)
+            if (selectedTab == RootTab.NOW_PLAYING && backStack.isEmpty() && nowPlayingPane != NowPlayingPane.STAGE) {
+                runCatching { nowPlayingPrimaryFocus.requestFocus() }
+            }
+        }
     }
 
     // 完整 TV 返回键状态机：详情 -> 上一页；全屏沉浸 -> 退沉浸；律动 -> 封面；非首页 -> 首页；首页 2 秒内双按退出
@@ -247,7 +273,7 @@ fun TVMainRootScreen(
                             appState = appState,
                             onBack = { backStack.removeAt(backStack.lastIndex) },
                             onNavigate = { backStack.add(it) },
-                            onOpenNowPlaying = { backStack.clear(); selectedTab = RootTab.NOW_PLAYING }
+                            onOpenNowPlaying = openNowPlayingFromPlayback
                         )
                         is TVRoute.AlbumDetail -> AlbumDetailScreen(
                             album = topRoute.album,
@@ -255,21 +281,21 @@ fun TVMainRootScreen(
                             appState = appState,
                             onBack = { backStack.removeAt(backStack.lastIndex) },
                             onNavigate = { backStack.add(it) },
-                            onOpenNowPlaying = { backStack.clear(); selectedTab = RootTab.NOW_PLAYING }
+                            onOpenNowPlaying = openNowPlayingFromPlayback
                         )
                         is TVRoute.PlaylistDetail -> PlaylistDetailScreen(
                             playlist = topRoute.playlist,
                             appState = appState,
                             onBack = { backStack.removeAt(backStack.lastIndex) },
                             onNavigate = { backStack.add(it) },
-                            onOpenNowPlaying = { backStack.clear(); selectedTab = RootTab.NOW_PLAYING }
+                            onOpenNowPlaying = openNowPlayingFromPlayback
                         )
                         is TVRoute.ShowDetail -> ShowDetailScreen(
                             show = topRoute.show,
                             appState = appState,
                             onBack = { backStack.removeAt(backStack.lastIndex) },
                             onNavigate = { backStack.add(it) },
-                            onOpenNowPlaying = { backStack.clear(); selectedTab = RootTab.NOW_PLAYING }
+                            onOpenNowPlaying = openNowPlayingFromPlayback
                         )
                         is TVRoute.SectionTracks -> SectionTracksScreen(
                             title = topRoute.title,
@@ -279,7 +305,7 @@ fun TVMainRootScreen(
                             appState = appState,
                             onBack = { backStack.removeAt(backStack.lastIndex) },
                             onNavigate = { backStack.add(it) },
-                            onOpenNowPlaying = { backStack.clear(); selectedTab = RootTab.NOW_PLAYING }
+                            onOpenNowPlaying = openNowPlayingFromPlayback
                         )
                         is TVRoute.BrowsePage -> BrowsePageDetailScreen(
                             pageId = topRoute.page,
@@ -287,7 +313,7 @@ fun TVMainRootScreen(
                             appState = appState,
                             onBack = { backStack.removeAt(backStack.lastIndex) },
                             onNavigate = { backStack.add(it) },
-                            onOpenNowPlaying = { backStack.clear(); selectedTab = RootTab.NOW_PLAYING }
+                            onOpenNowPlaying = openNowPlayingFromPlayback
                         )
                     }
                 } else {
@@ -297,14 +323,14 @@ fun TVMainRootScreen(
                             heroPlayFocus = homeHeroPlayFocus,
                             onHeroMounted = { homeHeroMounted = it },
                             onNavigate = { backStack.add(it) },
-                            onOpenNowPlaying = { selectedTab = RootTab.NOW_PLAYING }
+                            onOpenNowPlaying = openNowPlayingFromPlayback
                         )
-                        RootTab.SEARCH -> SearchScreen(appState, onNavigate = { backStack.add(it) }, onOpenNowPlaying = { selectedTab = RootTab.NOW_PLAYING })
+                        RootTab.SEARCH -> SearchScreen(appState, onNavigate = { backStack.add(it) }, onOpenNowPlaying = openNowPlayingFromPlayback)
                         RootTab.LIBRARY -> LibraryScreen(
                             appState = appState,
                             sidebarFocus = librarySidebarFocus,
                             onNavigate = { backStack.add(it) },
-                            onOpenNowPlaying = { selectedTab = RootTab.NOW_PLAYING }
+                            onOpenNowPlaying = openNowPlayingFromPlayback
                         )
                         RootTab.NOW_PLAYING -> NowPlayingScreen(
                             appState = appState,

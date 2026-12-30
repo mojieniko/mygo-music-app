@@ -177,4 +177,106 @@ final class IOSHIGAndArtworkSyncTests: XCTestCase {
         XCTAssertEqual(I18n.t("Save Playlist"), "收藏歌单")
         XCTAssertEqual(I18n.t("Back to Manual Input"), "返回手动输入")
     }
+
+    func testI18nEnglishNoPlaceholderLeakAndChineseMissingKeysCovered() {
+        I18n.setLanguage(.english)
+        defer { I18n.setLanguage(.system) }
+        let placeholderKeys = [
+            "Stage Sparks Description",
+            "Gapless Playback Description",
+            "Clear Audio Cache Description",
+            "Language Description",
+            "Companion Step 1",
+            "Companion Step 2",
+            "Companion Step 3",
+            "Seek Hint",
+            "Hero Empty Subtitle",
+            "Remove plugin confirmation message %s",
+            "Sign out confirmation message %s",
+            "Clear queue confirmation message",
+            "Clear audio cache confirmation message %s",
+            "Clear search history confirmation message",
+            "Sync to Apple TV Subtitle",
+            "Sync Installed Plugins Subtitle",
+            "Sync Accounts & Plugin Settings Subtitle",
+            "Sync Playback Preferences Subtitle",
+            "Handoff Now Playing Queue Subtitle",
+            "TV Companion Sync Tip",
+            "GitHub rate limit hint"
+        ]
+        for key in placeholderKeys {
+            let value = I18n.t(key)
+            XCTAssertNotEqual(value, key, "英文模式不应直接返回占位符 Key: \(key)")
+            XCTAssertFalse(value.lowercased().contains("confirmation message"))
+        }
+
+        I18n.setLanguage(.chinese)
+        let chineseKeys = [
+            "Save Album", "Playback progress", "latest", "Asks for no network",
+            "Signed in to %s", "Help", "Finish signing in in your browser",
+            "Scan", "Switch", "Signed in as", "No editable playlists",
+            "%d tracks", "Recenter", "Open Sign-In Link in Browser"
+        ]
+        for key in chineseKeys {
+            XCTAssertNotEqual(I18n.t(key), key, "中文模式缺少翻译: \(key)")
+        }
+    }
+
+    func testFLACStreamInfoHeaderDetects24BitHiRes() throws {
+        // 构造最小合法 42 字节 FLAC STREAMINFO（48000 Hz, 24-bit）
+        var bytes = [UInt8](repeating: 0, count: 42)
+        bytes[0] = 0x66; bytes[1] = 0x4C; bytes[2] = 0x61; bytes[3] = 0x43 // "fLaC"
+        bytes[4] = 0x80 // last metadata block + type 0 (STREAMINFO)
+        bytes[5] = 0x00; bytes[6] = 0x00; bytes[7] = 34 // block length = 34
+        let sampleRate = 48_000
+        let bpsMinus1 = 23 // 24-bit
+        bytes[18] = UInt8((sampleRate >> 12) & 0xFF)
+        bytes[19] = UInt8((sampleRate >> 4) & 0xFF)
+        bytes[20] = UInt8(((sampleRate & 0x0F) << 4) | (1 << 1) | ((bpsMinus1 >> 4) & 0x01))
+        bytes[21] = UInt8((bpsMinus1 & 0x0F) << 4)
+
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("test-hires-\(UUID().uuidString).flac")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        try Data(bytes).write(to: tmp)
+
+        let parsed = PlayerEngine.parseFLACStreamInfo(from: tmp)
+        XCTAssertEqual(parsed?.sampleRate, 48_000)
+        XCTAssertEqual(parsed?.bitDepth, 24)
+    }
+
+    func testLyricsFromSourceMergesTranslationLRC() {
+        let raw = RawLyrics(
+            translation: "[00:01.00]你好世界\n[00:05.00]再次相遇",
+            lines: [
+                RawLyricLine(
+                    start: 1000,
+                    end: 3500,
+                    text: "Hello world",
+                    words: [
+                        RawLyricWord(start: 1000, end: 2000, text: "Hello "),
+                        RawLyricWord(start: 2000, end: 3500, text: "world")
+                    ]
+                ),
+                RawLyricLine(start: 5000, end: 7500, text: "Meet again")
+            ]
+        )
+        let lines = LyricsEngine.fromSource(raw)
+        XCTAssertEqual(lines.count, 2)
+        XCTAssertEqual(lines[0].translation, "你好世界")
+        XCTAssertEqual(lines[1].translation, "再次相遇")
+    }
+
+    func testAudioDiskCacheDeletesOrphanFilesDuringEviction() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("orphan-cache-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let orphan = dir.appendingPathComponent("stale-orphan.mp3")
+        try Data(repeating: 0xAA, count: 4096).write(to: orphan)
+
+        let cache = AudioDiskCache(cacheDir: dir)
+        cache.limitMB = 1
+        cache.evictIfNeeded()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: orphan.path))
+    }
 }

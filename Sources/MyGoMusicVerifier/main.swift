@@ -27,35 +27,35 @@ private func assertTrue(_ cond: Bool, _ message: String = "", file: String = #fi
 struct MyGoMusicVerifier {
     static func main() async {
         do {
-            print("▶ [1/9] 验证 LyricsEngine（LRC多时间戳解析、翻译对齐、逐字均摊、演职员表与间奏检测）...")
+            print("▶ [1/10] 验证 LyricsEngine（LRC多时间戳解析、翻译对齐、逐字均摊、演职员表与间奏检测）...")
             try verifyLyricsEngine()
             print("  ✓ LyricsEngine 通过")
 
-            print("▶ [2/9] 验证 JavaScriptCore 插件引擎（基础夹具 + B 站/网易云多文件 TS、AbortController、setTimeout、getSetCookie、minAppVersion）...")
+            print("▶ [2/10] 验证 JavaScriptCore 插件引擎（基础夹具 + B 站/网易云多文件 TS、AbortController、setTimeout、getSetCookie、minAppVersion）...")
             try await verifyPluginRuntime()
             print("  ✓ JavaScriptCore 插件引擎与生态适配 通过")
 
-            print("▶ [3/9] 验证 PluginCrypto（MD5、AES-128-ECB）、网络权限通配符与 Go 风格宽容模型解码...")
+            print("▶ [3/10] 验证 PluginCrypto（MD5、AES-128-ECB）、网络权限通配符与 Go 风格宽容模型解码...")
             try verifyPluginCryptoAndModels()
             print("  ✓ PluginCrypto、权限检查与宽容解码 通过")
 
-            print("▶ [4/9] 验证 PluginInstaller（流式 ZIP Deflate/__MACOSX 解压/仓库解析）与 LocalMusicSource（GB18030/.ogg过滤）...")
+            print("▶ [4/10] 验证 PluginInstaller（流式 ZIP Deflate/__MACOSX 解压/仓库解析）与 LocalMusicSource（GB18030/.ogg过滤）...")
             try await verifyInstallerAndLocalSource()
             print("  ✓ PluginInstaller 与 LocalMusicSource 通过")
 
-            print("▶ [5/9] 验证 StageMath Folia 律动舞台物理与分行算法（流光、云阶、倾诉、火花）...")
+            print("▶ [5/10] 验证 StageMath Folia 律动舞台物理与分行算法（流光、云阶、倾诉、火花）...")
             try verifyStageMath()
             print("  ✓ StageMath 律动舞台算法 通过")
 
-            print("▶ [6/9] 验证 AudioDiskCache（limitMB=0 禁用、LRU 磁盘容量淘汰与清空）...")
+            print("▶ [6/10] 验证 AudioDiskCache（limitMB=0 禁用、LRU 磁盘容量淘汰与清空）...")
             try verifyAudioDiskCacheLRU()
             print("  ✓ AudioDiskCache LRU 缓存淘汰 通过")
 
-            print("▶ [7/9] 验证 AudioStreamProxy 音频格式 UTType 识别（.m4s/mp4/flac/mp3）...")
+            print("▶ [7/10] 验证 AudioStreamProxy 音频格式 UTType 识别（.m4s/mp4/flac/mp3）...")
             try verifyStreamUTTypeMapping()
             print("  ✓ AudioStreamProxy 音频格式识别 通过")
 
-            print("▶ [8/9] 验证 SourceInfo 自定义导航标题与图标扩展...")
+            print("▶ [8/10] 验证 SourceInfo 自定义导航标题与图标扩展...")
             try verifySourceNavigationCustomization()
             print("  ✓ SourceInfo 自定义导航扩展 通过")
 

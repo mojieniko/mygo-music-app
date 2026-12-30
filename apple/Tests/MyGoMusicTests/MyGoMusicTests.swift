@@ -3781,7 +3781,7 @@ final class MyGoMusicTests: XCTestCase {
             AppIconPreset.currentPreset(forAlternateIconName: "AppIcon", bundlePrimaryIconName: "AppIconAppleMusic"),
             .primary
         )
-        XCTAssertEqual(JSPluginSource.appVersion, "0.1.24.11")
+        XCTAssertEqual(JSPluginSource.appVersion, "0.1.24.12")
     }
 
     func testLocalSourceSharedDocumentsScanAndInboxExclusion() async throws {

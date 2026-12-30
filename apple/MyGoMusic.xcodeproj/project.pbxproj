@@ -340,7 +340,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.24.11;
+				MARKETING_VERSION = 0.1.24.12;
 				PRODUCT_BUNDLE_IDENTIFIER = com.egoist.mygomusic.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -364,7 +364,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.24.11;
+				MARKETING_VERSION = 0.1.24.12;
 				PRODUCT_BUNDLE_IDENTIFIER = com.egoist.mygomusic.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -387,7 +387,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.24.11;
+				MARKETING_VERSION = 0.1.24.12;
 				PRODUCT_BUNDLE_IDENTIFIER = com.egoist.mygomusic.tvos;
 				PRODUCT_NAME = MyGoMusicTV;
 				SDKROOT = appletvos;
@@ -410,7 +410,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.24.11;
+				MARKETING_VERSION = 0.1.24.12;
 				PRODUCT_BUNDLE_IDENTIFIER = com.egoist.mygomusic.tvos;
 				PRODUCT_NAME = MyGoMusicTV;
 				SDKROOT = appletvos;
@@ -432,7 +432,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 0.1.24.11;
+				MARKETING_VERSION = 0.1.24.12;
 				PRODUCT_BUNDLE_IDENTIFIER = com.egoist.mygomusic.tvos.topshelf;
 				PRODUCT_MODULE_NAME = MyGoMusicTopShelf;
 				PRODUCT_NAME = MyGoMusicTopShelf;
@@ -456,7 +456,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 0.1.24.11;
+				MARKETING_VERSION = 0.1.24.12;
 				PRODUCT_BUNDLE_IDENTIFIER = com.egoist.mygomusic.tvos.topshelf;
 				PRODUCT_MODULE_NAME = MyGoMusicTopShelf;
 				PRODUCT_NAME = MyGoMusicTopShelf;

@@ -158,14 +158,13 @@ xcrun actool "${SCRIPT_DIR}/AppTV/Assets.xcassets" \
 cp -R "${SCRIPT_DIR}/AppTV/zh-Hans.lproj" "${APP_BUNDLE}/zh-Hans.lproj"
 cp -R "${SCRIPT_DIR}/AppTV/en.lproj" "${APP_BUNDLE}/en.lproj"
 xcrun assetutil --info "${APP_BUNDLE}/Assets.car" > "${BUILD_DIR}/asset-info.json"
-python3 - "${BUILD_DIR}/asset-info.json" "${PRIMARY_BRAND_NAME}" "${ALTERNATE_ICON_NAME}" <<'PY_ASSETS'
+python3 - "${BUILD_DIR}/asset-info.json" "${ALTERNATE_ICON_NAME}" <<'PY_ASSETS'
 import json, sys
 
 with open(sys.argv[1]) as f:
-    names = {entry.get("Name") for entry in json.load(f)}
-required = set(sys.argv[2:])
-present = {n for n in names if isinstance(n, str)}
-missing = [r for r in sorted(required) if not any(r in p for p in present)]
+    names = {str(entry.get("Name")) for entry in json.load(f) if entry.get("Name")}
+required = ["App Icon", "Top Shelf Image Wide", sys.argv[2]]
+missing = [r for r in required if r not in names]
 if missing:
     sys.exit("❌ tvOS 安装包缺少图标资源：" + ", ".join(missing))
 PY_ASSETS

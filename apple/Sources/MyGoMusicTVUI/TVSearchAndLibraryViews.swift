@@ -19,6 +19,14 @@ public struct TVSearchView: View {
         self._showNowPlaying = showNowPlaying
     }
 
+    private var searchHorizontalInset: CGFloat {
+        #if os(tvOS)
+        return 0
+        #else
+        return TVDesign.horizontalInset
+        #endif
+    }
+
     public var body: some View {
         let accent = TVDesign.accentColor(for: app.settings.accentPreset)
         NavigationStack(path: $navPath) {
@@ -47,7 +55,7 @@ public struct TVSearchView: View {
                                 }
                             }
                         }
-                        .padding(.horizontal, TVDesign.horizontalInset)
+                        .padding(.horizontal, searchHorizontalInset)
                         .padding(.top, 18)
                         .tvFocusSection()
 
@@ -55,7 +63,7 @@ public struct TVSearchView: View {
                             // 搜索历史胶囊或优雅空态引导
                             if !app.settings.searchHistory.isEmpty {
                                 VStack(alignment: .leading, spacing: 20) {
-                                    HStack {
+                                    HStack(spacing: 18) {
                                         Text(I18n.t("Recent Searches"))
                                             .font(.system(size: 34, weight: .bold))
                                             .foregroundStyle(.white)
@@ -64,7 +72,7 @@ public struct TVSearchView: View {
                                             showClearHistoryConfirm = true
                                         }
                                     }
-                                    .padding(.horizontal, TVDesign.horizontalInset)
+                                    .padding(.horizontal, searchHorizontalInset)
                                     .tvFocusSection()
 
                                     ScrollView(.horizontal, showsIndicators: false) {
@@ -76,7 +84,7 @@ public struct TVSearchView: View {
                                                 }
                                             }
                                         }
-                                        .padding(.horizontal, TVDesign.horizontalInset)
+                                        .padding(.horizontal, searchHorizontalInset)
                                         .padding(.vertical, 10)
                                     }
                                     .tvUnclippedScroll()
@@ -97,7 +105,7 @@ public struct TVSearchView: View {
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 84)
                                 .tvGlassSurface(cornerRadius: 28, strokeOpacity: 0.14)
-                                .padding(.horizontal, TVDesign.horizontalInset)
+                                .padding(.horizontal, searchHorizontalInset)
                             }
                         } else {
                             // 实时建议胶囊
@@ -111,7 +119,7 @@ public struct TVSearchView: View {
                                             }
                                         }
                                     }
-                                    .padding(.horizontal, TVDesign.horizontalInset)
+                                    .padding(.horizontal, searchHorizontalInset)
                                     .padding(.vertical, 8)
                                 }
                                 .tvUnclippedScroll()
@@ -125,7 +133,7 @@ public struct TVSearchView: View {
                                         .font(.system(size: 26))
                                         .foregroundStyle(.white.opacity(0.7))
                                 }
-                                .padding(.horizontal, TVDesign.horizontalInset)
+                                .padding(.horizontal, searchHorizontalInset)
                             } else {
                                 searchResultsBody
                             }
@@ -172,7 +180,7 @@ public struct TVSearchView: View {
             Text(I18n.t("Nothing found"))
                 .font(.system(size: 30, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.60))
-                .padding(.horizontal, TVDesign.horizontalInset)
+                .padding(.horizontal, searchHorizontalInset)
         } else {
             VStack(alignment: .leading, spacing: 40) {
                 if let tracks = res.tracks, !tracks.isEmpty {
@@ -193,7 +201,7 @@ public struct TVSearchView: View {
                             )
                         }
                     }
-                    .padding(.horizontal, TVDesign.horizontalInset)
+                    .padding(.horizontal, searchHorizontalInset)
                 }
 
                 if let albums = res.albums, !albums.isEmpty {
@@ -207,7 +215,7 @@ public struct TVSearchView: View {
                             }
                         }
                     }
-                    .padding(.horizontal, TVDesign.horizontalInset)
+                    .padding(.horizontal, searchHorizontalInset)
                 }
 
                 if let artists = res.artists, !artists.isEmpty {
@@ -226,7 +234,7 @@ public struct TVSearchView: View {
                             }
                         }
                     }
-                    .padding(.horizontal, TVDesign.horizontalInset)
+                    .padding(.horizontal, searchHorizontalInset)
                 }
 
                 if let playlists = res.playlists, !playlists.isEmpty {
@@ -240,7 +248,7 @@ public struct TVSearchView: View {
                             }
                         }
                     }
-                    .padding(.horizontal, TVDesign.horizontalInset)
+                    .padding(.horizontal, searchHorizontalInset)
                 }
 
                 if let shows = res.shows, !shows.isEmpty {
@@ -254,7 +262,7 @@ public struct TVSearchView: View {
                             }
                         }
                     }
-                    .padding(.horizontal, TVDesign.horizontalInset)
+                    .padding(.horizontal, searchHorizontalInset)
                 }
             }
         }
@@ -342,6 +350,14 @@ public struct TVLibraryView: View {
 
     public init(showNowPlaying: Binding<Bool>) {
         self._showNowPlaying = showNowPlaying
+    }
+
+    private var searchHorizontalInset: CGFloat {
+        #if os(tvOS)
+        return 0
+        #else
+        return TVDesign.horizontalInset
+        #endif
     }
 
     public var body: some View {
@@ -484,7 +500,8 @@ public struct TVLibraryView: View {
                 accent: accent,
                 emptyIcon: "internaldrive.fill",
                 emptyTitle: I18n.t("No local audio files found"),
-                emptySubtitle: I18n.t("Upload songs via Phone Companion to play offline")
+                emptySubtitle: I18n.t("Upload songs via Phone Companion to play offline"),
+                isLocal: true
             )
         case .playlists:
             let all = app.myPlaylists + app.savedPlaylists
@@ -496,7 +513,9 @@ public struct TVLibraryView: View {
                     icon: "music.note.list",
                     title: I18n.t("No playlists yet"),
                     subtitle: I18n.t("Save playlists in your music source or sync from iPhone"),
-                    accent: accent
+                    accent: accent,
+                    actionTitle: I18n.t("Refresh"),
+                    action: { Task { await app.refreshActiveSource() } }
                 )
             } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 36), count: 4), spacing: 38) {
@@ -540,7 +559,9 @@ public struct TVLibraryView: View {
                     icon: "opticaldisc.fill",
                     title: I18n.t("No saved albums yet"),
                     subtitle: I18n.t("Save albums from Home, Search or Artist pages"),
-                    accent: accent
+                    accent: accent,
+                    actionTitle: I18n.t("Refresh"),
+                    action: { Task { await app.refreshActiveSource() } }
                 )
             } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 36), count: 4), spacing: 38) {
@@ -584,7 +605,9 @@ public struct TVLibraryView: View {
                     icon: "mic.fill",
                     title: I18n.t("No subscribed podcasts yet"),
                     subtitle: I18n.t("Subscribe to shows in your active source to listen here"),
-                    accent: accent
+                    accent: accent,
+                    actionTitle: I18n.t("Refresh"),
+                    action: { Task { await app.refreshActiveSource() } }
                 )
             } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 36), count: 4), spacing: 38) {
@@ -606,7 +629,8 @@ public struct TVLibraryView: View {
         accent: Color,
         emptyIcon: String,
         emptyTitle: String,
-        emptySubtitle: String
+        emptySubtitle: String,
+        isLocal: Bool = false
     ) -> some View {
         HStack(spacing: 24) {
             Text(title)
@@ -629,7 +653,22 @@ public struct TVLibraryView: View {
         .tvFocusSection()
 
         if tracks.isEmpty {
-            emptyStateView(icon: emptyIcon, title: emptyTitle, subtitle: emptySubtitle, accent: accent)
+            emptyStateView(
+                icon: emptyIcon,
+                title: emptyTitle,
+                subtitle: emptySubtitle,
+                accent: accent,
+                actionTitle: I18n.t("Refresh"),
+                action: {
+                    Task {
+                        if isLocal {
+                            await loadLocalTracks()
+                        } else {
+                            await app.refreshActiveSource()
+                        }
+                    }
+                }
+            )
         } else {
             LazyVStack(spacing: 14) {
                 ForEach(Array(tracks.enumerated()), id: \.offset) { idx, tr in
@@ -649,7 +688,14 @@ public struct TVLibraryView: View {
         }
     }
 
-    private func emptyStateView(icon: String, title: String, subtitle: String, accent: Color) -> some View {
+    private func emptyStateView(
+        icon: String,
+        title: String,
+        subtitle: String,
+        accent: Color,
+        actionTitle: String? = nil,
+        action: (() -> Void)? = nil
+    ) -> some View {
         VStack(spacing: 18) {
             ZStack {
                 Circle()
@@ -668,6 +714,17 @@ public struct TVLibraryView: View {
                 .foregroundStyle(.white.opacity(0.60))
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 640)
+            if let actionTitle, let action {
+                TVActionPillButton(
+                    title: actionTitle,
+                    systemImage: "arrow.clockwise",
+                    prominent: false,
+                    accent: accent,
+                    action: action
+                )
+                .padding(.top, 12)
+                .tvFocusSection()
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 88)

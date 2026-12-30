@@ -1056,6 +1056,7 @@ public struct TVAlbumDetailView: View {
                                         track: tr,
                                         index: idx,
                                         showArtwork: false,
+                                        showAlbumName: false,
                                         onPlay: {
                                             if TVPlaybackHelper.playSingle(tracks, at: idx, app: app) {
                                                 showNowPlaying = true
@@ -1442,7 +1443,10 @@ public struct TVArtistDetailView: View {
                                     .foregroundStyle(.white.opacity(0.52))
                                 Spacer()
                                 if tracks.count > 6 {
-                                    Button {
+                                    TVSectionSeeAllButton(
+                                        title: showAllTracks ? I18n.t("Show Less") : I18n.t("See All"),
+                                        systemImage: showAllTracks ? "chevron.up" : "chevron.down"
+                                    ) {
                                         withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
                                             showAllTracks.toggle()
                                         }
@@ -1450,30 +1454,7 @@ public struct TVArtistDetailView: View {
                                         DispatchQueue.main.async {
                                             isToggleAllTracksFocused = true
                                         }
-                                    } label: {
-                                        HStack(spacing: 12) {
-                                            Image(systemName: showAllTracks ? "chevron.up" : "chevron.down")
-                                                .font(.system(size: 23, weight: .semibold))
-                                            Text(showAllTracks ? I18n.t("Show Less") : I18n.t("See All"))
-                                                .font(.system(size: 24, weight: .semibold))
-                                                .lineLimit(1)
-                                        }
-                                        .foregroundStyle(isToggleAllTracksFocused ? .black : .white.opacity(0.92))
-                                        .padding(.horizontal, 30)
-                                        .padding(.vertical, 16)
-                                        .background(
-                                            Capsule()
-                                                .fill(isToggleAllTracksFocused ? Color.white : Color.white.opacity(0.14))
-                                        )
-                                        .overlay(
-                                            Capsule()
-                                                .strokeBorder(Color.white.opacity(isToggleAllTracksFocused ? 0 : 0.20), lineWidth: 1)
-                                        )
-                                        .scaleEffect(isToggleAllTracksFocused ? 1.06 : 1.0)
-                                        .shadow(color: .black.opacity(isToggleAllTracksFocused ? 0.42 : 0.16), radius: isToggleAllTracksFocused ? 20 : 8, y: isToggleAllTracksFocused ? 10 : 4)
-                                        .animation(.spring(response: 0.25, dampingFraction: 0.78), value: isToggleAllTracksFocused)
                                     }
-                                    .tvCleanFocusButton()
                                     .focused($isToggleAllTracksFocused)
                                 }
                             }

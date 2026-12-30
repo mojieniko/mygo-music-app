@@ -793,18 +793,30 @@ public struct TVSectionHeader: View {
     }
 }
 
-/// 分区标题栏右上角「查看全部 >」按钮：自带清晰高对比聚焦高亮态，彻底消除隐形焦点
-private struct TVSectionSeeAllButton: View {
-    let title: String
-    let action: () -> Void
+/// 分区标题栏右上角「查看全部 >」按钮：自带清晰高对比聚焦高亮态，彻底消除隐形焦点（全站统一复用）
+public struct TVSectionSeeAllButton: View {
+    public let title: String
+    public let systemImage: String
+    public let action: () -> Void
     @FocusState private var isFocused: Bool
 
-    var body: some View {
+    public init(
+        title: String,
+        systemImage: String = "chevron.right",
+        action: @escaping () -> Void
+    ) {
+        self.title = title
+        self.systemImage = systemImage
+        self.action = action
+    }
+
+    public var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Text(title)
                     .font(.system(size: 22, weight: .semibold))
-                Image(systemName: "chevron.right")
+                    .lineLimit(1)
+                Image(systemName: systemImage)
                     .font(.system(size: 20, weight: .bold))
             }
             .foregroundStyle(isFocused ? .black : .white.opacity(0.80))
@@ -1600,6 +1612,7 @@ public struct TVTrackRowView: View {
     public let track: Track
     public let index: Int?
     public let showArtwork: Bool
+    public let showAlbumName: Bool
     public let onPlay: () -> Void
     public let onOpenAlbum: ((Album) -> Void)?
     public let onOpenArtist: ((Artist) -> Void)?
@@ -1611,6 +1624,7 @@ public struct TVTrackRowView: View {
         track: Track,
         index: Int? = nil,
         showArtwork: Bool = true,
+        showAlbumName: Bool = true,
         onPlay: @escaping () -> Void,
         onOpenAlbum: ((Album) -> Void)? = nil,
         onOpenArtist: ((Artist) -> Void)? = nil,
@@ -1619,6 +1633,7 @@ public struct TVTrackRowView: View {
         self.track = track
         self.index = index
         self.showArtwork = showArtwork
+        self.showAlbumName = showAlbumName
         self.onPlay = onPlay
         self.onOpenAlbum = onOpenAlbum
         self.onOpenArtist = onOpenArtist
@@ -1689,8 +1704,10 @@ public struct TVTrackRowView: View {
                             Text(track.artistNames)
                                 .lineLimit(1)
                         }
-                        if !track.album.name.isEmpty {
-                            Text("·")
+                        if showAlbumName && !track.album.name.isEmpty {
+                            if !track.artistNames.isEmpty {
+                                Text("·")
+                            }
                             Text(track.album.name)
                                 .lineLimit(1)
                         }
@@ -2309,7 +2326,7 @@ public struct TVColorSwatchButton: View {
                 if isSelected {
                     Image(systemName: "checkmark")
                         .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(isFocused ? .black : swatchColor)
+                        .foregroundStyle(isFocused ? .black : .white)
                 }
             }
             .fixedSize(horizontal: true, vertical: false)
@@ -2386,19 +2403,31 @@ public struct TVSettingsToggleRow: View {
 
                 Spacer(minLength: 16)
 
-                Text(isOn ? I18n.t("Enabled") : I18n.t("Disabled"))
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(isFocused ? (isOn ? accent : .black.opacity(0.65)) : (isOn ? .white : .white.opacity(0.58)))
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 8)
-                    .background(
-                        Capsule()
-                            .fill(
-                                isFocused
-                                    ? (isOn ? accent.opacity(0.16) : Color.black.opacity(0.08))
-                                    : (isOn ? accent : Color.white.opacity(0.12))
-                            )
-                    )
+                // Apple 风格迷你滑动开关（明确区分「状态开关」与「主操作按钮」）
+                ZStack(alignment: isOn ? .trailing : .leading) {
+                    Capsule()
+                        .fill(
+                            isFocused
+                                ? (isOn ? accent : Color.black.opacity(0.20))
+                                : (isOn ? accent : Color.white.opacity(0.22))
+                        )
+                        .frame(width: 72, height: 38)
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(
+                                    isFocused ? Color.black.opacity(0.08) : Color.white.opacity(isOn ? 0.0 : 0.16),
+                                    lineWidth: 1
+                                )
+                        )
+
+                    Circle()
+                        .fill(Color.white)
+                        .frame(width: 30, height: 30)
+                        .shadow(color: .black.opacity(0.26), radius: 4, y: 2)
+                        .padding(4)
+                }
+                .animation(.spring(response: 0.24, dampingFraction: 0.82), value: isOn)
+                .accessibilityValue(isOn ? I18n.t("Enabled") : I18n.t("Disabled"))
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 18)
@@ -2515,11 +2544,11 @@ public struct TVNowPlayingMiniPill: View {
                         .foregroundStyle(isFocused ? .black : .white)
                         .lineLimit(1)
                     Text(isPlaying ? I18n.t("Now Playing") : track.artistNames)
-                        .font(.system(size: 18, weight: .medium))
+                        .font(.system(size: 20, weight: .medium))
                         .foregroundStyle(isFocused ? .black.opacity(0.65) : accent)
                         .lineLimit(1)
                 }
-                .frame(maxWidth: 210, alignment: .leading)
+                .fixedSize(horizontal: true, vertical: false)
                 Image(systemName: isPlaying ? "waveform" : "play.fill")
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(isFocused ? .black : accent)

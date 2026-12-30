@@ -755,11 +755,15 @@ public struct TVNowPlayingView: View {
 
     // MARK: - 面板 2：38%:62% 双栏大字逐字擦除双语歌词（与队列/评论共用 440pt 零跳动左锚点）
 
+    private var compactColumnWidth: CGFloat {
+        isFullScreenModal ? 396 : 360
+    }
+
     private func lyricsSplitPane(track: Track, accent: Color) -> some View {
-        let topPad: CGFloat = isFullScreenModal ? 76 : 16
+        let topPad: CGFloat = isFullScreenModal ? 84 : 16
         return HStack(alignment: .top, spacing: 64) {
             leftCompactTrackColumn(track: track, accent: accent)
-                .frame(width: 440)
+                .frame(width: compactColumnWidth)
                 .padding(.top, 18)
 
             TVSynchronizedLyricsView(
@@ -801,14 +805,14 @@ public struct TVNowPlayingView: View {
 
     private func queueSplitPane(track: Track, accent: Color) -> some View {
         let queue = player.orderedQueue
-        let topPad: CGFloat = isFullScreenModal ? 76 : 16
+        let topPad: CGFloat = isFullScreenModal ? 84 : 16
         return HStack(alignment: .top, spacing: 64) {
             leftCompactTrackColumn(track: track, accent: accent)
-                .frame(width: 440)
+                .frame(width: compactColumnWidth)
                 .padding(.top, 18)
 
             VStack(alignment: .leading, spacing: 20) {
-                HStack {
+                HStack(alignment: .firstTextBaseline, spacing: 14) {
                     Text(I18n.t("Up Next"))
                         .font(.system(size: 38, weight: .bold))
                         .foregroundStyle(.white)
@@ -879,14 +883,14 @@ public struct TVNowPlayingView: View {
     // MARK: - 面板 5：双栏歌曲热评（与歌词/队列严格同左锚点）
 
     private func commentsSplitPane(track: Track, accent: Color) -> some View {
-        let topPad: CGFloat = isFullScreenModal ? 76 : 16
+        let topPad: CGFloat = isFullScreenModal ? 84 : 16
         return HStack(alignment: .top, spacing: 64) {
             leftCompactTrackColumn(track: track, accent: accent)
-                .frame(width: 440)
+                .frame(width: compactColumnWidth)
                 .padding(.top, 18)
 
             VStack(alignment: .leading, spacing: 20) {
-                HStack {
+                HStack(alignment: .firstTextBaseline, spacing: 14) {
                     Text(I18n.t("Comments"))
                         .font(.system(size: 38, weight: .bold))
                         .foregroundStyle(.white)
@@ -962,7 +966,7 @@ public struct TVNowPlayingView: View {
     // MARK: - 固定 440pt 左侧播控锚定柱（三双栏页完全一致，内部严格居中对称，绝不挤压底栏）
 
     private func leftCompactTrackColumn(track: Track, accent: Color) -> some View {
-        let coverSize: CGFloat = isFullScreenModal ? 390 : 350
+        let coverSize: CGFloat = compactColumnWidth
         return VStack(alignment: .center, spacing: 18) {
             TVArtworkView(urlString: track.album.imageUrl, size: coverSize, cornerRadius: 26)
                 .shadow(color: .black.opacity(0.5), radius: 32, y: 16)

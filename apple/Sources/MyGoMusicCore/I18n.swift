@@ -99,7 +99,10 @@ public final class I18n: @unchecked Sendable {
         "Sync Playback Preferences Subtitle": "Sync active source, audio quality, accent color, and stage style.",
         "Handoff Now Playing Queue Subtitle": "Send the current song, position, and queue straight to Apple TV.",
         "TV Companion Sync Tip": "Open Settings -> Sync to Apple TV on iPhone and scan to push plugins and accounts.",
-        "GitHub rate limit hint": "GitHub API rate limit reached. Add a GitHub token in Settings and try again."
+        "GitHub rate limit hint": "GitHub API rate limit reached. Add a GitHub token in Settings and try again.",
+        "High": "High Quality",
+        "GitHub Repo Placeholder": "owner/repo (e.g. egoist/mygo-music-youtube-music)",
+        "No community plugins available": "No community plugins available right now. Check your network or refresh."
     ]
 
     /// 带上下文的翻译（如 "Save|library"）
@@ -336,7 +339,7 @@ public final class I18n: @unchecked Sendable {
         "Good night": "夜深了",
         "Grow From the Cover": "从封面展开",
         "Hear something new": "听见更多好音乐",
-        "High": "高",
+        "High": "高音质",
         "Home": "首页",
         "Import Audio Files…": "导入音频文件…",
         "No audio files imported": "没有导入音频文件，请检查所选项目是否包含受支持的音频格式。",
@@ -871,6 +874,8 @@ public final class I18n: @unchecked Sendable {
         "No editable playlists": "暂无可编辑歌单",
         "%d tracks": "%d 首曲目",
         "Recenter": "回位",
-        "Open Sign-In Link in Browser": "在浏览器中打开登录链接"
+        "Open Sign-In Link in Browser": "在浏览器中打开登录链接",
+        "GitHub Repo Placeholder": "输入 owner/repo（例如 egoist/mygo-music-youtube-music）",
+        "No community plugins available": "暂未获取到社区插件列表，请检查网络后点击刷新。"
     ]
 }

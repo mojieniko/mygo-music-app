@@ -147,6 +147,36 @@ final class IOSHIGAndArtworkSyncTests: XCTestCase {
         XCTAssertFalse(losslessDesc.isHiResLossless)
         XCTAssertEqual(losslessDesc.title, "FLAC")
 
+        // Apple Music 官方规范：24-bit / 44.1 kHz 与 24-bit / 48 kHz 属于标准无损（并非高解析度无损）
+        let lossless24_44 = AudioSignalPathInfo(
+            sourceName: "酷狗概念版",
+            deliveryMode: "Direct",
+            codecFormat: "FLAC",
+            qualityTier: "Lossless",
+            isLossless: true,
+            sampleRateHz: 44_100,
+            bitDepth: 24,
+            transitionMode: "Gapless",
+            outputDeviceName: "Apple TV",
+            outputPortType: "HDMI"
+        )
+        XCTAssertFalse(lossless24_44.isHiResLossless)
+        XCTAssertFalse(IOSAudioQualityBadgePresentation.describe(signalPath: lossless24_44, fallbackCodec: "FLAC", fallbackQualityTitle: "High").isHiResLossless)
+
+        let lossless24_48 = AudioSignalPathInfo(
+            sourceName: "酷狗概念版",
+            deliveryMode: "Direct",
+            codecFormat: "FLAC",
+            qualityTier: "Lossless",
+            isLossless: true,
+            sampleRateHz: 48_000,
+            bitDepth: 24,
+            transitionMode: "Gapless",
+            outputDeviceName: "Apple TV",
+            outputPortType: "HDMI"
+        )
+        XCTAssertFalse(lossless24_48.isHiResLossless)
+
         let lossy = AudioSignalPathInfo(
             sourceName: "酷狗概念版",
             deliveryMode: "Direct",
@@ -209,17 +239,21 @@ final class IOSHIGAndArtworkSyncTests: XCTestCase {
             XCTAssertNotEqual(value, key, "英文模式不应直接返回占位符 Key: \(key)")
             XCTAssertFalse(value.lowercased().contains("confirmation message"))
         }
+        XCTAssertEqual(I18n.t("High"), "High Quality")
+        XCTAssertNotEqual(I18n.t("GitHub Repo Placeholder"), "GitHub Repo Placeholder")
 
         I18n.setLanguage(.chinese)
         let chineseKeys = [
             "Save Album", "Playback progress", "latest", "Asks for no network",
             "Signed in to %s", "Help", "Finish signing in in your browser",
             "Scan", "Switch", "Signed in as", "No editable playlists",
-            "%d tracks", "Recenter", "Open Sign-In Link in Browser"
+            "%d tracks", "Recenter", "Open Sign-In Link in Browser",
+            "GitHub Repo Placeholder", "No community plugins available"
         ]
         for key in chineseKeys {
             XCTAssertNotEqual(I18n.t(key), key, "中文模式缺少翻译: \(key)")
         }
+        XCTAssertEqual(I18n.t("High"), "高音质")
     }
 
     func testFLACStreamInfoHeaderDetects24BitHiRes() throws {

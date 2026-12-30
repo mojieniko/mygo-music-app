@@ -106,7 +106,7 @@ public struct TVSettingsView: View {
                             .font(.system(size: 20, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.68))
                         Text("v\(JSPluginSource.appVersion)")
-                            .font(.system(size: 18, weight: .medium, design: .rounded))
+                            .font(.system(size: 20, weight: .medium, design: .rounded))
                             .foregroundStyle(.white.opacity(0.45))
                     }
                     .padding(.leading, 12)
@@ -121,7 +121,7 @@ public struct TVSettingsView: View {
 
                 // 右侧详情面板（与左侧栏顶边精确基线对齐）
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 28) {
+                    VStack(alignment: .leading, spacing: selectedSection == .appearance ? 22 : 28) {
                         switch selectedSection {
                         case .plugins:
                             installedPluginsPane(accent: accent)
@@ -135,7 +135,7 @@ public struct TVSettingsView: View {
                             appearancePane(accent: accent)
                         }
                     }
-                    .padding(.top, 24)
+                    .padding(.top, selectedSection == .appearance ? 16 : 24)
                     .padding(.bottom, TVDesign.bottomInset)
                 }
                 .tvUnclippedScroll()
@@ -207,13 +207,18 @@ public struct TVSettingsView: View {
                 selectedSection = parsed
             }
         }
+        .task(id: selectedSection) {
+            if selectedSection == .store && app.communityPlugins.isEmpty && !app.isLoadingCommunityPlugins {
+                await app.loadCommunityPlugins()
+            }
+        }
     }
 
     // MARK: - 1. 已安装插件管理面板
 
     @ViewBuilder
     private func installedPluginsPane(accent: Color) -> some View {
-        HStack {
+        HStack(spacing: 18) {
             Text(I18n.t("Plugins"))
                 .font(.system(size: 42, weight: .bold))
                 .foregroundStyle(.white)
@@ -432,7 +437,7 @@ public struct TVSettingsView: View {
 
     @ViewBuilder
     private func pluginStorePane(accent: Color) -> some View {
-        HStack {
+        HStack(spacing: 18) {
             Text(I18n.t("Plugin Store"))
                 .font(.system(size: 42, weight: .bold))
                 .foregroundStyle(.white)
@@ -449,7 +454,7 @@ public struct TVSettingsView: View {
                 .font(.system(size: 28, weight: .bold))
                 .foregroundStyle(.white)
             HStack(spacing: 18) {
-                TextField("owner/repo (e.g. egoist/mygo-music-youtube-music)", text: $githubRepoInput)
+                TextField(I18n.t("GitHub Repo Placeholder"), text: $githubRepoInput)
                     .font(.system(size: 24))
                     .frame(maxWidth: .infinity)
                 TVActionPillButton(
@@ -490,6 +495,19 @@ public struct TVSettingsView: View {
             Text(err)
                 .font(.system(size: 22))
                 .foregroundStyle(.orange)
+        } else if app.communityPlugins.isEmpty {
+            VStack(alignment: .leading, spacing: 18) {
+                Text(I18n.t("No community plugins available"))
+                    .font(.system(size: 24, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.72))
+                TVActionPillButton(title: I18n.t("Refresh"), systemImage: "arrow.clockwise", prominent: false, accent: accent) {
+                    Task { await app.loadCommunityPlugins(force: true) }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(28)
+            .tvGlassSurface(cornerRadius: 24)
+            .tvFocusSection()
         } else {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 24), GridItem(.flexible(), spacing: 24)], spacing: 22) {
                 ForEach(app.communityPlugins) { entry in
@@ -497,7 +515,7 @@ public struct TVSettingsView: View {
                         $0.repo.caseInsensitiveCompare(entry.repo) == .orderedSame
                     }
                     VStack(alignment: .leading, spacing: 14) {
-                        HStack {
+                        HStack(spacing: 14) {
                             Text(entry.shortName)
                                 .font(.system(size: 26, weight: .bold))
                                 .foregroundStyle(.white)
@@ -567,7 +585,7 @@ public struct TVSettingsView: View {
                         .foregroundStyle(.white)
                     if companion.status.isRunning && !companion.status.token.isEmpty {
                         Text("\(I18n.t("Pairing Code")): \(companion.status.token)")
-                            .font(.system(size: 19, weight: .semibold, design: .monospaced))
+                            .font(.system(size: 20, weight: .semibold, design: .monospaced))
                             .foregroundStyle(.white.opacity(0.84))
                             .padding(.horizontal, 14)
                             .padding(.vertical, 6)
@@ -605,7 +623,7 @@ public struct TVSettingsView: View {
 
                 if !companion.lastEventMessage.isEmpty {
                     Text(companion.lastEventMessage)
-                        .font(.system(size: 19, weight: .medium))
+                        .font(.system(size: 20, weight: .medium))
                         .foregroundStyle(Color(red: 0.34, green: 0.88, blue: 0.56))
                 }
 
@@ -669,7 +687,13 @@ public struct TVSettingsView: View {
                 ),
                 accent: accent,
                 embeddedInGlass: true,
-                systemImage: { $0 == .lossless ? "hifispeaker.fill" : "waveform" },
+                systemImage: {
+                    switch $0 {
+                    case .standard: return "waveform"
+                    case .high: return "speaker.wave.2.fill"
+                    case .lossless: return "hifispeaker.fill"
+                    }
+                },
                 title: { I18n.t($0.labelKey) }
             )
 
@@ -718,8 +742,8 @@ public struct TVSettingsView: View {
             .foregroundStyle(.white)
 
         // 应用图标切换（MyGo Music 全铺满黑胶视差图标 <-> 新版 Liquid Glass Apple Music 视差图标）
-        VStack(alignment: .leading, spacing: 20) {
-            HStack {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 16) {
                 Text(I18n.t("App Icon"))
                     .font(.system(size: 26, weight: .semibold))
                     .foregroundStyle(.white)
@@ -729,7 +753,7 @@ public struct TVSettingsView: View {
                     .foregroundStyle(.white.opacity(0.60))
             }
 
-            HStack(spacing: 32) {
+            HStack(spacing: 28) {
                 ForEach(AppIconPreset.allCases) { preset in
                     TVAppIconOptionCard(
                         preset: preset,
@@ -742,7 +766,7 @@ public struct TVSettingsView: View {
                 Spacer()
             }
         }
-        .padding(28)
+        .padding(22)
         .tvGlassSurface(cornerRadius: 24)
         .tvFocusSection()
         .onAppear {
@@ -750,7 +774,7 @@ public struct TVSettingsView: View {
         }
 
         // 主题强调色与律动舞台风格
-        VStack(alignment: .leading, spacing: 24) {
+        VStack(alignment: .leading, spacing: 16) {
             Text(I18n.t("Accent Color"))
                 .font(.system(size: 26, weight: .semibold))
                 .foregroundStyle(.white)
@@ -785,7 +809,7 @@ public struct TVSettingsView: View {
 
             Divider().overlay(Color.white.opacity(0.12))
 
-            VStack(spacing: 14) {
+            VStack(spacing: 12) {
                 TVSettingsToggleRow(
                     title: I18n.t("Stage Sparks"),
                     subtitle: I18n.t("Stage Sparks Description"),
@@ -813,7 +837,7 @@ public struct TVSettingsView: View {
             }
             .tvFocusSection()
         }
-        .padding(28)
+        .padding(22)
         .tvGlassSurface(cornerRadius: 24)
         .tvFocusSection()
     }
@@ -905,7 +929,7 @@ public struct TVPluginConfigSheet: View {
                                         .foregroundStyle(.white)
                                     if let help = spec.help, !help.isEmpty {
                                         Text(plugin.translate(help))
-                                            .font(.system(size: 19))
+                                            .font(.system(size: 20))
                                             .foregroundStyle(.white.opacity(0.64))
                                             .fixedSize(horizontal: false, vertical: true)
                                     }
@@ -1006,7 +1030,7 @@ public struct TVPluginConfigSheet: View {
                             .font(.system(size: 24, weight: .bold))
                             .foregroundStyle(.white)
                         Text(companion.status.baseURLString)
-                            .font(.system(size: 18, design: .monospaced))
+                            .font(.system(size: 20, design: .monospaced))
                             .foregroundStyle(accent)
                     }
                     .padding(28)
@@ -1105,33 +1129,34 @@ private struct TVAppIconOptionCard: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 14) {
+            VStack(spacing: 12) {
                 ZStack(alignment: .topTrailing) {
                     Image(tvPreviewAssetName)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
-                        .frame(width: 240, height: 144)
+                        .frame(width: 228, height: 136)
                         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 20, style: .continuous)
                                 .strokeBorder(
-                                    isFocused ? Color.white : (isSelected ? accent : Color.white.opacity(0.18)),
-                                    lineWidth: isFocused ? 5 : (isSelected ? 3 : 1)
+                                    isFocused ? Color.white : (isSelected ? Color.white.opacity(0.85) : Color.white.opacity(0.22)),
+                                    lineWidth: isFocused ? 4 : (isSelected ? 2 : 1)
                                 )
                         )
                         .shadow(color: .black.opacity(isFocused ? 0.55 : 0.25), radius: isFocused ? 24 : 10, y: isFocused ? 12 : 5)
 
                     if isSelected {
                         Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 32, weight: .bold))
+                            .font(.system(size: 26, weight: .bold))
                             .foregroundStyle(.white, accent)
-                            .shadow(color: .black.opacity(0.4), radius: 6)
-                            .padding(12)
+                            .background(Circle().fill(Color.black.opacity(0.22)))
+                            .shadow(color: .black.opacity(0.42), radius: 6)
+                            .padding(10)
                     }
                 }
 
                 Text(I18n.t(preset.labelKey))
-                    .font(.system(size: 24, weight: isFocused || isSelected ? .bold : .semibold))
+                    .font(.system(size: 22, weight: isFocused || isSelected ? .bold : .semibold))
                     .foregroundStyle(isFocused ? .white : .white.opacity(isSelected ? 0.95 : 0.72))
             }
             .scaleEffect(isFocused ? 1.07 : 1.0)

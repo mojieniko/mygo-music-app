@@ -27,9 +27,9 @@ public struct AudioSignalPathInfo: Equatable, Sendable {
     public let outputDeviceName: String
     public let outputPortType: String
 
-    /// 是否达到 Apple Music 高解析度无损标准（无损容器且采样率 > 48 kHz 或位深 >= 24-bit）
+    /// 是否达到 Apple Music 高解析度无损标准（无损容器且采样率严格高于 48 kHz；24-bit / 44.1–48 kHz 属于标准无损）
     public var isHiResLossless: Bool {
-        isLossless && (sampleRateHz > 48_000 || bitDepth >= 24)
+        isLossless && sampleRateHz > 48_000
     }
 
     /// 音频信号路径精简规格串（例如 "24-bit / 96 kHz" 或 "16-bit / 44.1 kHz"）

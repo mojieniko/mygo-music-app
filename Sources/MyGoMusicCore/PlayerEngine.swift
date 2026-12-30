@@ -52,31 +52,43 @@ final class AudioSpectrumTimeline: @unchecked Sendable {
     static let fftSize = 1024
     static let bandCount = 5
 
+    private static let pageSize = 64
+
     struct Snapshot: Sendable {
         let sampleRate: Double
-        /// 紧凑打包帧：bytes[0...4] = 5 个对数频段 (0...255), bytes[5] = 重音瞬态脉冲 (0...255)
-        let chunks: [UInt64]
+        /// 分页紧凑打包帧：每页固定 pageSize 帧，增量发布仅追加已完成页，避免 O(N^2) COW 数组拷贝
+        let pages: [[UInt64]]
+        let totalFrames: Int
+
+        var isEmpty: Bool { totalFrames == 0 }
+
+        @inline(__always)
+        func frame(at index: Int) -> UInt64 {
+            let pageIdx = index / AudioSpectrumTimeline.pageSize
+            let innerIdx = index % AudioSpectrumTimeline.pageSize
+            return pages[pageIdx][innerIdx]
+        }
     }
 
     private let lock = OSAllocatedUnfairLock<Snapshot>(
-        initialState: Snapshot(sampleRate: 44_100, chunks: [])
+        initialState: Snapshot(sampleRate: 44_100, pages: [], totalFrames: 0)
     )
 
     /// 从任意播放位置（含拖动预览）无阻塞 O(1) 线性插值读取真实音频频谱与鼓点能量
     func sample(at seconds: TimeInterval) -> AudioRhythmState? {
         guard seconds.isFinite, seconds >= 0 else { return nil }
         let snap = lock.withLock { $0 }
-        guard !snap.chunks.isEmpty, snap.sampleRate > 0 else { return nil }
+        guard !snap.isEmpty, snap.sampleRate > 0 else { return nil }
 
         let framesPerChunk = Double(Self.fftSize) / snap.sampleRate
         let exactIdx = seconds / framesPerChunk
         let i0 = Int(floor(exactIdx))
-        guard i0 >= 0, i0 < snap.chunks.count else { return nil }
+        guard i0 >= 0, i0 < snap.totalFrames else { return nil }
 
-        let i1 = min(i0 + 1, snap.chunks.count - 1)
+        let i1 = min(i0 + 1, snap.totalFrames - 1)
         let frac = max(0.0, min(1.0, exactIdx - Double(i0)))
-        let p0 = snap.chunks[i0]
-        let p1 = snap.chunks[i1]
+        let p0 = snap.frame(at: i0)
+        let p1 = snap.frame(at: i1)
 
         @inline(__always) func interpByte(_ shift: Int) -> Double {
             let v0 = Double((p0 >> shift) & 0xFF) / 255.0
@@ -178,10 +190,13 @@ final class AudioSpectrumTimeline: @unchecked Sendable {
             var imagp = [Float](repeating: 0, count: Self.fftSize / 2)
             var magnitudes = [Float](repeating: 0, count: Self.fftSize / 2)
 
-            var chunks: [UInt64] = []
-            chunks.reserveCapacity(4096)
+            var publishedPages: [[UInt64]] = []
+            publishedPages.reserveCapacity(64)
+            var currentPage: [UInt64] = []
+            currentPage.reserveCapacity(Self.pageSize)
+            var totalPublishedFrames = 0
+            var interleaved: [Float] = []
             var recentBassMean: Double = 0.15
-            var publishCounter = 0
 
             while let sampleBuffer = output.copyNextSampleBuffer() {
                 if isCancelled() {
@@ -198,7 +213,9 @@ final class AudioSpectrumTimeline: @unchecked Sendable {
                         let byteLen = CMBlockBufferGetDataLength(block)
                         if byteLen > 0 {
                             let floatCount = byteLen / MemoryLayout<Float>.size
-                            var interleaved = [Float](repeating: 0, count: floatCount)
+                            if interleaved.count < floatCount {
+                                interleaved = [Float](repeating: 0, count: floatCount)
+                            }
                             _ = interleaved.withUnsafeMutableBytes { dst in
                                 CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: byteLen, destination: dst.baseAddress!)
                             }
@@ -254,14 +271,16 @@ final class AudioSpectrumTimeline: @unchecked Sendable {
                                     let p4 = UInt64(min(255, max(0, Int(bVals[4] * 255.0))))
                                     let p5 = UInt64(min(255, max(0, Int(impulse * 255.0))))
                                     let packed = p0 | (p1 << 8) | (p2 << 16) | (p3 << 24) | (p4 << 32) | (p5 << 40)
-                                    chunks.append(packed)
+                                    currentPage.append(packed)
 
                                     monoAcc.removeAll(keepingCapacity: true)
-                                    publishCounter += 1
-                                    // 每 ~1.5 秒音乐音频增量发布一次，确保大文件 FLAC 起播零等待即可驱动前段真频谱
-                                    if publishCounter >= 64 {
-                                        publishCounter = 0
-                                        let snapshot = Snapshot(sampleRate: detectedRate, chunks: chunks)
+                                    // 每满一页（~1.5 秒）追加至分页表发布，零全量拷贝
+                                    if currentPage.count >= Self.pageSize {
+                                        publishedPages.append(currentPage)
+                                        totalPublishedFrames += currentPage.count
+                                        currentPage = []
+                                        currentPage.reserveCapacity(Self.pageSize)
+                                        let snapshot = Snapshot(sampleRate: detectedRate, pages: publishedPages, totalFrames: totalPublishedFrames)
                                         self.lock.withLock { $0 = snapshot }
                                     }
                                 }
@@ -271,8 +290,12 @@ final class AudioSpectrumTimeline: @unchecked Sendable {
                 }
             }
 
-            guard !isCancelled(), !chunks.isEmpty else { return }
-            let finalSnapshot = Snapshot(sampleRate: detectedRate, chunks: chunks)
+            if !currentPage.isEmpty {
+                publishedPages.append(currentPage)
+                totalPublishedFrames += currentPage.count
+            }
+            guard !isCancelled(), totalPublishedFrames > 0 else { return }
+            let finalSnapshot = Snapshot(sampleRate: detectedRate, pages: publishedPages, totalFrames: totalPublishedFrames)
             self.lock.withLock { $0 = finalSnapshot }
         }.value
     }
@@ -281,10 +304,10 @@ final class AudioSpectrumTimeline: @unchecked Sendable {
     func waveformBuckets(count: Int) -> [Float]? {
         guard count > 0 else { return nil }
         let snap = lock.withLock { $0 }
-        guard !snap.chunks.isEmpty else { return nil }
+        guard !snap.isEmpty else { return nil }
 
         var buckets = [Float](repeating: 0.12, count: count)
-        let total = snap.chunks.count
+        let total = snap.totalFrames
         var minVal: Float = .greatestFiniteMagnitude
         var maxVal: Float = 0.0001
 
@@ -295,7 +318,7 @@ final class AudioSpectrumTimeline: @unchecked Sendable {
             var localPeak: Double = 0
             var sliceCount = 0
             for idx in startIdx..<min(endIdx, total) {
-                let p = snap.chunks[idx]
+                let p = snap.frame(at: idx)
                 let b0 = Double(p & 0xFF) / 255.0
                 let b1 = Double((p >> 8) & 0xFF) / 255.0
                 let b2 = Double((p >> 16) & 0xFF) / 255.0
@@ -712,14 +735,21 @@ public final class AudioDiskCache: @unchecked Sendable {
             ))
         }
 
-        // 同时清理无 meta 关联的孤立零散文件
+        // 同时清理无 meta 关联的孤立零散文件（保留 10 分钟内正在写入的 .tmp）
         let trackedAudioNames = Set(entries.map { $0.audioURL.lastPathComponent })
+        let now = Date()
         for file in files {
             let name = file.lastPathComponent
             if !name.hasSuffix(".meta.json") && !trackedAudioNames.contains(name) {
-                if let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize {
-                    totalBytes += Int64(size)
+                if name.hasSuffix(".tmp"),
+                   let mtime = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
+                   now.timeIntervalSince(mtime) < 600 {
+                    if let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize {
+                        totalBytes += Int64(size)
+                    }
+                    continue
                 }
+                try? fm.removeItem(at: file)
             }
         }
 
@@ -858,7 +888,7 @@ public final class AudioStreamProxy: NSObject, AVAssetResourceLoaderDelegate, UR
         config.httpCookieStorage = nil
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.timeoutIntervalForRequest = 12
-        config.timeoutIntervalForResource = 120
+        config.timeoutIntervalForResource = 600
         if sessionConfiguration == nil {
             config.waitsForConnectivity = true
         }
@@ -1217,8 +1247,9 @@ public final class AudioStreamProxy: NSObject, AVAssetResourceLoaderDelegate, UR
             return
         }
 
-        // 若从 offset 0 开始读取全量流且允许缓存，则准备临时写入句柄
-        if ctx.shouldWriteCache && !continued && streamStart == 0 {
+        // 仅在全量读取且未超单文件缓存上限（128 MB）时准备临时写入句柄，避免有界 Range 请求建完即删
+        let singleFileCacheCap: Int64 = 128 * 1024 * 1024
+        if ctx.shouldWriteCache && !continued && streamStart == 0 && ctx.requestsAllToEnd && (totalLen <= 0 || totalLen <= singleFileCacheCap) {
             let tmp = FileManager.default.temporaryDirectory
                 .appendingPathComponent("mygo-stream-cache-\(UUID().uuidString).\(resolvedExt)")
             FileManager.default.createFile(atPath: tmp.path, contents: nil)
@@ -1229,6 +1260,8 @@ public final class AudioStreamProxy: NSObject, AVAssetResourceLoaderDelegate, UR
                 try? FileManager.default.removeItem(at: tmp)
                 ctx.shouldWriteCache = false
             }
+        } else if !ctx.requestsAllToEnd {
+            ctx.shouldWriteCache = false
         }
         ctx.lock.unlock()
 
@@ -1263,12 +1296,17 @@ public final class AudioStreamProxy: NSObject, AVAssetResourceLoaderDelegate, UR
         ctx.receivedBytesFromStreamStart += Int64(data.count)
 
         if ctx.shouldWriteCache, let handle = ctx.cacheFileHandle {
-            do {
-                try handle.write(contentsOf: data)
-                ctx.cacheWrittenBytes += Int64(data.count)
-            } catch {
+            if ctx.cacheWrittenBytes + Int64(data.count) > 128 * 1024 * 1024 {
                 ctx.shouldWriteCache = false
                 cleanupCacheHandleLocked(ctx, removeTemp: true)
+            } else {
+                do {
+                    try handle.write(contentsOf: data)
+                    ctx.cacheWrittenBytes += Int64(data.count)
+                } catch {
+                    ctx.shouldWriteCache = false
+                    cleanupCacheHandleLocked(ctx, removeTemp: true)
+                }
             }
         }
 
@@ -1508,7 +1546,13 @@ public final class PlayerEngine: ObservableObject {
     @Published public private(set) var currentOrderIndex: Int = -1
     @Published public private(set) var currentTrack: Track? = nil
     @Published public private(set) var currentStream: StreamInfo? = nil
-    @Published public private(set) var isPlaying: Bool = false
+    @Published public private(set) var isPlaying: Bool = false {
+        didSet {
+            if oldValue != isPlaying {
+                syncBandTimerRunningState()
+            }
+        }
+    }
     @Published public private(set) var isLoading: Bool = false
     @Published public private(set) var position: TimeInterval = 0
     @Published public private(set) var duration: TimeInterval = 0
@@ -1641,12 +1685,20 @@ public final class PlayerEngine: ObservableObject {
         }
         configureRemoteCommands()
         registerSystemLifecycleObservers()
-        startBandUpdateTimer()
+        syncBandTimerRunningState()
     }
 
     deinit {
         sleepTimerTask?.cancel()
         bandTimer?.invalidate()
+        avPlayer?.pause()
+        standbyPlayer?.pause()
+        activeStreamProxy?.invalidate()
+        #if os(iOS) && canImport(UIKit)
+        if transitionBackgroundTaskID != .invalid {
+            UIApplication.shared.endBackgroundTask(transitionBackgroundTaskID)
+        }
+        #endif
         for observer in systemObservers {
             NotificationCenter.default.removeObserver(observer)
         }
@@ -2321,8 +2373,9 @@ public final class PlayerEngine: ObservableObject {
             return
         }
 
-        // 若预热备用播放器恰匹配本曲，零网络延迟直接接管
+        // 若预热备用播放器恰匹配本曲且未失效，零网络延迟直接接管
         if let warmPlayer = standbyPlayer,
+           warmPlayer.currentItem?.status != .failed,
            standbyOrderIndex == orderIndex,
            standbyTrackKey == key,
            let warmStream = standbyStreamInfo {
@@ -2722,7 +2775,7 @@ public final class PlayerEngine: ObservableObject {
             )
         }
 
-        statusObservation = item.observe(\.status, options: [.new]) { [weak self] observedItem, _ in
+        statusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] observedItem, _ in
             Task { @MainActor in
                 guard let self, self.loadGeneration == gen else { return }
                 switch observedItem.status {
@@ -3053,6 +3106,7 @@ public final class PlayerEngine: ObservableObject {
         }
 
         cleanupAVPlayer()
+        endPlaybackTransitionBackgroundTask()
         isLoading = false
         isPlaying = false
         errorMessage = I18n.t("Playback timed out while buffering. Please try again.")
@@ -3222,6 +3276,7 @@ public final class PlayerEngine: ObservableObject {
     }
 
     private func handleStreamError(_ err: SourceError, sourceID: String) {
+        endPlaybackTransitionBackgroundTask()
         isLoading = false
         isPlaying = false
         errorMessage = err.localizedDescription
@@ -3430,9 +3485,10 @@ public final class PlayerEngine: ObservableObject {
         configurePlaybackAudioSessionCategory()
     }
 
-    private func ensureAudioSessionActive(isSpokenAudio: Bool = false) {
+    private func ensureAudioSessionActive(isSpokenAudio: Bool? = nil) {
         #if os(iOS) || os(tvOS)
-        Self.configurePlaybackAudioSessionCategory(isSpokenAudio: isSpokenAudio)
+        let spoken = isSpokenAudio ?? (currentTrack?.isEpisode == true)
+        Self.configurePlaybackAudioSessionCategory(isSpokenAudio: spoken)
         do {
             try AVAudioSession.sharedInstance().setActive(true)
         } catch {
@@ -3507,6 +3563,7 @@ public final class PlayerEngine: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.isAppInBackgroundForTimer = true
+                self.syncBandTimerRunningState()
                 self.restartSleepTimerLoopIfNeeded()
                 self.syncSystemNowPlayingForTransition()
             }
@@ -3521,6 +3578,7 @@ public final class PlayerEngine: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.isAppInBackgroundForTimer = false
+                self.syncBandTimerRunningState()
                 self.restartSleepTimerLoopIfNeeded()
                 guard self.currentTrack != nil else { return }
                 if !self.isSeeking {
@@ -4504,11 +4562,20 @@ public final class PlayerEngine: ObservableObject {
         }
     }
 
-    private func startBandUpdateTimer() {
-        bandTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.tickAudioBands()
+    private func syncBandTimerRunningState() {
+        let shouldRun = isPlaying && !isAppInBackgroundForTimer
+        if shouldRun {
+            guard bandTimer == nil else { return }
+            bandTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
+                Task { @MainActor in
+                    self?.tickAudioBands()
+                }
             }
+        } else {
+            bandTimer?.invalidate()
+            bandTimer = nil
+            let idleBands: [Float] = [0.12, 0.12, 0.12, 0.12, 0.12]
+            if audioBands != idleBands { audioBands = idleBands }
         }
     }
 

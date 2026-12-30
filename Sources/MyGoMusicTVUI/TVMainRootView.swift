@@ -108,6 +108,7 @@ public struct TVMainRootView: View {
                     player: app.player,
                     selectedPane: $nowPlayingPane,
                     isFullScreenModal: false,
+                    isSurfaceVisible: selectedTab == .nowPlaying && !showFullScreenNowPlaying,
                     onDismiss: nil,
                     onRequestFullScreen: { showFullScreenNowPlaying = true },
                     onGoHome: { selectedTab = .home }
@@ -161,13 +162,14 @@ public struct TVMainRootView: View {
                 player: app.player,
                 selectedPane: $nowPlayingPane,
                 isFullScreenModal: true,
+                isSurfaceVisible: showFullScreenNowPlaying,
                 onDismiss: { showFullScreenNowPlaying = false }
             )
             .environmentObject(app)
         }
         // 大屏原生扫码登录弹窗（酷狗概念版 / 网易云等 host.signInPrompt 扫码直连）
         .sheet(isPresented: Binding(
-            get: { app.isSignInSheetPresented && app.activeWebSignInRequest == nil },
+            get: { app.isSignInSheetPresented && app.activeWebSignInRequest == nil && app.activeExternalAuthURL == nil },
             set: { if !$0 { app.dismissSignInSheet() } }
         )) {
             TVSignInQRModal(accent: accent)
@@ -181,7 +183,10 @@ public struct TVMainRootView: View {
                     if let req = app.activeWebSignInRequest {
                         app.cancelWebSignIn(requestID: req.id)
                     }
-                    app.activeExternalAuthURL = nil
+                    if app.activeExternalAuthURL != nil {
+                        app.activeExternalAuthURL = nil
+                        app.dismissSignInSheet()
+                    }
                 }
             }
         )) {

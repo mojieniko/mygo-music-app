@@ -2097,6 +2097,7 @@ private struct NowPlayingCoverHeaderView: View {
 private struct NowPlayingBottomControlsView: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.mygoIsViewVisible) private var isHostVisible
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var player: PlayerEngine
     let track: Track
     let smoke: Bool
@@ -2154,7 +2155,7 @@ private struct NowPlayingBottomControlsView: View {
     var body: some View {
         let totalDuration = (player.duration > 0) ? player.duration : max(track.durationSeconds, 1)
         let isActivelySmoking = false
-        let timelinePaused = !player.isPlaying && scrubbingPosition == nil
+        let timelinePaused = !isHostVisible || scenePhase != .active || (!player.isPlaying && scrubbingPosition == nil)
         let h = max(667, availableHeight)
         let expandedGap = min(18, max(14, round(h * 0.020)))
         let gapProgressToTransport: CGFloat = isCoverMode ? round(h * 0.048) : expandedGap
@@ -2440,41 +2441,35 @@ private struct NowPlayingBottomControlsView: View {
         isActivelySmoking: Bool,
         timelinePaused: Bool
     ) -> some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: timelinePaused)) { timeline in
-            let _ = timeline.date
-            let rawPos = scrubbingPosition ?? (player.isPlaying ? player.livePlaybackPosition() : player.position)
-            let currentPos = min(max(rawPos, 0), totalDuration)
-            let rhythm = player.sampleAudioRhythm(
-                at: currentPos,
-                lines: player.lyrics,
-                isScrubbing: scrubbingPosition != nil
-            )
-            let bandLevel = Float(min(1.0, rhythm.bass * 0.65 + rhythm.beatPulse * 0.45))
+        VStack(spacing: isCoverMode ? 3 : 2) {
+            TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: timelinePaused)) { timeline in
+                let _ = timeline.date
+                let rawPos = scrubbingPosition ?? (player.isPlaying ? player.livePlaybackPosition() : player.position)
+                let currentPos = min(max(rawPos, 0), totalDuration)
 
-            VStack(spacing: isCoverMode ? 3 : 2) {
-                ProgressSeekBar(
-                    value: Binding(
-                        get: { currentPos },
-                        set: { newVal in
-                            scrubbingPosition = newVal
-                        }
-                    ),
-                    duration: totalDuration,
-                    smokeEnabled: false,
-                    smokeAccent: smokeAccent,
-                    showCometStyle: false,
-                    waveform: player.currentTrackWaveform,
-                    showWaveform: false,
-                    activeBandLevel: bandLevel,
-                    onCommit: { target in
-                        player.seek(to: target)
-                        scrubbingPosition = nil
-                    },
-                    onCancel: { scrubbingPosition = nil }
-                )
-                .frame(height: isCoverMode ? 20 : 24)
+                VStack(spacing: isCoverMode ? 3 : 2) {
+                    ProgressSeekBar(
+                        value: Binding(
+                            get: { currentPos },
+                            set: { newVal in
+                                scrubbingPosition = newVal
+                            }
+                        ),
+                        duration: totalDuration,
+                        smokeEnabled: false,
+                        smokeAccent: smokeAccent,
+                        showCometStyle: false,
+                        waveform: player.currentTrackWaveform,
+                        showWaveform: false,
+                        activeBandLevel: 0,
+                        onCommit: { target in
+                            player.seek(to: target)
+                            scrubbingPosition = nil
+                        },
+                        onCancel: { scrubbingPosition = nil }
+                    )
+                    .frame(height: isCoverMode ? 20 : 24)
 
-                ZStack {
                     HStack(spacing: 8) {
                         Text(MyGoTheme.formatClock(currentPos))
                             .font(.custom("PingFangSC-Semibold", size: isPadScale ? 13.0 : 12.0))
@@ -2494,17 +2489,19 @@ private struct NowPlayingBottomControlsView: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
                     }
-
-                    qualityBadgeButton()
+                    .frame(height: 18)
                 }
-                .frame(height: 18)
+            }
+            .overlay(alignment: .bottom) {
+                qualityBadgeButton()
+                    .frame(height: 18)
             }
         }
     }
 
     @ViewBuilder
     private func qualityBadgeButton() -> some View {
-        let srcName = app.activeSource.info().name
+        let srcName = track.source.flatMap { app.source(forID: $0)?.info().name } ?? app.activeSource.info().name
         let pathInfo = player.currentAudioSignalPath(sourceDisplayName: srcName)
         let st = player.currentStream
         let resolvedURL = st.flatMap { URL(string: $0.url) }
@@ -3388,6 +3385,7 @@ private struct AppleMusicWordItemView: View {
 
 /// 隔离于单行内部的 60fps 硬件时钟驱动器：仅当该行处于当前聚焦演唱态时才唤醒逐字动画帧刷新
 private struct ActiveLyricLineWordsHostView: View {
+    @Environment(\.scenePhase) private var scenePhase
     let words: [LyricWord]
     let fallbackText: String
     let isCurrent: Bool
@@ -3402,8 +3400,8 @@ private struct ActiveLyricLineWordsHostView: View {
 
     var body: some View {
         if isCurrent {
-            // 仅在播放且非拖拽时启动 60fps 帧采样；暂停与拖拽时由外部状态按需精准刷新
-            let timelinePaused = !isPlaying || scrubbingPosition != nil
+            // 仅在前台播放且非拖拽时启动 60fps 帧采样；暂停、退后台与拖拽时由外部状态按需精准刷新
+            let timelinePaused = scenePhase != .active || !isPlaying || scrubbingPosition != nil
             TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: timelinePaused)) { timeline in
                 let _ = timeline.date
                 let rawPos = scrubbingPosition ?? (isPlaying ? livePositionProvider() : staticPosition)
@@ -3463,6 +3461,7 @@ private struct ActiveLyricLineWordsHostView: View {
 
 /// 滚动歌词流中的 Apple Music 风格前奏/长间奏三圆点呼吸气泡
 private struct AppleMusicInterludeDotsRowView: View {
+    @Environment(\.scenePhase) private var scenePhase
     let window: LyricInterludeWindow?
     let isVisible: Bool
     let isPlaying: Bool
@@ -3472,7 +3471,7 @@ private struct AppleMusicInterludeDotsRowView: View {
     let reduceMotion: Bool
 
     var body: some View {
-        let timelinePaused = !isVisible || !isPlaying || scrubbingPosition != nil
+        let timelinePaused = scenePhase != .active || !isVisible || !isPlaying || scrubbingPosition != nil
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: timelinePaused)) { timeline in
             let now = timeline.date.timeIntervalSince1970
             let pos = scrubbingPosition ?? (isPlaying ? livePositionProvider() : staticPosition)

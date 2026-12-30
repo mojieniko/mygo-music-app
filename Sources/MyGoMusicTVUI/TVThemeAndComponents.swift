@@ -852,6 +852,8 @@ public struct TVPosterCardButton: View {
             .onPlayPauseCommand {
                 if let onPlayNow {
                     onPlayNow()
+                } else {
+                    app.player.togglePlay()
                 }
             }
             #else
@@ -1719,9 +1721,9 @@ public struct TVTrackRowView: View {
         .focused($isFocused)
         #if os(tvOS)
         .onPlayPauseCommand {
-            if isCurrent {
+            if isCurrent || isUnavailable {
                 app.player.togglePlay()
-            } else if !isUnavailable {
+            } else {
                 onPlay()
             }
         }

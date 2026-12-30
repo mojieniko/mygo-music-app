@@ -17,6 +17,7 @@ public struct TVStageVisualizerHostView: View {
     public let scrubbingPosition: TimeInterval?
     public let topChromeInset: CGFloat
     public let bottomChromeInset: CGFloat
+    public let isSurfaceVisible: Bool
     public let onOpenComments: () -> Void
 
     @State private var dominantRGB: BackdropRGBColor? = nil
@@ -27,6 +28,7 @@ public struct TVStageVisualizerHostView: View {
         scrubbingPosition: TimeInterval?,
         topChromeInset: CGFloat = 96,
         bottomChromeInset: CGFloat = 158,
+        isSurfaceVisible: Bool = true,
         onOpenComments: @escaping () -> Void
     ) {
         self.player = player
@@ -34,6 +36,7 @@ public struct TVStageVisualizerHostView: View {
         self.scrubbingPosition = scrubbingPosition
         self.topChromeInset = topChromeInset
         self.bottomChromeInset = bottomChromeInset
+        self.isSurfaceVisible = isSurfaceVisible
         self.onOpenComments = onOpenComments
     }
 
@@ -42,7 +45,7 @@ public struct TVStageVisualizerHostView: View {
         let stageAccent = TVDesign.brightenedStageAccent(dominantRGB, fallback: fallbackAccent)
 
         GeometryReader { geo in
-            let isPaused = (scenePhase != .active) || (!player.isPlaying && scrubbingPosition == nil)
+            let isPaused = !isSurfaceVisible || (scenePhase != .active) || (!player.isPlaying && scrubbingPosition == nil)
             TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: isPaused)) { timeline in
                 TVStageFrameView(
                     frameDate: timeline.date,

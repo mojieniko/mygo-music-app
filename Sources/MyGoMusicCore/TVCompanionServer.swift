@@ -480,11 +480,12 @@ public final class TVCompanionServer: ObservableObject {
         let cid = ObjectIdentifier(connection)
         runtime.lock.lock()
         let stopped = runtime.isStopped
-        if !stopped {
+        let tooMany = runtime.activeConnections.count >= 16
+        if !stopped && !tooMany {
             runtime.activeConnections[cid] = connection
         }
         runtime.lock.unlock()
-        guard !stopped else {
+        guard !stopped && !tooMany else {
             connection.cancel()
             return
         }
@@ -495,12 +496,20 @@ public final class TVCompanionServer: ObservableObject {
             case .ready:
                 reader.startReading()
             case .failed, .cancelled:
+                reader.cancelTimeout()
                 self?.removeConnection(cid)
             default:
                 break
             }
         }
         connection.start(queue: networkQueue)
+    }
+
+    fileprivate nonisolated func expectedTokenSnapshot() -> String {
+        runtime.lock.lock()
+        let tok = runtime.activeToken
+        runtime.lock.unlock()
+        return tok
     }
 
     fileprivate nonisolated func removeConnection(_ id: ObjectIdentifier) {
@@ -810,6 +819,9 @@ public final class TVCompanionServer: ObservableObject {
             return jsonResponse(200, ["ok": true])
 
         case ("POST", "/api/signin/redirect-relay"):
+            guard app.activeExternalAuthURL != nil else {
+                return jsonResponse(403, ["error": "No active external OAuth session"])
+            }
             guard let obj = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
                   let rawURL = (obj["url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
                   let parsed = URL(string: rawURL),
@@ -1333,7 +1345,11 @@ private final class HTTPConnectionSession: @unchecked Sendable {
     private var responded = false
 
     private let maxHeaderBytes = 128 * 1024
-    private let maxBodyBytes = 128 * 1024 * 1024
+    private let maxJSONBodyBytes = 1 * 1024 * 1024
+    private let maxSyncBodyBytes = 32 * 1024 * 1024
+    private let maxUploadBodyBytes = 128 * 1024 * 1024
+    private var resolvedMaxBodyBytes = 1 * 1024 * 1024
+    private var idleTimer: DispatchSourceTimer?
     private static let headerDelimiter = Data("\r\n\r\n".utf8)
 
     init(connection: NWConnection, server: TVCompanionServer, connectionID: ObjectIdentifier) {
@@ -1343,12 +1359,30 @@ private final class HTTPConnectionSession: @unchecked Sendable {
     }
 
     func startReading() {
+        resetIdleTimeout()
         receiveMore()
+    }
+
+    func cancelTimeout() {
+        idleTimer?.cancel()
+        idleTimer = nil
+    }
+
+    private func resetIdleTimeout() {
+        idleTimer?.cancel()
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+        timer.schedule(deadline: .now() + 15.0)
+        timer.setEventHandler { [weak self] in
+            self?.closeConnection()
+        }
+        idleTimer = timer
+        timer.resume()
     }
 
     private func receiveMore() {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
             guard let self, !self.responded else { return }
+            self.resetIdleTimeout()
             if let data, !data.isEmpty {
                 self.buffer.append(data)
             }
@@ -1396,6 +1430,32 @@ private final class HTTPConnectionSession: @unchecked Sendable {
                 }
                 parsedHeader = (method, rawTarget, headers, range.upperBound)
 
+                // 解析完请求头后立即复用统一 Token 匹配逻辑分档限定请求体大小，避免未鉴权连接占用大内存
+                let targetInfo = TVCompanionServer.parseRequestTarget(rawTarget)
+                let lowPath = targetInfo.path.lowercased()
+                let isSpecialAsset = (method == "OPTIONS") || lowPath == "/favicon.ico" || lowPath.hasPrefix("/apple-touch-icon") || lowPath == "/"
+                let routeSuffix: String
+                if isSpecialAsset {
+                    routeSuffix = ""
+                } else if let expected = server?.expectedTokenSnapshot(), !expected.isEmpty {
+                    if let matched = TVCompanionServer.matchTokenSubPath(normalizedPath: targetInfo.path, expectedToken: expected) {
+                        routeSuffix = matched
+                    } else {
+                        routeSuffix = ""
+                        resolvedMaxBodyBytes = maxJSONBodyBytes
+                    }
+                } else {
+                    routeSuffix = targetInfo.path
+                }
+
+                if routeSuffix == "/api/local/upload" || routeSuffix == "/api/plugins/install-zip" {
+                    resolvedMaxBodyBytes = maxUploadBodyBytes
+                } else if routeSuffix == "/api/sync/import" {
+                    resolvedMaxBodyBytes = maxSyncBodyBytes
+                } else {
+                    resolvedMaxBodyBytes = maxJSONBodyBytes
+                }
+
                 // 支持 Expect: 100-continue（iOS Safari / curl 大文件上传必需）
                 if !sent100Continue,
                    let expect = headers["expect"]?.lowercased(),
@@ -1413,12 +1473,22 @@ private final class HTTPConnectionSession: @unchecked Sendable {
         }
 
         guard let hdr = parsedHeader else { return false }
-        let rawBody = Data(buffer[hdr.bodyStart...])
+        let availableBodyBytes = buffer.count - hdr.bodyStart
 
         let isChunked = (hdr.headers["transfer-encoding"] ?? "").lowercased().contains("chunked")
         let finalBody: Data
         if isChunked {
-            guard let decoded = TVCompanionServer.decodeChunkedBody(rawBody, maxBytes: maxBodyBytes) else {
+            // 仅在收到结束标记或 EOF 时解码 chunked，避免每次 64KB 分片反复全量深拷贝
+            let hasChunkEnd = buffer[hdr.bodyStart...].range(of: Data("0\r\n\r\n".utf8)) != nil
+            if !hasChunkEnd && !isEOF {
+                if availableBodyBytes > resolvedMaxBodyBytes + (1024 * 1024) {
+                    sendRawResponse(status: 413, contentType: "application/json; charset=utf-8", body: Data(#"{"error":"Payload too large"}"#.utf8), headOnly: false)
+                    return true
+                }
+                return false
+            }
+            let rawBody = Data(buffer[hdr.bodyStart...])
+            guard let decoded = TVCompanionServer.decodeChunkedBody(rawBody, maxBytes: resolvedMaxBodyBytes) else {
                 sendRawResponse(status: 400, contentType: "application/json; charset=utf-8", body: Data(#"{"error":"Invalid chunked encoding"}"#.utf8), headOnly: false)
                 return true
             }
@@ -1432,18 +1502,19 @@ private final class HTTPConnectionSession: @unchecked Sendable {
             finalBody = decoded.data
         } else {
             let contentLength = Int(hdr.headers["content-length"] ?? "0") ?? 0
-            guard contentLength >= 0, contentLength <= maxBodyBytes else {
+            guard contentLength >= 0, contentLength <= resolvedMaxBodyBytes else {
                 sendRawResponse(status: 413, contentType: "application/json; charset=utf-8", body: Data(#"{"error":"Payload too large"}"#.utf8), headOnly: false)
                 return true
             }
-            if rawBody.count < contentLength {
+            if availableBodyBytes < contentLength {
                 if isEOF {
                     closeConnection()
                     return true
                 }
                 return false
             }
-            finalBody = rawBody.count > contentLength ? Data(rawBody.prefix(contentLength)) : rawBody
+            let endIdx = hdr.bodyStart + contentLength
+            finalBody = Data(buffer[hdr.bodyStart..<endIdx])
         }
 
         responded = true
@@ -1500,6 +1571,7 @@ private final class HTTPConnectionSession: @unchecked Sendable {
     }
 
     private func closeConnection() {
+        cancelTimeout()
         connection.stateUpdateHandler = nil
         connection.cancel()
         server?.removeConnection(connectionID)

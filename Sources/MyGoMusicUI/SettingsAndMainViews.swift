@@ -4012,7 +4012,7 @@ public struct MainView: View {
 
                 let libAlbumsHC = UIHostingController(
                     rootView: representable.buildSidebarChildView(titleKey: "Albums") {
-                        AnyView(BrowsePageView(page: "albums", fallbackTitle: I18n.t("Albums")))
+                        AnyView(SavedAlbumsPageView())
                     }
                 )
                 libAlbumsHC.view.backgroundColor = .clear
@@ -4228,6 +4228,28 @@ public struct MainView: View {
                     tabRootConfigs[tabID] = targetConfig
                 }
             }
+
+            if #available(iOS 18.0, *), useSidebar {
+                let sidebarEntries: [(String, String, AnyView)] = [
+                    ("tab.library.liked", "Liked Songs", AnyView(LikedSongsView())),
+                    ("tab.library.albums", "Albums", AnyView(SavedAlbumsPageView())),
+                    ("tab.library.songs", "Songs", AnyView(BrowsePageView(page: "songs", fallbackTitle: I18n.t("Songs")))),
+                    ("tab.library.artists", "Artists", AnyView(BrowsePageView(page: "artists", fallbackTitle: I18n.t("Artists"))))
+                ]
+                for (sid, titleKey, bodyView) in sidebarEntries {
+                    guard let hc = padSidebarChildControllers[sid] else { continue }
+                    let isSelected = (self.selectedTab?.identifier == sid) && !isPopupOpen
+                    let targetConfig = TabRootConfig(
+                        isActive: isSelected,
+                        accentPreset: rep.accentPreset,
+                        preferredScheme: rep.preferredScheme
+                    )
+                    if tabRootConfigs[sid.hashValue] != targetConfig {
+                        hc.rootView = rep.buildSidebarChildView(titleKey: titleKey, isActive: isSelected) { bodyView }
+                        tabRootConfigs[sid.hashValue] = targetConfig
+                    }
+                }
+            }
         }
 
         private func syncTabBadges() {
@@ -4314,9 +4336,11 @@ public struct MainView: View {
             appearance.configureWithDefaultFloatingBackground()
             appearance.configureWithDefaultMarqueeScroll()
             appearance.configureWithDefaultImageShadow()
-            appearance.floatingBackgroundEffect = UIBlurEffect(
-                style: isDark ? .systemChromeMaterialDark : .systemChromeMaterialLight
-            )
+            if #unavailable(iOS 26.0) {
+                appearance.floatingBackgroundEffect = UIBlurEffect(
+                    style: isDark ? .systemChromeMaterialDark : .systemChromeMaterialLight
+                )
+            }
             appearance.floatingBackgroundColor = nil
 
             var titleAttrs = AttributeContainer()
@@ -4819,7 +4843,7 @@ public struct MainView: View {
             )
         }
 
-        fileprivate func buildSidebarChildView(titleKey: String, @ViewBuilder content: () -> AnyView) -> AnyView {
+        fileprivate func buildSidebarChildView(titleKey: String, isActive: Bool = true, @ViewBuilder content: () -> AnyView) -> AnyView {
             AnyView(
                 PadSidebarSectionHost(title: I18n.t(titleKey), content: content())
                     .environmentObject(app)
@@ -4828,7 +4852,7 @@ public struct MainView: View {
                     .environment(\.mygoUsesNativeSidebar, true)
                     .environment(\.mygoReportVerticalScroll, onReportScroll)
                     .environment(\.mygoResetScrollTracker, onResetScroll)
-                    .environment(\.mygoIsViewVisible, true)
+                    .environment(\.mygoIsViewVisible, isActive)
                     .tint(MyGoTheme.color(for: accentPreset))
                     .preferredColorScheme(preferredScheme)
             )

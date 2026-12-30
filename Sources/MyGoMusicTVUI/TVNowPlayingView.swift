@@ -54,12 +54,18 @@ public struct TVNowPlayingView: View {
     }
 
     @EnvironmentObject private var app: AppModel
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject public var player: PlayerEngine
     @Binding public var selectedPane: Pane
     public let isFullScreenModal: Bool
+    public let isSurfaceVisible: Bool
     public let onDismiss: (() -> Void)?
     public let onRequestFullScreen: (() -> Void)?
     public let onGoHome: (() -> Void)?
+
+    private var activeSurfaceVisible: Bool {
+        isSurfaceVisible && navPath.isEmpty && scenePhase == .active
+    }
 
     private enum NowPlayingFocus: Hashable {
         case pane(Pane)
@@ -151,6 +157,7 @@ public struct TVNowPlayingView: View {
         player: PlayerEngine,
         selectedPane: Binding<Pane>,
         isFullScreenModal: Bool = false,
+        isSurfaceVisible: Bool = true,
         onDismiss: (() -> Void)? = nil,
         onRequestFullScreen: (() -> Void)? = nil,
         onGoHome: (() -> Void)? = nil
@@ -158,6 +165,7 @@ public struct TVNowPlayingView: View {
         self.player = player
         self._selectedPane = selectedPane
         self.isFullScreenModal = isFullScreenModal
+        self.isSurfaceVisible = isSurfaceVisible
         self.onDismiss = onDismiss
         self.onRequestFullScreen = onRequestFullScreen
         self.onGoHome = onGoHome
@@ -290,7 +298,11 @@ public struct TVNowPlayingView: View {
             #if os(tvOS)
             .onPlayPauseCommand {
                 resetChromeAutoHideTimer(reveal: true)
-                player.togglePlay()
+                if player.currentTrack != nil {
+                    player.togglePlay()
+                } else {
+                    onGoHome?()
+                }
             }
             .onMoveCommand { _ in
                 if chromeHidden {
@@ -307,13 +319,13 @@ public struct TVNowPlayingView: View {
         }
         #if os(tvOS)
         .interactiveDismissDisabled(isFullScreenModal && !navPath.isEmpty)
-        .onExitCommand {
+        .modifier(TVConditionalExitCommandModifier(enabled: isFullScreenModal || !navPath.isEmpty) {
             if !navPath.isEmpty {
                 navPath.removeLast()
             } else if isFullScreenModal, let onDismiss {
                 onDismiss()
             }
-        }
+        })
         #endif
         .onAppear {
             resetChromeAutoHideTimer(reveal: true)
@@ -590,6 +602,7 @@ public struct TVNowPlayingView: View {
                     accent: accent,
                     showAudioBadge: true,
                     compactBadge: false,
+                    isSurfaceVisible: activeSurfaceVisible,
                     onTapAudioBadge: {
                         showSignalPathSheet = true
                     }
@@ -675,6 +688,7 @@ public struct TVNowPlayingView: View {
             TVSynchronizedLyricsView(
                 player: player,
                 accent: accent,
+                isSurfaceVisible: activeSurfaceVisible,
                 onSeekToLine: { sec in
                     player.seek(to: sec)
                 }
@@ -696,8 +710,9 @@ public struct TVNowPlayingView: View {
             scrubbingPosition: scrubbingPosition,
             topChromeInset: isFullScreenModal ? 96 : 152,
             bottomChromeInset: isFullScreenModal ? 156 : 162,
+            isSurfaceVisible: activeSurfaceVisible,
             onOpenComments: {
-                selectedPane = .comments
+                selectPaneKeepingFocus(.comments)
             }
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -934,6 +949,7 @@ public struct TVNowPlayingView: View {
                 accent: accent,
                 showAudioBadge: true,
                 compactBadge: true,
+                isSurfaceVisible: activeSurfaceVisible,
                 onTapAudioBadge: {
                     showSignalPathSheet = true
                 }
@@ -1273,9 +1289,27 @@ private struct TVAppleMusicInterludeDotsRowView: View {
     }
 }
 
+private struct TVConditionalExitCommandModifier: ViewModifier {
+    let enabled: Bool
+    let action: () -> Void
+
+    func body(content: Content) -> some View {
+        #if os(tvOS)
+        if enabled {
+            content.onExitCommand(perform: action)
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
 private struct TVSynchronizedLyricsView: View {
     @ObservedObject var player: PlayerEngine
     let accent: Color
+    var isSurfaceVisible: Bool = true
     let onSeekToLine: (TimeInterval) -> Void
 
     @Environment(\.scenePhase) private var scenePhase
@@ -1302,7 +1336,7 @@ private struct TVSynchronizedLyricsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            let isPaused = (scenePhase != .active) || !player.isPlaying
+            let isPaused = !isSurfaceVisible || (scenePhase != .active) || !player.isPlaying
             // 监听 player.position 与 seekSettledRevision，保证暂停态或遥控快进/点选跳转时同样毫秒级立即重绘
             let _ = player.position
             let _ = player.seekSettledRevision
@@ -1540,8 +1574,10 @@ private struct TVInteractiveProgressBar: View {
     let accent: Color
     let showAudioBadge: Bool
     var compactBadge: Bool = false
+    var isSurfaceVisible: Bool = true
     var onTapAudioBadge: (() -> Void)? = nil
 
+    @Environment(\.scenePhase) private var scenePhase
     @FocusState private var isFocused: Bool
 
     var body: some View {
@@ -1549,7 +1585,8 @@ private struct TVInteractiveProgressBar: View {
         let _ = player.seekSettledRevision
         let _ = player.activeSignalCodec
         let signalPath = player.currentAudioSignalPath(sourceDisplayName: sourceName)
-        TimelineView(.periodic(from: .now, by: 0.10)) { _ in
+        let isPaused = !isSurfaceVisible || scenePhase != .active || !player.isPlaying
+        TimelineView(.animation(minimumInterval: 0.10, paused: isPaused)) { _ in
             let dur = max(1.0, player.duration > 0 ? player.duration : track.durationSeconds)
             let cur = min(dur, max(0.0, player.acousticLyricPosition()))
             let ratio = cur / dur

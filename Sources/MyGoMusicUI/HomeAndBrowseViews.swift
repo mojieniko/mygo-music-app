@@ -861,13 +861,20 @@ public struct BrowsePageView: View {
         .background(MyGoTheme.pageBackground.ignoresSafeArea())
         .mygoTrackVerticalScroll()
         .refreshable {
-            if let res = try? await app.activeSource.browse(page: page) {
+            do {
+                let res = try await app.activeSource.browse(page: page)
                 self.browseData = res
+                self.errorMsg = nil
+            } catch {
+                if browseData == nil {
+                    self.errorMsg = error.localizedDescription
+                }
             }
         }
         .navigationTitle(browseData?.title ?? fallbackTitle ?? I18n.t("Discover"))
-        .task {
+        .task(id: "\(app.activeSourceID)|\(page)") {
             isLoading = true
+            errorMsg = nil
             do {
                 let res = try await app.activeSource.browse(page: page)
                 self.browseData = res

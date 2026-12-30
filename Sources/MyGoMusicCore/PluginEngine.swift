@@ -1822,12 +1822,13 @@ public enum PluginModuleTranspiler {
 private final class PluginTimerCenter: @unchecked Sendable {
     private let lock = NSLock()
     private var nextID: Int = 1
-    private var timers: [Int: DispatchSourceTimer] = [:]
+    private var timers: [Int: (timer: DispatchSourceTimer, cleanup: (() -> Void)?)] = [:]
 
     func schedule(
         delayMs: Int,
         repeats: Bool,
         queue: DispatchQueue,
+        cleanup: (() -> Void)? = nil,
         handler: @escaping () -> Void
     ) -> Int {
         lock.lock()
@@ -1841,22 +1842,25 @@ private final class PluginTimerCenter: @unchecked Sendable {
         } else {
             timer.schedule(deadline: deadline, leeway: .milliseconds(1))
         }
-        timers[id] = timer
+        timers[id] = (timer, cleanup)
         lock.unlock()
 
         timer.setEventHandler { [weak self] in
             guard let self else { return }
             self.lock.lock()
-            let active = self.timers[id] != nil
+            let entry = self.timers[id]
             if !repeats {
                 self.timers.removeValue(forKey: id)
             }
             self.lock.unlock()
-            guard active else { return }
+            guard let entry else { return }
             if !repeats {
-                timer.cancel()
+                entry.timer.cancel()
             }
             handler()
+            if !repeats {
+                entry.cleanup?()
+            }
         }
         timer.resume()
         return id
@@ -1864,9 +1868,10 @@ private final class PluginTimerCenter: @unchecked Sendable {
 
     func cancel(id: Int) {
         lock.lock()
-        let timer = timers.removeValue(forKey: id)
+        let entry = timers.removeValue(forKey: id)
         lock.unlock()
-        timer?.cancel()
+        entry?.timer.cancel()
+        entry?.cleanup?()
     }
 
     func cancelAll() {
@@ -1874,7 +1879,10 @@ private final class PluginTimerCenter: @unchecked Sendable {
         let all = Array(timers.values)
         timers.removeAll()
         lock.unlock()
-        for t in all { t.cancel() }
+        for entry in all {
+            entry.timer.cancel()
+            entry.cleanup?()
+        }
     }
 }
 
@@ -1923,6 +1931,7 @@ public final class JSPluginSource: MusicSource, @unchecked Sendable {
     private var pendingRemovals: Set<URL> = []
     private var cancelPendingCall: (@Sendable () -> Void)?
     private var acceptedRuntime: JSPluginSource?
+    private var inFlightCallCancelers: [UUID: @Sendable (Error) -> Void] = [:]
 
     init(loginFor owner: JSPluginSource) {
         isLoginCopy = true
@@ -2330,8 +2339,19 @@ public final class JSPluginSource: MusicSource, @unchecked Sendable {
         return ctx
     }
 
-    /// 若运行时发生异常或死锁时重置 JS 上下文与挂起定时器
+    /// 若运行时发生异常或死锁时重置 JS 上下文、挂起定时器与在途并发调用
     public func resetRuntime() {
+        let cancelers: [@Sendable (Error) -> Void] = lock.withLock {
+            let list = Array(inFlightCallCancelers.values)
+            inFlightCallCancelers.removeAll()
+            return list
+        }
+        if !cancelers.isEmpty {
+            let resetErr = SourceError.message("Plugin runtime was reset")
+            for cancel in cancelers {
+                cancel(resetErr)
+            }
+        }
         jsQueue.async { [weak self] in
             guard let self else { return }
             self.timerCenter.cancelAll()
@@ -2363,13 +2383,23 @@ public final class JSPluginSource: MusicSource, @unchecked Sendable {
         let scheduleTimerNative: @convention(block) (JSValue, JSValue, Bool, JSValue) -> Int = { [weak self] callback, delayVal, repeats, argsArrayVal in
             guard let self, let ctx = JSContext.current(), !self.loginWasDiscarded, callback.isObject else { return 0 }
             let delayMs = delayVal.isUndefined || delayVal.isNull ? 0 : Int(delayVal.toInt32())
-            // 使用 JSManagedValue 绑定在当前虚拟机，避免野指针并允许取消时自动回收
+            // 使用 JSManagedValue 绑定在当前虚拟机，并在执行完成/取消/重置时统一移除托管引用避免内存泄漏
             let managedCallback = JSManagedValue(value: callback)
             let managedArgs = JSManagedValue(value: argsArrayVal)
-            ctx.virtualMachine.addManagedReference(managedCallback, withOwner: self)
-            ctx.virtualMachine.addManagedReference(managedArgs, withOwner: self)
+            let vm = ctx.virtualMachine
+            vm?.addManagedReference(managedCallback, withOwner: self)
+            vm?.addManagedReference(managedArgs, withOwner: self)
 
-            return self.timerCenter.schedule(delayMs: delayMs, repeats: repeats, queue: self.jsQueue) { [weak self] in
+            let releaseManaged: () -> Void = { [weak self, weak vm] in
+                guard let self else { return }
+                self.jsQueue.async { [weak self, weak vm] in
+                    guard let self, let vm else { return }
+                    vm.removeManagedReference(managedCallback, withOwner: self)
+                    vm.removeManagedReference(managedArgs, withOwner: self)
+                }
+            }
+
+            return self.timerCenter.schedule(delayMs: delayMs, repeats: repeats, queue: self.jsQueue, cleanup: releaseManaged) { [weak self] in
                 guard let self, !self.loginWasDiscarded, let activeCtx = self.context else { return }
                 guard let fn = managedCallback?.value, !fn.isUndefined else { return }
                 var callArgs: [Any] = []
@@ -2384,10 +2414,6 @@ public final class JSPluginSource: MusicSource, @unchecked Sendable {
                 _ = fn.call(withArguments: callArgs)
                 if activeCtx.exception != nil {
                     activeCtx.exception = nil
-                }
-                if !repeats {
-                    activeCtx.virtualMachine.removeManagedReference(managedCallback, withOwner: self)
-                    activeCtx.virtualMachine.removeManagedReference(managedArgs, withOwner: self)
                 }
             }
         }
@@ -3592,97 +3618,132 @@ public final class JSPluginSource: MusicSource, @unchecked Sendable {
             throw SourceError.unsupported(functionName)
         }
 
-        return try await withCheckedThrowingContinuation { continuation in
-            let stateLock = OSAllocatedUnfairLock(initialState: (finished: false, timer: nil as DispatchSourceTimer?))
-            let finishOnce: @Sendable (Result<Data?, Error>) -> Void = { result in
-                let shouldResume = stateLock.withLock { state -> Bool in
-                    guard !state.finished else { return false }
-                    state.finished = true
-                    state.timer?.cancel()
-                    state.timer = nil
-                    return true
-                }
-                if shouldResume {
-                    continuation.resume(with: result)
-                }
-            }
+        let callID = UUID()
+        let stateLock = OSAllocatedUnfairLock(initialState: (finished: false, timer: nil as DispatchSourceTimer?, cont: nil as CheckedContinuation<Data?, Error>?))
 
-            let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
-            timer.schedule(deadline: .now() + timeout)
-            timer.setEventHandler { [weak self] in
-                finishOnce(.failure(SourceError.message("Plugin call '\(functionName)' timed out")))
-                if functionName != "signIn" {
-                    self?.resetRuntime()
-                }
+        let finishOnce: @Sendable (Result<Data?, Error>) -> Void = { [weak self] result in
+            let cont: CheckedContinuation<Data?, Error>? = stateLock.withLock { state in
+                guard !state.finished else { return nil }
+                state.finished = true
+                state.timer?.cancel()
+                state.timer = nil
+                let c = state.cont
+                state.cont = nil
+                return c
             }
-            stateLock.withLock { state in
-                if !state.finished {
-                    state.timer = timer
-                    timer.resume()
-                }
+            self?.lock.withLock {
+                _ = self?.inFlightCallCancelers.removeValue(forKey: callID)
             }
+            cont?.resume(with: result)
+        }
 
-            jsQueue.async {
-                do {
-                    if self.loginWasDiscarded { throw CancellationError() }
-                    if let owner = self.loginOwner, owner.lock.withLock({ self.loginPhase == .pending }) {
-                        self.cancelPendingCall = { finishOnce(.failure(CancellationError())) }
-                    }
-                    let ctx = try self.ensureContext()
-                    guard let exportsObj = ctx.objectForKeyedSubscript("__exports"),
-                          let fn = exportsObj.objectForKeyedSubscript(functionName),
-                          !fn.isUndefined else {
-                        finishOnce(.failure(SourceError.unsupported(functionName)))
-                        return
-                    }
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let cancelledImmediately = stateLock.withLock { state -> Bool in
+                    if state.finished { return true }
+                    state.cont = continuation
+                    return false
+                }
+                if cancelledImmediately {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
 
-                    var callArgs: [Any] = []
-                    if let args {
-                        callArgs.append(args)
-                    }
-                    let result = fn.call(withArguments: callArgs)
-                    if let ex = ctx.exception {
-                        let err = Self.parseJSError(ex)
-                        ctx.exception = nil
+                self.lock.withLock {
+                    self.inFlightCallCancelers[callID] = { err in
                         finishOnce(.failure(err))
-                        return
                     }
+                }
 
-                    guard let result, !result.isUndefined, !result.isNull else {
-                        finishOnce(.success(nil))
-                        return
+                let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+                timer.schedule(deadline: .now() + timeout)
+                timer.setEventHandler { [weak self] in
+                    finishOnce(.failure(SourceError.message("Plugin call '\(functionName)' timed out")))
+                    if functionName != "signIn" {
+                        self?.resetRuntime()
                     }
+                }
+                stateLock.withLock { state in
+                    if !state.finished {
+                        state.timer = timer
+                        timer.resume()
+                    } else {
+                        timer.cancel()
+                    }
+                }
 
-                    if result.isObject, let thenFn = result.forProperty("then"), thenFn.isObject {
-                        let onFulfilled: @convention(block) (JSValue) -> Void = { resolvedVal in
-                            if resolvedVal.isUndefined || resolvedVal.isNull {
-                                finishOnce(.success(nil))
-                                return
-                            }
+                jsQueue.async {
+                    do {
+                        if Task.isCancelled || self.loginWasDiscarded { throw CancellationError() }
+                        if let owner = self.loginOwner, owner.lock.withLock({ self.loginPhase == .pending }) {
+                            self.cancelPendingCall = { finishOnce(.failure(CancellationError())) }
+                        }
+                        let ctx = try self.ensureContext()
+                        guard let exportsObj = ctx.objectForKeyedSubscript("__exports"),
+                              let fn = exportsObj.objectForKeyedSubscript(functionName),
+                              !fn.isUndefined else {
+                            finishOnce(.failure(SourceError.unsupported(functionName)))
+                            return
+                        }
+
+                        var callArgs: [Any] = []
+                        if let args {
+                            callArgs.append(args)
+                        }
+                        let result = fn.call(withArguments: callArgs)
+                        if let ex = ctx.exception {
+                            let err = Self.parseJSError(ex)
+                            ctx.exception = nil
+                            finishOnce(.failure(err))
+                            return
+                        }
+
+                        guard let result, !result.isUndefined, !result.isNull else {
+                            finishOnce(.success(nil))
+                            return
+                        }
+
+                        let encodeResult: (JSValue) -> Result<Data?, Error> = { value in
                             let jsonVal = ctx.objectForKeyedSubscript("JSON")
                                 .objectForKeyedSubscript("stringify")
-                                .call(withArguments: [resolvedVal])
+                                .call(withArguments: [value])
+                            if let ex = ctx.exception {
+                                let err = Self.parseJSError(ex)
+                                ctx.exception = nil
+                                return .failure(err)
+                            }
                             let jsonStr = jsonVal?.toString() ?? "null"
-                            finishOnce(.success(Data(jsonStr.utf8)))
+                            if jsonStr == "undefined" {
+                                return .success(nil)
+                            }
+                            return .success(Data(jsonStr.utf8))
                         }
-                        let onRejected: @convention(block) (JSValue) -> Void = { reasonVal in
-                            finishOnce(.failure(Self.parseJSError(reasonVal)))
+
+                        if result.isObject, let thenFn = result.forProperty("then"), thenFn.isObject {
+                            let onFulfilled: @convention(block) (JSValue) -> Void = { resolvedVal in
+                                if resolvedVal.isUndefined || resolvedVal.isNull {
+                                    finishOnce(.success(nil))
+                                    return
+                                }
+                                finishOnce(encodeResult(resolvedVal))
+                            }
+                            let onRejected: @convention(block) (JSValue) -> Void = { reasonVal in
+                                finishOnce(.failure(Self.parseJSError(reasonVal)))
+                            }
+                            _ = result.invokeMethod("then", withArguments: [
+                                JSValue(object: onFulfilled, in: ctx)!,
+                                JSValue(object: onRejected, in: ctx)!
+                            ])
+                        } else {
+                            finishOnce(encodeResult(result))
                         }
-                        _ = result.invokeMethod("then", withArguments: [
-                            JSValue(object: onFulfilled, in: ctx)!,
-                            JSValue(object: onRejected, in: ctx)!
-                        ])
-                    } else {
-                        let jsonVal = ctx.objectForKeyedSubscript("JSON")
-                            .objectForKeyedSubscript("stringify")
-                            .call(withArguments: [result])
-                        let jsonStr = jsonVal?.toString() ?? "null"
-                        finishOnce(.success(Data(jsonStr.utf8)))
+                    } catch {
+                        finishOnce(.failure(error))
                     }
-                } catch {
-                    finishOnce(.failure(error))
                 }
             }
+        } onCancel: {
+            finishOnce(.failure(CancellationError()))
         }
     }
 

@@ -515,6 +515,7 @@ private struct IOSQRCodeScannerView: View {
     let onScanned: (String) -> Void
     let onCancel: () -> Void
 
+    @Environment(\.scenePhase) private var scenePhase
     @State private var authStatus: AVAuthorizationStatus = AVCaptureDevice.authorizationStatus(for: .video)
     @State private var torchOn = false
     @State private var cameraUnavailable = false
@@ -642,6 +643,11 @@ private struct IOSQRCodeScannerView: View {
                 authStatus = granted ? .authorized : .denied
             }
         }
+        .onChange(of: scenePhase) { newPhase in
+            if newPhase == .active {
+                authStatus = AVCaptureDevice.authorizationStatus(for: .video)
+            }
+        }
     }
 }
 
@@ -698,6 +704,33 @@ private final class IOSQRCameraViewController: UIViewController, AVCaptureMetada
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         previewLayer?.frame = view.bounds
+        syncPreviewOrientation()
+    }
+
+    private func syncPreviewOrientation() {
+        guard let connection = previewLayer?.connection,
+              let interfaceOrientation = view.window?.windowScene?.interfaceOrientation else { return }
+        if #available(iOS 17.0, *) {
+            let angle: CGFloat
+            switch interfaceOrientation {
+            case .portrait: angle = 90
+            case .landscapeRight: angle = 0
+            case .landscapeLeft: angle = 180
+            case .portraitUpsideDown: angle = 270
+            default: angle = 90
+            }
+            if connection.isVideoRotationAngleSupported(angle) {
+                connection.videoRotationAngle = angle
+            }
+        } else if connection.isVideoOrientationSupported {
+            switch interfaceOrientation {
+            case .portrait: connection.videoOrientation = .portrait
+            case .landscapeRight: connection.videoOrientation = .landscapeRight
+            case .landscapeLeft: connection.videoOrientation = .landscapeLeft
+            case .portraitUpsideDown: connection.videoOrientation = .portraitUpsideDown
+            default: break
+            }
+        }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -722,41 +755,57 @@ private final class IOSQRCameraViewController: UIViewController, AVCaptureMetada
 
     func setTorch(enabled: Bool) {
         guard let device = AVCaptureDevice.default(for: .video), device.hasTorch else { return }
-        try? device.lockForConfiguration()
-        device.torchMode = enabled ? .on : .off
-        device.unlockForConfiguration()
+        let target: AVCaptureDevice.TorchMode = enabled ? .on : .off
+        guard device.torchMode != target, device.isTorchModeSupported(target) else { return }
+        do {
+            try device.lockForConfiguration()
+            defer { device.unlockForConfiguration() }
+            device.torchMode = target
+        } catch {
+            // 硬件被系统占用或权限切换中时安全跳过，避免未持锁调用 unlockForConfiguration 崩溃
+        }
     }
 
     private func configureSession() {
-        guard let device = AVCaptureDevice.default(for: .video),
-              let input = try? AVCaptureDeviceInput(device: device),
-              session.canAddInput(input) else {
-            DispatchQueue.main.async { [weak self] in
-                self?.onUnavailable?()
-            }
-            return
-        }
-        session.addInput(input)
-
-        let output = AVCaptureMetadataOutput()
-        guard session.canAddOutput(output) else {
-            DispatchQueue.main.async { [weak self] in
-                self?.onUnavailable?()
-            }
-            return
-        }
-        session.addOutput(output)
-        output.setMetadataObjectsDelegate(self, queue: .main)
-        if output.availableMetadataObjectTypes.contains(.qr) {
-            output.metadataObjectTypes = [.qr]
-        }
-
         let layer = AVCaptureVideoPreviewLayer(session: session)
         layer.videoGravity = .resizeAspectFill
         layer.frame = view.bounds
         view.layer.addSublayer(layer)
         previewLayer = layer
-        isConfigured = true
+
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            guard let device = AVCaptureDevice.default(for: .video),
+                  let input = try? AVCaptureDeviceInput(device: device),
+                  self.session.canAddInput(input) else {
+                DispatchQueue.main.async { [weak self] in
+                    self?.onUnavailable?()
+                }
+                return
+            }
+            self.session.beginConfiguration()
+            self.session.addInput(input)
+
+            let output = AVCaptureMetadataOutput()
+            guard self.session.canAddOutput(output) else {
+                self.session.commitConfiguration()
+                DispatchQueue.main.async { [weak self] in
+                    self?.onUnavailable?()
+                }
+                return
+            }
+            self.session.addOutput(output)
+            output.setMetadataObjectsDelegate(self, queue: .main)
+            if output.availableMetadataObjectTypes.contains(.qr) {
+                output.metadataObjectTypes = [.qr]
+            }
+            self.session.commitConfiguration()
+            self.isConfigured = true
+            self.session.startRunning()
+            DispatchQueue.main.async { [weak self] in
+                self?.syncPreviewOrientation()
+            }
+        }
     }
 
     func metadataOutput(

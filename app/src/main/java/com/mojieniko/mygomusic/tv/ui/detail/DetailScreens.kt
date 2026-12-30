@@ -96,6 +96,7 @@ import com.mojieniko.mygomusic.tv.ui.components.TVArtworkImage
 import com.mojieniko.mygomusic.tv.ui.components.TVEmptyStateCard
 import com.mojieniko.mygomusic.tv.ui.components.TVMetadataLinkPill
 import com.mojieniko.mygomusic.tv.ui.components.TVNowPlayingMiniPill
+import com.mojieniko.mygomusic.tv.ui.components.TVPlaylistPosterCard
 import com.mojieniko.mygomusic.tv.ui.components.TVPosterCard
 import com.mojieniko.mygomusic.tv.ui.components.TVSectionHeader
 import com.mojieniko.mygomusic.tv.ui.components.TVTrackActionDialog
@@ -1283,7 +1284,7 @@ fun BrowsePageDetailScreen(
                                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                                 ) {
                                     row.forEach { pl ->
-                                        TVPosterCard(pl.name, pl.owner, pl.imageUrl, size = 158.dp) {
+                                        TVPlaylistPosterCard(pl.name, pl.owner, pl.imageUrl, size = 158.dp) {
                                             onNavigate(TVRoute.PlaylistDetail(pl))
                                         }
                                     }
@@ -1397,7 +1398,7 @@ fun BrowsePageDetailScreen(
                 onEnqueue = { appState.player.enqueue(tr); appState.showToast(I18n.t("Added to Up Next")) },
                 onToggleLike = { scope.launch { appState.toggleLike(tr) } },
                 onOpenAlbum = tr.album.id.takeIf { it.isNotBlank() }?.let { { onNavigate(TVRoute.AlbumDetail(tr.album, tr.source)) } },
-                onOpenArtist = tr.resolvedArtistsForNavigation.firstOrNull()?.let { ar -> { onNavigate(TVRoute.ArtistDetail(ar, tr.source)) } },
+                onSelectArtist = { ar -> onNavigate(TVRoute.ArtistDetail(ar, tr.source)) },
                 onDismiss = { menuTrack = null }
             )
         }
@@ -1633,9 +1634,7 @@ private fun SimpleCollectionDetail(
                 onOpenAlbum = if (onNavigate != null && tr.album.id.isNotBlank()) {
                     { onNavigate(TVRoute.AlbumDetail(tr.album, tr.source)) }
                 } else null,
-                onOpenArtist = if (onNavigate != null && tr.resolvedArtistsForNavigation.isNotEmpty()) {
-                    { onNavigate(TVRoute.ArtistDetail(tr.resolvedArtistsForNavigation.first(), tr.source)) }
-                } else null,
+                onSelectArtist = onNavigate?.let { nav -> { ar -> nav(TVRoute.ArtistDetail(ar, tr.source)) } },
                 onDismiss = { menuTarget = null }
             )
         }

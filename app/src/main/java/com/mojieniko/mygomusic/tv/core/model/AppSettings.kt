@@ -114,7 +114,7 @@ data class AppSettings(
     val searchHistory: List<String> = emptyList(),
     val githubToken: String = "",
     val pluginUpdates: Map<String, String> = emptyMap(),
-    val reducedEffects: Boolean = isLegacyLowEndDevice()
+    val reducedEffects: Boolean = false
 ) {
     companion object {
         fun isLegacyLowEndDevice(): Boolean =

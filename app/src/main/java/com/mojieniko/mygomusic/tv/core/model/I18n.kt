@@ -1,5 +1,8 @@
 package com.mojieniko.mygomusic.tv.core.model
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -9,13 +12,17 @@ import java.util.Locale
  */
 object I18n {
     @Volatile
-    private var selected: AppLanguage = AppLanguage.SYSTEM
+    private var selectedBacking: AppLanguage = AppLanguage.SYSTEM
+
+    // 接入 Compose Snapshot 状态，使切换语言时全站即时重组生效
+    private var selectedState by mutableStateOf(AppLanguage.SYSTEM)
 
     fun setLanguage(lang: AppLanguage) {
-        selected = lang
+        selectedBacking = lang
+        selectedState = lang
     }
 
-    fun languageCode(): String = when (selected) {
+    fun languageCode(): String = when (selectedState) {
         AppLanguage.ENGLISH -> "en"
         AppLanguage.CHINESE -> "zh-CN"
         AppLanguage.SYSTEM -> {
@@ -229,6 +236,7 @@ object I18n {
         "This plugin update requests additional permissions:" to "此插件更新申请了新的权限：",
         "Approve & Update" to "授权并更新",
         "Seek Hint" to "左右方向键快退 / 快进 10 秒",
+        "◀ -10s · +10s ▶" to "◀ 快退 10s · 快进 10s ▶",
         "%d Tracks" to "%d 首歌曲",
         "%s and more · %s" to "%s 等 · %s",
         "Synced %d plugins and %d accounts from %s" to "已从 %3\$s 同步 %1\$d 个插件和 %2\$d 个账号"

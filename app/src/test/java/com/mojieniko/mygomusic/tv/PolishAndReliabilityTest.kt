@@ -1,15 +1,20 @@
 package com.mojieniko.mygomusic.tv
 
 import android.media.AudioDeviceInfo
+import com.mojieniko.mygomusic.tv.core.model.AppLanguage
+import com.mojieniko.mygomusic.tv.core.model.AppSettings
 import com.mojieniko.mygomusic.tv.core.model.Base64ByteArraySerializer
+import com.mojieniko.mygomusic.tv.core.model.I18n
 import com.mojieniko.mygomusic.tv.core.player.AudioOutputCandidate
 import com.mojieniko.mygomusic.tv.core.player.selectPreferredOutputDevice
 import com.mojieniko.mygomusic.tv.ui.components.decodeQRCodeDataUri
+import com.mojieniko.mygomusic.tv.ui.theme.TVDesign
 import com.mojieniko.mygomusic.tv.ui.theme.TVIcons
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -82,5 +87,49 @@ class PolishAndReliabilityTest {
         val serialized = json.encodeToString(Wrapper.serializer(), Wrapper(raw))
         val parsed = json.decodeFromString(Wrapper.serializer(), serialized)
         assertArrayEquals(raw, parsed.data)
+    }
+
+    @Test
+    fun defaultSettingsKeepFullVisualEffectsOnLegacyDevices() {
+        assertFalse(AppSettings().reducedEffects)
+    }
+
+    @Test
+    fun playlistFallbackArtworkDetectsLikedAndRegularPlaylists() {
+        val likedZh = TVIcons.resolvePlaylistFallbackArtwork("我喜欢的音乐")
+        val likedEn = TVIcons.resolvePlaylistFallbackArtwork("My Liked Songs")
+        val normal = TVIcons.resolvePlaylistFallbackArtwork("夜间摇滚精选")
+
+        assertEquals("FAV", likedZh.tag)
+        assertEquals(0, likedZh.paletteIndex)
+        assertEquals("FAV", likedEn.tag)
+        assertEquals(0, likedEn.paletteIndex)
+        assertEquals("ROCK", normal.tag)
+    }
+
+    @Test
+    fun formatCommentDateHandlesSecondsAndMilliseconds() {
+        assertEquals("", TVDesign.formatCommentDate(null))
+        assertEquals("", TVDesign.formatCommentDate(0L))
+        assertEquals("", TVDesign.formatCommentDate(-100L))
+        val secFormatted = TVDesign.formatCommentDate(1_700_000_000L)
+        val msFormatted = TVDesign.formatCommentDate(1_700_000_000_000L)
+        assertTrue(secFormatted.matches(Regex("\\d{4}-\\d{2}-\\d{2}")))
+        assertEquals(secFormatted, msFormatted)
+    }
+
+    @Test
+    fun i18nLanguageSwitchUpdatesImmediately() {
+        try {
+            I18n.setLanguage(AppLanguage.ENGLISH)
+            assertEquals("Home", I18n.t("Home"))
+            assertEquals("◀ -10s · +10s ▶", I18n.t("◀ -10s · +10s ▶"))
+
+            I18n.setLanguage(AppLanguage.CHINESE)
+            assertEquals("首页", I18n.t("Home"))
+            assertEquals("◀ 快退 10s · 快进 10s ▶", I18n.t("◀ -10s · +10s ▶"))
+        } finally {
+            I18n.setLanguage(AppLanguage.SYSTEM)
+        }
     }
 }

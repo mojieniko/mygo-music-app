@@ -37,10 +37,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -59,6 +61,7 @@ import com.mojieniko.mygomusic.tv.ui.components.TVActionPillButton
 import com.mojieniko.mygomusic.tv.ui.components.TVConfirmDialog
 import com.mojieniko.mygomusic.tv.ui.components.TVEmptyStateCard
 import com.mojieniko.mygomusic.tv.ui.components.TVNowPlayingMiniPill
+import com.mojieniko.mygomusic.tv.ui.components.TVPlaylistPosterCard
 import com.mojieniko.mygomusic.tv.ui.components.TVPosterCard
 import com.mojieniko.mygomusic.tv.ui.components.TVSegmentedControl
 import com.mojieniko.mygomusic.tv.ui.components.TVTrackActionDialog
@@ -72,6 +75,7 @@ import kotlinx.coroutines.launch
 /**
  * 遥控器友好搜索页：系统输入法 + A-Z/0-9 快捷输入条 + 历史/建议胶囊 + 5 分类结果。
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun SearchScreen(
     appState: AppState,
@@ -95,6 +99,8 @@ fun SearchScreen(
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
     var menuTarget by remember { mutableStateOf<Pair<List<Track>, Int>?>(null) }
     val textFieldFocus = remember { FocusRequester() }
+    val searchBoxFocus = remember { FocusRequester() }
+    var wasEditing by remember { mutableStateOf(false) }
 
     // 按返回键先退出编辑态收起软键盘
     BackHandler(enabled = isEditing) {
@@ -108,7 +114,11 @@ fun SearchScreen(
             keyboard?.show()
         } else {
             keyboard?.hide()
+            if (wasEditing) {
+                runCatching { searchBoxFocus.requestFocus() }
+            }
         }
+        wasEditing = isEditing
     }
 
     LazyColumn(
@@ -128,6 +138,7 @@ fun SearchScreen(
                 Row(
                     modifier = Modifier
                         .weight(1f)
+                        .focusRequester(searchBoxFocus)
                         .clip(RoundedCornerShape(14.dp))
                         .background(
                             if (searchBoxFocused && !isEditing) Color.White.copy(alpha = 0.22f)
@@ -164,7 +175,7 @@ fun SearchScreen(
                                     appState.triggerSearch(debounceMs = 350L, withSuggestions = true)
                                 },
                                 singleLine = true,
-                                textStyle = TextStyle(color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, fontFamily = TVDesign.AppFontFamily, platformStyle = TVDesign.CleanPlatformTextStyle),
+                                textStyle = TextStyle(color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, fontFamily = TVDesign.AppFontFamily, platformStyle = TVDesign.CleanPlatformTextStyle, lineHeightStyle = TVDesign.CleanLineHeightStyle),
                                 cursorBrush = SolidColor(accent),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(
@@ -310,10 +321,17 @@ fun SearchScreen(
             }
         }
 
-        // 2 行全屏居中 D-Pad 快捷字母网格（零横滑溢出）
+        // 2 行全屏居中 D-Pad 快捷字母网格（零横滑溢出 + 边界封口）
         item {
             val row1 = ('A'..'R').map { it.toString() }
             val row2 = ('S'..'Z').map { it.toString() } + ('0'..'9').map { it.toString() }
+            val hasResults = !isSearching && (
+                !result.tracks.isNullOrEmpty() ||
+                    !result.albums.isNullOrEmpty() ||
+                    !result.artists.isNullOrEmpty() ||
+                    !result.playlists.isNullOrEmpty() ||
+                    !result.shows.isNullOrEmpty()
+                )
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -322,25 +340,53 @@ fun SearchScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    row1.forEach { ch ->
-                        SearchKeyChip(ch, accent) {
+                    row1.forEachIndexed { idx, ch ->
+                        SearchKeyChip(
+                            label = ch,
+                            accent = accent,
+                            modifier = Modifier.focusProperties {
+                                if (idx == 0) left = FocusRequester.Cancel
+                                if (idx == row1.lastIndex) right = FocusRequester.Cancel
+                            }
+                        ) {
                             appState.setSearchQuery(query + ch.lowercase())
                             appState.triggerSearch(debounceMs = 350L, withSuggestions = true)
                         }
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    row2.forEach { ch ->
-                        SearchKeyChip(ch, accent) {
+                    row2.forEachIndexed { idx, ch ->
+                        SearchKeyChip(
+                            label = ch,
+                            accent = accent,
+                            modifier = Modifier.focusProperties {
+                                if (idx == 0) left = FocusRequester.Cancel
+                                if (!hasResults) down = FocusRequester.Cancel
+                            }
+                        ) {
                             appState.setSearchQuery(query + ch.lowercase())
                             appState.triggerSearch(debounceMs = 350L, withSuggestions = true)
                         }
                     }
-                    SearchKeyChip("空格", accent, wide = true) {
+                    SearchKeyChip(
+                        label = "空格",
+                        accent = accent,
+                        wide = true,
+                        modifier = if (!hasResults) Modifier.focusProperties { down = FocusRequester.Cancel } else Modifier
+                    ) {
                         appState.setSearchQuery("$query ")
                         appState.triggerSearch(debounceMs = 350L, withSuggestions = true)
                     }
-                    SearchKeyChip("", accent, wide = true, icon = TVIcons.Backspace) {
+                    SearchKeyChip(
+                        label = "",
+                        accent = accent,
+                        wide = true,
+                        icon = TVIcons.Backspace,
+                        modifier = Modifier.focusProperties {
+                            right = FocusRequester.Cancel
+                            if (!hasResults) down = FocusRequester.Cancel
+                        }
+                    ) {
                         appState.setSearchQuery(query.dropLast(1))
                         appState.triggerSearch(debounceMs = 350L, withSuggestions = true)
                     }
@@ -438,7 +484,7 @@ fun SearchScreen(
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         row.forEach { pl ->
-                            TVPosterCard(pl.name, pl.owner, pl.imageUrl, size = 158.dp) {
+                            TVPlaylistPosterCard(pl.name, pl.owner, pl.imageUrl, size = 158.dp) {
                                 onNavigate(TVRoute.PlaylistDetail(pl))
                             }
                         }
@@ -499,7 +545,7 @@ fun SearchScreen(
                 onEnqueue = { appState.player.enqueue(tr); appState.showToast(I18n.t("Added to Up Next")) },
                 onToggleLike = { scope.launch { appState.toggleLike(tr) } },
                 onOpenAlbum = tr.album.id.takeIf { it.isNotBlank() }?.let { { onNavigate(TVRoute.AlbumDetail(tr.album, tr.source)) } },
-                onOpenArtist = tr.resolvedArtistsForNavigation.firstOrNull()?.let { ar -> { onNavigate(TVRoute.ArtistDetail(ar, tr.source)) } },
+                onSelectArtist = { ar -> onNavigate(TVRoute.ArtistDetail(ar, tr.source)) },
                 onDismiss = { menuTarget = null }
             )
         }
@@ -512,12 +558,13 @@ private fun SearchKeyChip(
     accent: Color,
     wide: Boolean = false,
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by androidx.compose.animation.core.animateFloatAsState(if (focused) 1.08f else 1f, label = "keyScale")
     Box(
-        modifier = Modifier
+        modifier = modifier
             .width(if (wide) 52.dp else 34.dp)
             .height(34.dp)
             .scale(scale)

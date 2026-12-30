@@ -75,6 +75,7 @@ import com.mojieniko.mygomusic.tv.ui.theme.LocalReducedEffects
 import com.mojieniko.mygomusic.tv.ui.components.TVActionPillButton
 import com.mojieniko.mygomusic.tv.ui.components.TVArtworkImage
 import com.mojieniko.mygomusic.tv.ui.components.TVGradientPosterCard
+import com.mojieniko.mygomusic.tv.ui.components.TVPlaylistPosterCard
 import com.mojieniko.mygomusic.tv.ui.components.TVPosterCard
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -149,7 +150,7 @@ fun HomeScreen(
         contentPadding = PaddingValues(top = 8.dp, bottom = TVDesign.BottomInset),
         verticalArrangement = Arrangement.spacedBy(TVDesign.SectionSpacing)
     ) {
-        // 1. 标志性「每日推荐」3 封面错落黑胶 Hero 大卡
+        // 1. 标志性「每日推荐」3 封面错落黑胶 Hero 大卡（冷启时原位渲染等高骨架，消除布局跳变）
         if (leadPair != null) {
             item(key = "hero") {
                 val section = leadPair.first
@@ -179,6 +180,10 @@ fun HomeScreen(
                     }
                 )
             }
+        } else if (isLoading) {
+            item(key = "hero-skeleton") {
+                DailyHeroSkeletonCard(accent = accent)
+            }
         }
 
         // 1.5 插件自定义导航「探索」横排
@@ -207,8 +212,8 @@ fun HomeScreen(
             }
         }
 
-        // 2. 加载 / 错误 / 空态
-        if (isLoading && isEmpty) {
+        // 2. 加载 / 错误 / 空态（已展示 Hero 骨架卡时不再重复转圈）
+        if (isLoading && isEmpty && leadPair != null) {
             item(key = "loading") {
                 Row(
                     modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset, vertical = 20.dp),
@@ -305,7 +310,7 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
                     ) {
                         items(myPlaylists, key = { it.id }) { pl ->
-                            TVPosterCard(pl.name, pl.owner, pl.imageUrl) {
+                            TVPlaylistPosterCard(pl.name, pl.owner, pl.imageUrl) {
                                 onNavigate(TVRoute.PlaylistDetail(pl))
                             }
                         }
@@ -386,9 +391,55 @@ fun HomeScreen(
                 onEnqueue = { appState.player.enqueue(tr); appState.showToast(I18n.t("Added to Up Next")) },
                 onToggleLike = { scope.launch { appState.toggleLike(tr) } },
                 onOpenAlbum = tr.album.id.takeIf { it.isNotBlank() }?.let { { onNavigate(TVRoute.AlbumDetail(tr.album, tr.source)) } },
-                onOpenArtist = tr.resolvedArtistsForNavigation.firstOrNull()?.let { ar -> { onNavigate(TVRoute.ArtistDetail(ar, tr.source)) } },
+                onSelectArtist = { ar -> onNavigate(TVRoute.ArtistDetail(ar, tr.source)) },
                 onDismiss = { menuTrack = null }
             )
+        }
+    }
+}
+
+@Composable
+private fun DailyHeroSkeletonCard(accent: Color) {
+    val inf = rememberInfiniteTransition(label = "heroSkel")
+    val pulse by inf.animateFloat(
+        initialValue = 0.08f,
+        targetValue = 0.18f,
+        animationSpec = infiniteRepeatable(tween(950, easing = LinearEasing), RepeatMode.Reverse),
+        label = "heroSkelPulse"
+    )
+    val shape = RoundedCornerShape(TVDesign.HeroCornerRadius)
+    Box(
+        modifier = Modifier
+            .padding(horizontal = TVDesign.HorizontalInset)
+            .fillMaxWidth()
+            .height(172.dp)
+            .shadow(14.dp, shape)
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF1A1D28), accent.copy(alpha = 0.16f), Color(0xFF14161F))
+                )
+            )
+            .border(0.8.dp, Color.White.copy(alpha = 0.12f), shape)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 26.dp, vertical = 18.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(modifier = Modifier.width(86.dp).height(11.dp).clip(CircleShape).background(Color.White.copy(alpha = pulse)))
+                Box(modifier = Modifier.width(190.dp).height(26.dp).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = pulse * 1.2f)))
+                Box(modifier = Modifier.width(240.dp).height(12.dp).clip(CircleShape).background(Color.White.copy(alpha = pulse * 0.85f)))
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(modifier = Modifier.width(82.dp).height(30.dp).clip(CircleShape).background(accent.copy(alpha = 0.35f)))
+                    Box(modifier = Modifier.width(96.dp).height(30.dp).clip(CircleShape).background(Color.White.copy(alpha = pulse)))
+                }
+            }
+            Box(modifier = Modifier.width(230.dp).height(132.dp), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.size(104.dp).offset(x = 46.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)))
+                Box(modifier = Modifier.size(120.dp).offset(x = 8.dp).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = pulse)))
+            }
         }
     }
 }
@@ -638,7 +689,7 @@ fun BrowseSectionBlock(
                 horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
             ) {
                 items(list) { pl ->
-                    TVPosterCard(pl.name, pl.owner, pl.imageUrl) { onNavigate(TVRoute.PlaylistDetail(pl)) }
+                    TVPlaylistPosterCard(pl.name, pl.owner, pl.imageUrl) { onNavigate(TVRoute.PlaylistDetail(pl)) }
                 }
             }
         }

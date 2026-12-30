@@ -217,15 +217,13 @@ fun TVMainRootScreen(
                                     .focusProperties {
                                         if (tab == RootTab.entries.first()) left = FocusRequester.Cancel
                                         if (tab == RootTab.entries.last()) right = FocusRequester.Cancel
-                                        if (topRoute == null) {
-                                            when (selectedTab) {
-                                                RootTab.NOW_PLAYING -> if (currentTrack != null && nowPlayingPane != NowPlayingPane.STAGE) {
-                                                    down = nowPlayingPrimaryFocus
-                                                }
-                                                RootTab.LIBRARY -> down = librarySidebarFocus
-                                                RootTab.SETTINGS -> down = settingsSidebarFocus
-                                                else -> Unit
+                                        when (selectedTab) {
+                                            RootTab.NOW_PLAYING -> if (currentTrack != null && nowPlayingPane != NowPlayingPane.STAGE) {
+                                                down = nowPlayingPrimaryFocus
                                             }
+                                            RootTab.LIBRARY -> down = librarySidebarFocus
+                                            RootTab.SETTINGS -> down = settingsSidebarFocus
+                                            else -> Unit
                                         }
                                     }
                             ) {

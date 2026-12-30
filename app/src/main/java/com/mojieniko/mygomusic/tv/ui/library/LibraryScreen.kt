@@ -49,6 +49,7 @@ import com.mojieniko.mygomusic.tv.core.state.AppState
 import androidx.compose.runtime.rememberCoroutineScope
 import com.mojieniko.mygomusic.tv.ui.components.TVActionPillButton
 import com.mojieniko.mygomusic.tv.ui.components.TVEmptyStateCard
+import com.mojieniko.mygomusic.tv.ui.components.TVPlaylistPosterCard
 import com.mojieniko.mygomusic.tv.ui.components.TVPosterCard
 import com.mojieniko.mygomusic.tv.ui.components.TVTrackActionDialog
 import com.mojieniko.mygomusic.tv.ui.components.TVTrackRow
@@ -219,6 +220,8 @@ fun LibraryScreen(
                     emptySubtitle = "在当前音源创建或收藏歌单后会同步显示",
                     accent = accent,
                     items = allPlaylists.map { Triple(it.name, it.owner, it.imageUrl) to TVRoute.PlaylistDetail(it) },
+                    isPlaylistGrid = true,
+                    leftFocus = sidebarFocus,
                     onNavigate = onNavigate
                 )
                 LibraryCategory.ALBUMS -> GridPane(
@@ -228,6 +231,7 @@ fun LibraryScreen(
                     emptySubtitle = "在专辑详情页点击收藏即可加入音乐库",
                     accent = accent,
                     items = albums.map { Triple(it.name, it.artistNames, it.imageUrl) to TVRoute.AlbumDetail(it) },
+                    leftFocus = sidebarFocus,
                     onNavigate = onNavigate
                 )
                 LibraryCategory.SHOWS -> GridPane(
@@ -237,6 +241,7 @@ fun LibraryScreen(
                     emptySubtitle = "订阅播客后可在此快捷继续收听",
                     accent = accent,
                     items = shows.map { Triple(it.name, it.publisher, it.imageUrl) to TVRoute.ShowDetail(it) },
+                    leftFocus = sidebarFocus,
                     onNavigate = onNavigate
                 )
             }
@@ -254,7 +259,7 @@ fun LibraryScreen(
                 onEnqueue = { appState.player.enqueue(tr); appState.showToast(I18n.t("Added to Up Next")) },
                 onToggleLike = { scope.launch { appState.toggleLike(tr) } },
                 onOpenAlbum = tr.album.id.takeIf { it.isNotBlank() }?.let { { onNavigate(TVRoute.AlbumDetail(tr.album, tr.source)) } },
-                onOpenArtist = tr.resolvedArtistsForNavigation.firstOrNull()?.let { ar -> { onNavigate(TVRoute.ArtistDetail(ar, tr.source)) } },
+                onSelectArtist = { ar -> onNavigate(TVRoute.ArtistDetail(ar, tr.source)) },
                 onDismiss = { menuTarget = null }
             )
         }
@@ -333,7 +338,14 @@ private fun TrackListPane(
             ) {
                 Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 if (tracks.isNotEmpty()) {
-                    TVActionPillButton(I18n.t("Play All"), TVIcons.PlayFill, prominent = true, accent = accent, onClick = onPlayAll)
+                    TVActionPillButton(
+                        I18n.t("Play All"),
+                        TVIcons.PlayFill,
+                        prominent = true,
+                        accent = accent,
+                        modifier = if (leftFocus != null) Modifier.focusProperties { left = leftFocus } else Modifier,
+                        onClick = onPlayAll
+                    )
                     TVActionPillButton(I18n.t("Shuffle"), TVIcons.Shuffle, prominent = false, accent = accent, onClick = onShuffle)
                 }
             }
@@ -361,6 +373,7 @@ private fun TrackListPane(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun GridPane(
     title: String,
@@ -369,6 +382,8 @@ private fun GridPane(
     emptySubtitle: String,
     accent: Color,
     items: List<Pair<Triple<String, String?, String?>, TVRoute>>,
+    isPlaylistGrid: Boolean = false,
+    leftFocus: FocusRequester? = null,
     onNavigate: (TVRoute) -> Unit
 ) {
     LazyColumn(
@@ -386,8 +401,15 @@ private fun GridPane(
                 key = { rIdx, row -> "lib-grid-$rIdx-${row.first().first.first}" }
             ) { _, row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    row.forEach { (meta, route) ->
-                        TVPosterCard(meta.first, meta.second, meta.third, size = 136.dp) { onNavigate(route) }
+                    row.forEachIndexed { colIdx, (meta, route) ->
+                        val cardModifier = if (colIdx == 0 && leftFocus != null) {
+                            Modifier.focusProperties { left = leftFocus }
+                        } else Modifier
+                        if (isPlaylistGrid) {
+                            TVPlaylistPosterCard(meta.first, meta.second, meta.third, size = 136.dp, modifier = cardModifier) { onNavigate(route) }
+                        } else {
+                            TVPosterCard(meta.first, meta.second, meta.third, size = 136.dp, modifier = cardModifier) { onNavigate(route) }
+                        }
                     }
                 }
             }

@@ -180,6 +180,15 @@ object TVDesign {
         return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
     }
 
+    fun formatCommentDate(rawTimestamp: Long?): String {
+        if (rawTimestamp == null || rawTimestamp <= 0L) return ""
+        val millis = if (rawTimestamp > 10_000_000_000L) rawTimestamp else rawTimestamp * 1000L
+        return runCatching {
+            java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
+                .format(java.util.Date(millis))
+        }.getOrDefault("")
+    }
+
     val ThemePalettes: List<Pair<Color, Color>> = listOf(
         Color(0xFFD63D5C) to Color(0xFF7A1A3D),
         Color(0xFF386BDB) to Color(0xFF1F338A),

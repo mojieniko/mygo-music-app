@@ -47,6 +47,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -54,6 +55,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -73,7 +75,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.window.Dialog
+import com.mojieniko.mygomusic.tv.core.model.Artist
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -466,6 +470,7 @@ fun TVPosterCard(
     imageUrl: String?,
     size: Dp = TVDesign.AlbumCardSize,
     circular: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -478,7 +483,7 @@ fun TVPosterCard(
     val shape: Shape = if (circular) CircleShape else RoundedCornerShape(TVDesign.CardCornerRadius)
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .width(size)
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clickable(
@@ -535,6 +540,7 @@ fun TVGradientPosterCard(
     icon: ImageVector = TVIcons.MusicNote,
     paletteIndex: Int? = null,
     size: Dp = TVDesign.AlbumCardSize,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -552,7 +558,7 @@ fun TVGradientPosterCard(
     val isRadio = tag == "FM"
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .width(size)
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clickable(
@@ -679,6 +685,35 @@ fun TVGradientPosterCard(
                 )
             }
         }
+    }
+}
+
+/**
+ * 歌单海报卡：有封面显示真实封面，无封面自动升级为绯红心形/语义主题渐变海报。
+ */
+@Composable
+fun TVPlaylistPosterCard(
+    name: String,
+    owner: String?,
+    imageUrl: String?,
+    size: Dp = TVDesign.AlbumCardSize,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    if (!imageUrl.isNullOrBlank()) {
+        TVPosterCard(title = name, subtitle = owner, imageUrl = imageUrl, size = size, modifier = modifier, onClick = onClick)
+    } else {
+        val spec = remember(name, owner) { TVIcons.resolvePlaylistFallbackArtwork(name, owner) }
+        TVGradientPosterCard(
+            title = name,
+            subtitle = owner,
+            tag = spec.tag,
+            icon = spec.icon,
+            paletteIndex = spec.paletteIndex,
+            size = size,
+            modifier = modifier,
+            onClick = onClick
+        )
     }
 }
 
@@ -1244,6 +1279,7 @@ fun TVAudioFormatBadge(
 /**
  * Apple TV 风格液态玻璃分段控制器。
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun <T> TVSegmentedControl(
     options: List<T>,
@@ -1252,6 +1288,7 @@ fun <T> TVSegmentedControl(
     embeddedInGlass: Boolean = false,
     iconFor: ((T) -> ImageVector)? = null,
     labelFor: (T) -> String,
+    firstItemLeftFocus: FocusRequester? = null,
     modifier: Modifier = Modifier,
     onSelect: (T) -> Unit
 ) {
@@ -1268,12 +1305,15 @@ fun <T> TVSegmentedControl(
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        options.forEach { option ->
+        options.forEachIndexed { idx, option ->
             TVGlassPillTab(
                 title = labelFor(option),
                 icon = iconFor?.invoke(option),
                 selected = (option == selected),
                 accent = accent,
+                modifier = if (idx == 0 && firstItemLeftFocus != null) {
+                    Modifier.focusProperties { left = firstItemLeftFocus }
+                } else Modifier,
                 onClick = { onSelect(option) }
             )
         }
@@ -1288,6 +1328,7 @@ fun TVColorSwatchButton(
     title: String,
     swatchColor: Color,
     isSelected: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -1304,7 +1345,7 @@ fun TVColorSwatchButton(
     val fg = if (focused) Color.Black else Color.White
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .scale(scale)
             .shadow(if (focused) 10.dp else 0.dp, CircleShape)
             .clip(CircleShape)
@@ -1534,12 +1575,19 @@ fun TVNowPlayingMiniPill(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Icon(
-            if (isPlaying) TVIcons.Waveform else TVIcons.PlayFill,
-            contentDescription = null,
-            tint = if (focused) Color.Black else accent,
-            modifier = Modifier.size(14.dp)
-        )
+        if (isPlaying) {
+            TVEqualizerBars(
+                color = if (focused) Color.Black else accent,
+                modifier = Modifier.size(13.dp)
+            )
+        } else {
+            Icon(
+                TVIcons.PlayFill,
+                contentDescription = null,
+                tint = if (focused) Color.Black else accent,
+                modifier = Modifier.size(14.dp)
+            )
+        }
     }
 }
 
@@ -1582,8 +1630,106 @@ fun TVEmptyStateCard(
 }
 
 /**
+ * 多歌手合唱快捷选择弹窗（对标 Apple tvOS `TVMultiArtistPickerSheet`）。
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun TVMultiArtistPickerDialog(
+    artists: List<Artist>,
+    accent: Color,
+    onSelect: (Artist) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val firstFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        runCatching { firstFocus.requestFocus() }
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .width(420.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color(0xF2151821))
+                .border(1.dp, TVDesign.GlassTopHighlightBorder, RoundedCornerShape(18.dp))
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                I18n.t("Go to Artist"),
+                color = Color.White,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(bottom = 4.dp)
+            )
+            artists.forEachIndexed { idx, ar ->
+                val isFirst = (idx == 0)
+                val isLast = (idx == artists.lastIndex)
+                ArtistChoiceRow(
+                    artist = ar,
+                    accent = accent,
+                    modifier = (if (isFirst) Modifier.focusRequester(firstFocus) else Modifier)
+                        .focusProperties {
+                            left = FocusRequester.Cancel
+                            right = FocusRequester.Cancel
+                            if (isFirst) up = FocusRequester.Cancel
+                            if (isLast) down = FocusRequester.Cancel
+                        }
+                ) {
+                    onSelect(ar)
+                    onDismiss()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtistChoiceRow(
+    artist: Artist,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val fg = if (focused) Color.Black else Color.White
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (focused) Color.White else Color.White.copy(alpha = 0.06f))
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        TVArtworkImage(artist.imageUrl, size = 40.dp, cornerRadius = 20.dp, circular = true)
+        Text(
+            artist.name,
+            color = fg,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Icon(
+            TVIcons.ChevronRight,
+            contentDescription = null,
+            tint = if (focused) Color.Black.copy(alpha = 0.65f) else accent.copy(alpha = 0.72f),
+            modifier = Modifier.size(15.dp)
+        )
+    }
+}
+
+/**
  * 液态玻璃二次确认弹窗（默认焦点落取消，防止遥控误按删除/清空）。
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun TVConfirmDialog(
     title: String,
@@ -1618,13 +1764,24 @@ fun TVConfirmDialog(
                     title = I18n.t("Cancel"),
                     prominent = false,
                     accent = accent,
-                    modifier = Modifier.focusRequester(cancelFocus),
+                    modifier = Modifier
+                        .focusRequester(cancelFocus)
+                        .focusProperties {
+                            up = FocusRequester.Cancel
+                            down = FocusRequester.Cancel
+                            left = FocusRequester.Cancel
+                        },
                     onClick = onDismiss
                 )
                 TVActionPillButton(
                     title = confirmLabel,
                     prominent = true,
                     accent = if (destructive) Color(0xFFE53935) else accent,
+                    modifier = Modifier.focusProperties {
+                        up = FocusRequester.Cancel
+                        down = FocusRequester.Cancel
+                        right = FocusRequester.Cancel
+                    },
                     onClick = {
                         onConfirm()
                         onDismiss()
@@ -1635,9 +1792,19 @@ fun TVConfirmDialog(
     }
 }
 
+private data class TrackMenuAction(
+    val title: String,
+    val icon: ImageVector,
+    val tint: Color,
+    val destructive: Boolean = false,
+    val autoClose: Boolean = true,
+    val onClick: () -> Unit
+)
+
 /**
- * 歌曲长按 / 菜单键弹出的液态玻璃快捷动作菜单。
+ * 歌曲长按 / 菜单键弹出的液态玻璃快捷动作菜单（内置多歌手选择子面板与焦点闭环封口）。
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun TVTrackActionDialog(
     track: Track,
@@ -1649,14 +1816,91 @@ fun TVTrackActionDialog(
     onToggleLike: (() -> Unit)? = null,
     onOpenAlbum: (() -> Unit)? = null,
     onOpenArtist: (() -> Unit)? = null,
+    onSelectArtist: ((Artist) -> Unit)? = null,
     onRemoveFromQueue: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val firstFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        runCatching { firstFocus.requestFocus() }
+    val artistFirstFocus = remember { FocusRequester() }
+    var pickingArtist by remember { mutableStateOf(false) }
+    val artists = remember(track) { track.resolvedArtistsForNavigation }
+
+    BackHandler(enabled = pickingArtist) {
+        pickingArtist = false
     }
-    Dialog(onDismissRequest = onDismiss) {
+
+    LaunchedEffect(pickingArtist) {
+        if (pickingArtist) {
+            runCatching { artistFirstFocus.requestFocus() }
+        } else {
+            runCatching { firstFocus.requestFocus() }
+        }
+    }
+
+    val actions = buildList {
+        if (onPlay != null) {
+            add(TrackMenuAction(I18n.t("Play"), TVIcons.PlayFill, accent, onClick = onPlay))
+        }
+        if (onPlayNext != null) {
+            add(TrackMenuAction(I18n.t("Play Next"), TVIcons.TextInsert, accent, onClick = onPlayNext))
+        }
+        if (onEnqueue != null) {
+            add(TrackMenuAction(I18n.t("Add to Up Next"), TVIcons.TextAppend, accent, onClick = onEnqueue))
+        }
+        if (onToggleLike != null) {
+            add(
+                TrackMenuAction(
+                    if (isLiked) I18n.t("Unlike") else I18n.t("Like"),
+                    if (isLiked) TVIcons.HeartFill else TVIcons.Heart,
+                    accent,
+                    onClick = onToggleLike
+                )
+            )
+        }
+        if (onOpenAlbum != null && track.album.id.isNotBlank()) {
+            add(TrackMenuAction(I18n.t("Go to Album"), TVIcons.OpticalDisc, accent, onClick = onOpenAlbum))
+        }
+        if (artists.isNotEmpty() && (onSelectArtist != null || onOpenArtist != null)) {
+            if (onSelectArtist != null && artists.size > 1) {
+                add(
+                    TrackMenuAction(
+                        I18n.t("Go to Artist"),
+                        TVIcons.PersonFill,
+                        accent,
+                        autoClose = false,
+                        onClick = { pickingArtist = true }
+                    )
+                )
+            } else {
+                add(
+                    TrackMenuAction(
+                        I18n.t("Go to Artist"),
+                        TVIcons.PersonFill,
+                        accent,
+                        onClick = {
+                            if (onSelectArtist != null) onSelectArtist(artists.first())
+                            else onOpenArtist?.invoke()
+                        }
+                    )
+                )
+            }
+        }
+        if (onRemoveFromQueue != null) {
+            add(
+                TrackMenuAction(
+                    I18n.t("Remove from Up Next"),
+                    TVIcons.Trash,
+                    Color(0xFFFF6961),
+                    destructive = true,
+                    onClick = onRemoveFromQueue
+                )
+            )
+        }
+    }
+
+    Dialog(onDismissRequest = {
+        if (pickingArtist) pickingArtist = false else onDismiss()
+    }) {
         Column(
             modifier = Modifier
                 .width(400.dp)
@@ -1666,60 +1910,64 @@ fun TVTrackActionDialog(
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                TVArtworkImage(track.album.imageUrl, size = 46.dp, cornerRadius = 8.dp)
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(track.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(track.artistNames, color = Color.White.copy(alpha = 0.62f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (pickingArtist) {
+                Text(
+                    I18n.t("Go to Artist"),
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                )
+                artists.forEachIndexed { idx, ar ->
+                    val isFirst = (idx == 0)
+                    val isLast = (idx == artists.lastIndex)
+                    ArtistChoiceRow(
+                        artist = ar,
+                        accent = accent,
+                        modifier = (if (isFirst) Modifier.focusRequester(artistFirstFocus) else Modifier)
+                            .focusProperties {
+                                left = FocusRequester.Cancel
+                                right = FocusRequester.Cancel
+                                if (isFirst) up = FocusRequester.Cancel
+                                if (isLast) down = FocusRequester.Cancel
+                            }
+                    ) {
+                        onSelectArtist?.invoke(ar)
+                        onDismiss()
+                    }
                 }
-            }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    TVArtworkImage(track.album.imageUrl, size = 46.dp, cornerRadius = 8.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(track.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(track.artistNames, color = Color.White.copy(alpha = 0.62f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
 
-            if (onPlay != null) {
-                TrackMenuItem(I18n.t("Play"), TVIcons.PlayFill, accent, modifier = Modifier.focusRequester(firstFocus)) {
-                    onPlay(); onDismiss()
-                }
-            }
-            if (onPlayNext != null) {
-                TrackMenuItem(
-                    I18n.t("Play Next"),
-                    TVIcons.TextInsert,
-                    accent,
-                    modifier = if (onPlay == null) Modifier.focusRequester(firstFocus) else Modifier
-                ) {
-                    onPlayNext(); onDismiss()
-                }
-            }
-            if (onEnqueue != null) {
-                TrackMenuItem(I18n.t("Add to Up Next"), TVIcons.TextAppend, accent) {
-                    onEnqueue(); onDismiss()
-                }
-            }
-            if (onToggleLike != null) {
-                TrackMenuItem(
-                    if (isLiked) I18n.t("Unlike") else I18n.t("Like"),
-                    if (isLiked) TVIcons.HeartFill else TVIcons.Heart,
-                    accent
-                ) {
-                    onToggleLike(); onDismiss()
-                }
-            }
-            if (onOpenAlbum != null && track.album.id.isNotBlank()) {
-                TrackMenuItem(I18n.t("Go to Album"), TVIcons.OpticalDisc, accent) {
-                    onOpenAlbum(); onDismiss()
-                }
-            }
-            if (onOpenArtist != null && track.resolvedArtistsForNavigation.isNotEmpty()) {
-                TrackMenuItem(I18n.t("Go to Artist"), TVIcons.PersonFill, accent) {
-                    onOpenArtist(); onDismiss()
-                }
-            }
-            if (onRemoveFromQueue != null) {
-                TrackMenuItem(I18n.t("Remove from Up Next"), TVIcons.Trash, Color(0xFFFF6961), destructive = true) {
-                    onRemoveFromQueue(); onDismiss()
+                actions.forEachIndexed { idx, action ->
+                    val isFirst = (idx == 0)
+                    val isLast = (idx == actions.lastIndex)
+                    TrackMenuItem(
+                        title = action.title,
+                        icon = action.icon,
+                        accent = action.tint,
+                        destructive = action.destructive,
+                        modifier = (if (isFirst) Modifier.focusRequester(firstFocus) else Modifier)
+                            .focusProperties {
+                                left = FocusRequester.Cancel
+                                right = FocusRequester.Cancel
+                                if (isFirst) up = FocusRequester.Cancel
+                                if (isLast) down = FocusRequester.Cancel
+                            }
+                    ) {
+                        action.onClick()
+                        if (action.autoClose) onDismiss()
+                    }
                 }
             }
         }

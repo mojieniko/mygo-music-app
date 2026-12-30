@@ -32,10 +32,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -96,6 +98,7 @@ import com.mojieniko.mygomusic.tv.core.lyrics.LyricHighlightTier
 import com.mojieniko.mygomusic.tv.core.lyrics.LyricInterludeWindow
 import com.mojieniko.mygomusic.tv.core.lyrics.LyricLine
 import com.mojieniko.mygomusic.tv.core.lyrics.LyricsEngine
+import com.mojieniko.mygomusic.tv.core.model.Artist
 import com.mojieniko.mygomusic.tv.core.model.AudioSignalPathInfo
 import com.mojieniko.mygomusic.tv.core.model.I18n
 import com.mojieniko.mygomusic.tv.core.model.RepeatMode
@@ -109,6 +112,7 @@ import com.mojieniko.mygomusic.tv.ui.components.TVConfirmDialog
 import com.mojieniko.mygomusic.tv.ui.components.TVGlassPillTab
 import com.mojieniko.mygomusic.tv.ui.components.TVLosslessGlyph
 import com.mojieniko.mygomusic.tv.ui.components.TVMetadataLinkPill
+import com.mojieniko.mygomusic.tv.ui.components.TVMultiArtistPickerDialog
 import com.mojieniko.mygomusic.tv.ui.components.TVTrackActionDialog
 import com.mojieniko.mygomusic.tv.ui.components.TVTrackRow
 import com.mojieniko.mygomusic.tv.ui.components.fadingVerticalEdges
@@ -154,6 +158,15 @@ fun NowPlayingScreen(
     }
     val accent by animateColorAsState(targetAccent, tween(600), label = "npAccent")
     var showSignalPath by remember { mutableStateOf(false) }
+    var artistPickerState by remember { mutableStateOf<Pair<List<Artist>, String?>?>(null) }
+
+    val openTrackArtists: (Track) -> Unit = { targetTrack ->
+        val artists = targetTrack.resolvedArtistsForNavigation
+        when {
+            artists.size > 1 -> artistPickerState = artists to targetTrack.source
+            artists.size == 1 -> onNavigate(TVRoute.ArtistDetail(artists.first(), targetTrack.source))
+        }
+    }
 
     val paneFocusRequesters = remember { NowPlayingPane.entries.associateWith { FocusRequester() } }
     val immersiveBtnFocus = remember { FocusRequester() }
@@ -265,6 +278,7 @@ fun NowPlayingScreen(
                         playBtnFocus = primaryPlayFocus,
                         bottomBarFocus = bottomActiveFocus,
                         onShowSignal = { showSignalPath = true },
+                        onOpenArtists = openTrackArtists,
                         onNavigate = onNavigate
                     )
                     NowPlayingPane.LYRICS -> SplitAnchorPane(
@@ -275,6 +289,7 @@ fun NowPlayingScreen(
                         playBtnFocus = primaryPlayFocus,
                         bottomBarFocus = bottomActiveFocus,
                         onShowSignal = { showSignalPath = true },
+                        onOpenArtists = openTrackArtists,
                         onNavigate = onNavigate
                     ) {
                         SynchronizedLyricsPane(appState, cur.compositeKey, accent, onLeftFocus = primaryPlayFocus)
@@ -288,6 +303,7 @@ fun NowPlayingScreen(
                         playBtnFocus = primaryPlayFocus,
                         bottomBarFocus = bottomActiveFocus,
                         onShowSignal = { showSignalPath = true },
+                        onOpenArtists = openTrackArtists,
                         onNavigate = onNavigate
                     ) {
                         QueuePane(appState, accent, onLeftFocus = primaryPlayFocus, onNavigate = onNavigate)
@@ -300,6 +316,7 @@ fun NowPlayingScreen(
                         playBtnFocus = primaryPlayFocus,
                         bottomBarFocus = bottomActiveFocus,
                         onShowSignal = { showSignalPath = true },
+                        onOpenArtists = openTrackArtists,
                         onNavigate = onNavigate
                     ) {
                         CommentsPane(appState, accent, onLeftFocus = primaryPlayFocus)
@@ -410,6 +427,15 @@ fun NowPlayingScreen(
             onDismiss = { showSignalPath = false }
         )
     }
+
+    artistPickerState?.let { (artists, srcId) ->
+        TVMultiArtistPickerDialog(
+            artists = artists,
+            accent = fallbackAccent,
+            onSelect = { ar -> onNavigate(TVRoute.ArtistDetail(ar, srcId)) },
+            onDismiss = { artistPickerState = null }
+        )
+    }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -422,6 +448,7 @@ private fun CoverHeroPane(
     playBtnFocus: FocusRequester,
     bottomBarFocus: FocusRequester,
     onShowSignal: () -> Unit,
+    onOpenArtists: (Track) -> Unit,
     onNavigate: (TVRoute) -> Unit
 ) {
     val isPlaying by appState.player.isPlaying.collectAsState()
@@ -491,27 +518,29 @@ private fun CoverHeroPane(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val firstArtist = track.resolvedArtistsForNavigation.firstOrNull()
+                    val artists = track.resolvedArtistsForNavigation
                     val artistLabel = track.artistNames.ifBlank {
                         appState.sourceForId(track.source)?.info()?.name ?: appState.activeSource.info().name
                     }
-                    if (firstArtist != null) {
+                    if (artists.isNotEmpty()) {
                         TVMetadataLinkPill(
                             title = artistLabel,
                             icon = TVIcons.PersonFill,
-                            tint = accent
+                            tint = accent,
+                            modifier = Modifier.widthIn(max = 220.dp)
                         ) {
-                            onNavigate(TVRoute.ArtistDetail(firstArtist, track.source))
+                            onOpenArtists(track)
                         }
                     } else {
-                        Text(artistLabel, color = Color.White.copy(alpha = 0.78f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(artistLabel, color = Color.White.copy(alpha = 0.78f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp))
                     }
                     if (track.album.name.isNotBlank()) {
                         if (track.album.id.isNotBlank()) {
                             TVMetadataLinkPill(
                                 title = track.album.name,
                                 icon = TVIcons.OpticalDisc,
-                                tint = Color.White.copy(alpha = 0.78f)
+                                tint = Color.White.copy(alpha = 0.78f),
+                                modifier = Modifier.widthIn(max = 240.dp)
                             ) {
                                 onNavigate(TVRoute.AlbumDetail(track.album, track.source))
                             }
@@ -521,7 +550,8 @@ private fun CoverHeroPane(
                                 color = Color.White.copy(alpha = 0.54f),
                                 fontSize = 13.sp,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 240.dp)
                             )
                         }
                     }
@@ -639,6 +669,7 @@ private fun SplitAnchorPane(
     playBtnFocus: FocusRequester,
     bottomBarFocus: FocusRequester,
     onShowSignal: () -> Unit,
+    onOpenArtists: (Track) -> Unit,
     onNavigate: (TVRoute) -> Unit,
     content: @Composable () -> Unit
 ) {
@@ -649,6 +680,8 @@ private fun SplitAnchorPane(
     val isLiked = likedMap[track.compositeKey] == true
     val coverScale by animateFloatAsState(if (isPlaying) 1f else 0.94f, spring(dampingRatio = 0.8f), label = "splitCoverScale")
     val scope = rememberCoroutineScope()
+    val progressFocus = remember { FocusRequester() }
+    val badgeFocus = remember { FocusRequester() }
 
     val anchorWidth = if (isImmersive) 220.dp else 202.dp
     val colWidth = if (isImmersive) 246.dp else 228.dp
@@ -701,18 +734,22 @@ private fun SplitAnchorPane(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val firstArtist = track.resolvedArtistsForNavigation.firstOrNull()
+                    val artists = track.resolvedArtistsForNavigation
                     val artistLabel = track.artistNames.ifBlank {
                         appState.sourceForId(track.source)?.info()?.name ?: appState.activeSource.info().name
                     }
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                        if (firstArtist != null) {
+                        if (artists.isNotEmpty()) {
                             TVMetadataLinkPill(
                                 title = artistLabel,
                                 tint = Color.White.copy(alpha = 0.80f),
-                                compact = true
+                                compact = true,
+                                modifier = Modifier.focusProperties {
+                                    left = FocusRequester.Cancel
+                                    down = progressFocus
+                                }
                             ) {
-                                onNavigate(TVRoute.ArtistDetail(firstArtist, track.source))
+                                onOpenArtists(track)
                             }
                         } else {
                             Text(
@@ -724,7 +761,13 @@ private fun SplitAnchorPane(
                             )
                         }
                     }
-                    CircleIconBtn(if (isLiked) TVIcons.HeartFill else TVIcons.Heart, isLiked, accent, 30.dp) {
+                    CircleIconBtn(
+                        if (isLiked) TVIcons.HeartFill else TVIcons.Heart,
+                        isLiked,
+                        accent,
+                        30.dp,
+                        modifier = Modifier.focusProperties { down = progressFocus }
+                    ) {
                         scope.launch { appState.toggleLike(track) }
                     }
                 }
@@ -773,7 +816,9 @@ private fun SplitAnchorPane(
                     accent = accent,
                     onShowSignal = onShowSignal,
                     compact = true,
-                    badgeDownFocus = playBtnFocus
+                    badgeDownFocus = playBtnFocus,
+                    progressFocus = progressFocus,
+                    badgeFocus = badgeFocus
                 )
             }
             Spacer(Modifier.height(12.dp))
@@ -782,6 +827,7 @@ private fun SplitAnchorPane(
                     TVIcons.BackwardFill, false, accent, 34.dp,
                     modifier = Modifier.focusProperties {
                         left = FocusRequester.Cancel
+                        up = badgeFocus
                         down = bottomBarFocus
                     }
                 ) { appState.player.previous() }
@@ -792,11 +838,17 @@ private fun SplitAnchorPane(
                     size = 44.dp,
                     modifier = Modifier
                         .focusRequester(playBtnFocus)
-                        .focusProperties { down = bottomBarFocus }
+                        .focusProperties {
+                            up = badgeFocus
+                            down = bottomBarFocus
+                        }
                 ) { appState.player.togglePlay() }
                 CircleIconBtn(
                     TVIcons.ForwardFill, false, accent, 34.dp,
-                    modifier = Modifier.focusProperties { down = bottomBarFocus }
+                    modifier = Modifier.focusProperties {
+                        up = badgeFocus
+                        down = bottomBarFocus
+                    }
                 ) { appState.player.next() }
             }
         }
@@ -814,7 +866,9 @@ private fun InteractiveProgressBar(
     accent: Color,
     onShowSignal: () -> Unit,
     compact: Boolean = false,
-    badgeDownFocus: FocusRequester? = null
+    badgeDownFocus: FocusRequester? = null,
+    progressFocus: FocusRequester = remember { FocusRequester() },
+    badgeFocus: FocusRequester = remember { FocusRequester() }
 ) {
     val pos by appState.player.positionSec.collectAsState()
     val durState by appState.player.durationSec.collectAsState()
@@ -832,29 +886,20 @@ private fun InteractiveProgressBar(
     }
     var focused by remember { mutableStateOf(false) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 6.dp)) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            androidx.compose.animation.AnimatedVisibility(
-                visible = focused,
-                enter = fadeIn(tween(140)),
-                exit = fadeOut(tween(140)),
-                modifier = Modifier.align(Alignment.TopCenter).offset(y = (-22).dp)
-            ) {
-                Text(
-                    I18n.t("Seek Hint"),
-                    color = Color.White.copy(alpha = 0.90f),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.62f))
-                        .padding(horizontal = 10.dp, vertical = 2.dp)
-                )
-            }
+    Column(verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 6.dp)) {
+        Box(
+            modifier = Modifier.fillMaxWidth().height(12.dp),
+            contentAlignment = Alignment.Center
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(if (focused) 10.dp else 6.dp)
+                    .focusRequester(progressFocus)
+                    .focusProperties {
+                        down = badgeFocus
+                        if (compact) left = FocusRequester.Cancel
+                    }
                     .shadow(if (focused) 8.dp else 0.dp, CircleShape, ambientColor = Color.White, spotColor = Color.White)
                     .clip(CircleShape)
                     .background(Color.White.copy(alpha = if (focused) 0.28f else 0.18f))
@@ -887,38 +932,70 @@ private fun InteractiveProgressBar(
                 )
             }
         }
-        Box(modifier = Modifier.fillMaxWidth()) {
+        // 聚焦时就地淡出时间与无损标，原位显示快退/快进提示，彻底消除向上遮挡歌手胶囊与心形
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = if (compact) 22.dp else 24.dp),
+            contentAlignment = Alignment.Center
+        ) {
             Row(
-                modifier = Modifier.fillMaxWidth().align(Alignment.Center),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(if (focused) 0f else 1f),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     TVDesign.formatDuration(pos),
-                    color = Color.White.copy(alpha = if (focused) 1f else 0.66f),
+                    color = Color.White.copy(alpha = 0.66f),
                     fontSize = if (compact) 10.sp else 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     style = TVDesign.TabularTextStyle
                 )
                 Text(
                     "-${TVDesign.formatDuration((dur - pos).coerceAtLeast(0.0))}",
-                    color = Color.White.copy(alpha = if (focused) 1f else 0.66f),
+                    color = Color.White.copy(alpha = 0.66f),
                     fontSize = if (compact) 10.sp else 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     style = TVDesign.TabularTextStyle
                 )
             }
-            Box(modifier = Modifier.align(Alignment.Center)) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .alpha(if (focused) 0f else 1f)
+            ) {
                 TVAudioFormatBadge(
                     signalPath = signalPath,
                     stream = stream,
                     compact = compact,
-                    modifier = Modifier.focusProperties {
-                        left = FocusRequester.Cancel
-                        if (!compact) right = FocusRequester.Cancel
-                        if (badgeDownFocus != null) down = badgeDownFocus
-                    },
+                    modifier = Modifier
+                        .focusRequester(badgeFocus)
+                        .focusProperties {
+                            up = progressFocus
+                            left = FocusRequester.Cancel
+                            if (!compact) right = FocusRequester.Cancel
+                            if (badgeDownFocus != null) down = badgeDownFocus
+                        },
                     onClick = onShowSignal
+                )
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = focused,
+                enter = fadeIn(tween(140)),
+                exit = fadeOut(tween(140))
+            ) {
+                Text(
+                    text = if (compact) I18n.t("◀ -10s · +10s ▶") else I18n.t("Seek Hint"),
+                    color = Color.White.copy(alpha = 0.92f),
+                    fontSize = if (compact) 9.5.sp else 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .padding(horizontal = 10.dp, vertical = 2.dp)
                 )
             }
         }
@@ -1431,7 +1508,8 @@ private fun QueuePane(
             onPlay = { appState.player.jumpToOrderIndex(idx) },
             onToggleLike = { scope.launch { appState.toggleLike(tr) } },
             onOpenAlbum = tr.album.id.takeIf { it.isNotBlank() }?.let { { onNavigate(TVRoute.AlbumDetail(tr.album, tr.source)) } },
-            onOpenArtist = tr.resolvedArtistsForNavigation.firstOrNull()?.let { ar -> { onNavigate(TVRoute.ArtistDetail(ar, tr.source)) } },
+            onOpenArtist = null,
+            onSelectArtist = { ar -> onNavigate(TVRoute.ArtistDetail(ar, tr.source)) },
             onRemoveFromQueue = if (idx != curOrderIdx) {
                 {
                     appState.player.removeFromQueue(idx)
@@ -1519,6 +1597,16 @@ private fun CommentsPane(
                         ) {
                             TVArtworkImage(c.avatarUrl, size = 22.dp, cornerRadius = 11.dp, circular = true)
                             Text(c.author, color = Color.White.copy(alpha = 0.68f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            val dateText = remember(c.time) { TVDesign.formatCommentDate(c.time) }
+                            if (dateText.isNotEmpty()) {
+                                Text(
+                                    dateText,
+                                    color = Color.White.copy(alpha = 0.42f),
+                                    fontSize = 10.sp,
+                                    style = TVDesign.TabularTextStyle,
+                                    maxLines = 1
+                                )
+                            }
                             Spacer(Modifier.weight(1f))
                             val likes = c.likes ?: 0
                             if (likes > 0 || isCommentLiked) {
@@ -1632,6 +1720,7 @@ private fun CircleIconBtn(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun SignalPathDialog(
     info: AudioSignalPathInfo,
@@ -1639,6 +1728,10 @@ private fun SignalPathDialog(
     accent: Color,
     onDismiss: () -> Unit
 ) {
+    val doneFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        runCatching { doneFocus.requestFocus() }
+    }
     Dialog(onDismissRequest = onDismiss) {
         val highlight = if (info.isLossless) TVDesign.LosslessGold else accent
         Column(
@@ -1663,7 +1756,20 @@ private fun SignalPathDialog(
                     )
                     Text("${track.name} · ${track.artistNames}", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, maxLines = 1)
                 }
-                TVActionPillButton(I18n.t("Done"), prominent = true, accent = accent, onClick = onDismiss)
+                TVActionPillButton(
+                    I18n.t("Done"),
+                    prominent = true,
+                    accent = accent,
+                    modifier = Modifier
+                        .focusRequester(doneFocus)
+                        .focusProperties {
+                            up = FocusRequester.Cancel
+                            down = FocusRequester.Cancel
+                            left = FocusRequester.Cancel
+                            right = FocusRequester.Cancel
+                        },
+                    onClick = onDismiss
+                )
             }
             SignalRow(I18n.t("Source"), info.sourceName)
             SignalRow(I18n.t("Container Format"), "${info.codecFormat} (${info.qualityTier})")

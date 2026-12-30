@@ -998,6 +998,18 @@ object TVIcons {
         }
     }
 
+    /**
+     * 无封面歌单主题海报解析：「我喜欢的音乐 / 红心 / Liked」升级为绯红心形渐变，其余走语义主题。
+     */
+    fun resolvePlaylistFallbackArtwork(title: String, owner: String? = null): ThemeArtworkSpec {
+        val text = title.lowercase()
+        return if (containsAny(text, "喜欢", "红心", "我爱听", "liked", "favorite", "favourite")) {
+            ThemeArtworkSpec(HeartFill, 0, "FAV")
+        } else {
+            resolveThemeArtwork(title, owner)
+        }
+    }
+
     private fun containsAny(haystack: String, vararg keywords: String): Boolean =
         keywords.any { haystack.contains(it) }
 

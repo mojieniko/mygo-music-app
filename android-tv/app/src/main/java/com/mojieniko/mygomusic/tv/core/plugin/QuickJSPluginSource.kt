@@ -35,6 +35,7 @@ import com.mojieniko.mygomusic.tv.core.model.Track
 import com.mojieniko.mygomusic.tv.core.model.TrackPage
 import com.mojieniko.mygomusic.tv.core.model.WebSignInRequest
 import com.mojieniko.mygomusic.tv.core.network.DualOkHttpFactory
+import com.mojieniko.mygomusic.tv.core.player.AudioFormatInspector
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -1113,14 +1114,19 @@ class QuickJSPluginSource(
         val raw = callJsJson("stream", mapOf("id" to id, "quality" to quality))
             ?: throw SourceError.Unavailable("Empty stream")
         val st = json.decodeFromString<StreamInfo>(raw)
-        val ruleHeaders = headersFor(st.url, PluginRequestHeaders.KIND_AUDIO)
-        return if (ruleHeaders.isNotEmpty()) {
-            val merged = LinkedHashMap(ruleHeaders)
-            st.headers?.let { merged.putAll(it) }
-            st.copy(headers = merged)
+        val trimmedUrl = st.url.trim()
+        val normalizedUrl = if (trimmedUrl.isNotEmpty() && !trimmedUrl.startsWith("file://") && !trimmedUrl.startsWith("/")) {
+            AudioFormatInspector.encodeUrlPreservingExistingEscapes(trimmedUrl)
         } else {
-            st
+            trimmedUrl
         }
+        val ruleHeaders = headersFor(normalizedUrl, PluginRequestHeaders.KIND_AUDIO)
+        val mergedHeaders = if (ruleHeaders.isNotEmpty() || !st.headers.isNullOrEmpty()) {
+            AudioFormatInspector.mergeHttpHeadersCaseInsensitive(ruleHeaders, st.headers)
+        } else {
+            null
+        }
+        return st.copy(url = normalizedUrl, headers = mergedHeaders)
     }
 
     override suspend fun played(track: Track) {

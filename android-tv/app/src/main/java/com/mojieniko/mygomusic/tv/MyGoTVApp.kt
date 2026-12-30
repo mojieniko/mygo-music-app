@@ -50,6 +50,9 @@ class MyGoTVApp : Application() {
             qualityProvider = {
                 stateRef?.currentSettings()?.wifiQuality
                     ?: com.mojieniko.mygomusic.tv.core.model.AudioQuality.LOSSLESS
+            },
+            cacheLimitMBProvider = {
+                stateRef?.currentSettings()?.cacheMB ?: 2048
             }
         )
         val createdState = AppState(dataRoot, localSource, playerEngine)

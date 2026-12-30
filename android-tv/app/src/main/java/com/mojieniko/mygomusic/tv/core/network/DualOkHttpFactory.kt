@@ -3,7 +3,11 @@ package com.mojieniko.mygomusic.tv.core.network
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.ProxyInfo
+import com.mojieniko.mygomusic.tv.core.player.AudioFormatInspector
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
 import org.conscrypt.Conscrypt
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -95,6 +99,57 @@ object DualOkHttpFactory {
             .followRedirects(true)
             .followSslRedirects(true)
             .build()
+    }
+
+    /**
+     * 音频流专用客户端：手动安全跟随 301/302/303/307/308 重定向，
+     * 同域/同根域保留 Referer/Origin/User-Agent/Cookie/Range，
+     * 跨域强制剥离 Cookie / Authorization / Proxy-Authorization 防止凭据泄露。
+     */
+    val audioStreamHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .proxySelector(systemAwareProxySelector)
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .addInterceptor(SafeAudioRedirectInterceptor)
+            .build()
+    }
+
+    private val SafeAudioRedirectInterceptor = Interceptor { chain ->
+        var request: Request = chain.request()
+        var redirects = 0
+        while (true) {
+            val response: Response = chain.proceed(request)
+            if (response.code !in intArrayOf(301, 302, 303, 307, 308) || redirects >= 10) {
+                return@Interceptor response
+            }
+            val location = response.header("Location")
+            if (location.isNullOrBlank()) {
+                return@Interceptor response
+            }
+            val nextUrl = request.url.resolve(location) ?: return@Interceptor response
+            response.close()
+
+            val sameDomain = AudioFormatInspector.isSameOrSiblingDomain(request.url.host, nextUrl.host)
+            val nextBuilder = request.newBuilder().url(nextUrl)
+            if (!sameDomain) {
+                nextBuilder.removeHeader("Cookie")
+                nextBuilder.removeHeader("Authorization")
+                nextBuilder.removeHeader("Proxy-Authorization")
+            }
+            if (response.code == 303 && request.method != "GET" && request.method != "HEAD") {
+                nextBuilder.method("GET", null)
+            }
+            // 移除旧 Host 头让 OkHttp 按目标域名重新生成
+            nextBuilder.removeHeader("Host")
+            request = nextBuilder.build()
+            redirects++
+        }
+        @Suppress("UNREACHABLE_CODE")
+        throw IOException("Too many redirects")
     }
 
     val lanDirectHttpClient: OkHttpClient by lazy {

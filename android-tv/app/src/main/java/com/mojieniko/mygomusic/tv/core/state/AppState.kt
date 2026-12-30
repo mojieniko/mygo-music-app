@@ -216,6 +216,7 @@ class AppState(
     init {
         I18n.setLanguage(_settings.value.language)
         player.updateGapless(_settings.value.gaplessPlayback)
+        player.onNotice = { showToast(it) }
         ArtworkLoader.headersProvider = { url -> imageHeaders(url) }
         // 冷启动主线程减负：插件扫描与会话读取放到 IO 线程，首帧立即出画面
         scope.launch {

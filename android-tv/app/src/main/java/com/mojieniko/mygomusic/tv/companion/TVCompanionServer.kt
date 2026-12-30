@@ -534,7 +534,7 @@ class TVCompanionServer(
   </div>
   <div class="card">
     <h2>上传本地音乐 / 歌词</h2>
-    <input type="file" id="audioFiles" multiple accept=".mp3,.flac,.m4a,.aac,.wav,.ogg,.lrc">
+    <input type="file" id="audioFiles" multiple accept=".mp3,.flac,.m4a,.aac,.wav,.mp4,.ogg,.opus,.aiff,.aif,.lrc">
     <button id="uploadBtn" class="sec" onclick="uploadAudio()">上传到电视本地曲库</button>
   </div>
 </div><div id="toast"></div>

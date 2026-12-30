@@ -43,7 +43,10 @@ class AudioSpectrumProcessor : BaseAudioProcessor() {
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         return when (inputAudioFormat.encoding) {
-            C.ENCODING_PCM_16BIT, C.ENCODING_PCM_FLOAT -> inputAudioFormat
+            C.ENCODING_PCM_16BIT,
+            C.ENCODING_PCM_24BIT,
+            C.ENCODING_PCM_32BIT,
+            C.ENCODING_PCM_FLOAT -> inputAudioFormat
             else -> AudioProcessor.AudioFormat.NOT_SET
         }
     }
@@ -54,20 +57,30 @@ class AudioSpectrumProcessor : BaseAudioProcessor() {
 
         // 非律动舞台界面直接零计算透传 PCM，避免无谓的音频线程负载
         if (analysisEnabled) {
-            val sampleView = inputBuffer.duplicate()
+            val sampleView = inputBuffer.duplicate().order(inputBuffer.order())
             val channels = max(1, inputAudioFormat.channelCount)
             val encoding = inputAudioFormat.encoding
-            val bytesPerSample = if (encoding == C.ENCODING_PCM_FLOAT) 4 else 2
+            val bytesPerSample = when (encoding) {
+                C.ENCODING_PCM_FLOAT, C.ENCODING_PCM_32BIT -> 4
+                C.ENCODING_PCM_24BIT -> 3
+                else -> 2
+            }
             val frameSize = bytesPerSample * channels
             val frameCount = remaining / frameSize
 
             for (f in 0 until frameCount) {
                 var mono = 0f
                 for (c in 0 until channels) {
-                    val s = if (encoding == C.ENCODING_PCM_FLOAT) {
-                        sampleView.float
-                    } else {
-                        sampleView.short / 32768f
+                    val s = when (encoding) {
+                        C.ENCODING_PCM_FLOAT -> sampleView.float
+                        C.ENCODING_PCM_32BIT -> sampleView.int / 2147483648f
+                        C.ENCODING_PCM_24BIT -> {
+                            val b0 = sampleView.get().toInt() and 0xFF
+                            val b1 = sampleView.get().toInt() and 0xFF
+                            val b2 = sampleView.get().toInt()
+                            ((b2 shl 16) or (b1 shl 8) or b0) / 8388608f
+                        }
+                        else -> sampleView.short / 32768f
                     }
                     mono += s
                 }

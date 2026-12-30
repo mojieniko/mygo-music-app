@@ -2050,18 +2050,43 @@ private fun SignalPathDialog(
         withFrameNanos { }
         runCatching { doneFocus.requestFocus() }
     }
-    val bitrateText = stream?.bitRate?.let { raw -> if (raw > 10_000) raw / 1000 else raw }
-        ?.takeIf { it > 0 }?.let { "$it kbps" }
-        ?: if (info.isHiResLossless) "≥ 2304 kbps" else if (info.isLossless) "Lossless" else "—"
-    val items = listOf(
-        Triple(TVIcons.MusicNote, I18n.t("Source"), info.sourceName),
-        Triple(TVIcons.OpticalDisc, I18n.t("Container Format"), "${info.codecFormat} (${info.qualityTier})"),
-        Triple(TVIcons.Waveform, I18n.t("Sample Rate & Bit Depth"), info.sampleSpecLabel.ifEmpty { "44.1 kHz / 16-bit" }),
-        Triple(TVIcons.Speedometer, I18n.t("Bitrate"), bitrateText),
-        Triple(TVIcons.CloudFill, I18n.t("Delivery"), info.deliveryMode),
-        Triple(TVIcons.Sparkles, I18n.t("Transition"), info.transitionMode),
-        Triple(TVIcons.RadioWaves, I18n.t("Audio Output"), "${info.outputDeviceName} · ${info.outputPortType}")
-    )
+    val bitrateText = info.estimatedBitrateKbps.takeIf { it > 0 }?.let { "$it kbps" }
+        ?: stream?.bitRate?.let { raw -> if (raw > 10_000) raw / 1000 else raw }
+            ?.takeIf { it > 0 }?.let { "$it kbps" }
+        ?: "—"
+    val outputValue = buildString {
+        append(info.outputDeviceName)
+        append(" · ")
+        append(info.localizedOutputPortLabel)
+        if (info.outputSampleRateHz > 0) {
+            val khz = info.outputSampleRateHz / 1000.0
+            val khzText = if (kotlin.math.abs(Math.rint(khz) - khz) < 0.05) {
+                "${khz.toInt()} kHz"
+            } else {
+                String.format("%.1f kHz", khz)
+            }
+            append(" · ")
+            append(khzText)
+        }
+    }
+    val decoderShort = when {
+        info.decoderName.contains("ffmpeg", ignoreCase = true) -> "FFmpeg (Float PCM)"
+        info.decoderName.contains("flac", ignoreCase = true) -> info.decoderName
+        info.decoderName.isNotBlank() -> info.decoderName
+        else -> ""
+    }
+    val items = buildList {
+        add(Triple(TVIcons.MusicNote, I18n.t("Source"), info.sourceName))
+        add(Triple(TVIcons.OpticalDisc, I18n.t("Container Format"), "${info.codecFormat} (${info.qualityTier})"))
+        add(Triple(TVIcons.Waveform, I18n.t("Sample Rate & Bit Depth"), info.sampleSpecLabel.ifEmpty { I18n.t("Detecting…") }))
+        add(Triple(TVIcons.Speedometer, I18n.t("Bitrate"), bitrateText))
+        add(Triple(TVIcons.CloudFill, I18n.t("Delivery"), info.deliveryMode))
+        add(Triple(TVIcons.Sparkles, I18n.t("Transition"), info.transitionMode))
+        if (decoderShort.isNotEmpty()) {
+            add(Triple(TVIcons.OpticalDisc, I18n.t("Decoder"), decoderShort))
+        }
+        add(Triple(TVIcons.RadioWaves, I18n.t("Audio Output"), outputValue))
+    }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -2093,9 +2118,12 @@ private fun SignalPathDialog(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        if (info.isHiResLossless) I18n.t("Hi-Res Lossless")
-                        else if (info.isLossless) I18n.t("Bit-Perfect Lossless")
-                        else I18n.t("Standard Audio"),
+                        when {
+                            info.isLossless && info.isWirelessCompressedOutput -> I18n.t("Lossless Source · Bluetooth Audio")
+                            info.isHiResLossless -> I18n.t("Hi-Res Lossless")
+                            info.isLossless -> I18n.t("Bit-Perfect Lossless")
+                            else -> I18n.t("Standard Audio")
+                        },
                         color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold
                     )
                     Text("${track.name} · ${track.artistNames}", color = Color.White.copy(alpha = 0.62f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

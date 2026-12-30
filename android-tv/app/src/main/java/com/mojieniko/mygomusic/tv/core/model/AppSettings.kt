@@ -139,10 +139,28 @@ data class AudioSignalPathInfo(
     val bitDepth: Int,
     val transitionMode: String,
     val outputDeviceName: String,
-    val outputPortType: String
+    val outputPortType: String,
+    val outputSampleRateHz: Int = 0,
+    val isWirelessCompressedOutput: Boolean = false,
+    val decoderName: String = "",
+    val estimatedBitrateKbps: Int = 0
 ) {
+    /**
+     * 严格对齐 Apple Music / 行业标准：无损容器且采样率严格高于 48 kHz 才是高解析度无损；
+     * 24-bit / 44.1–48 kHz 归类为标准无损。
+     */
     val isHiResLossless: Boolean
-        get() = isLossless && (sampleRateHz > 48_000 || bitDepth >= 24)
+        get() = isLossless && sampleRateHz > 48_000
+
+    val localizedOutputPortLabel: String
+        get() = when (outputPortType) {
+            "Bluetooth" -> I18n.t("Bluetooth Audio")
+            "USB Audio" -> I18n.t("USB Audio")
+            "Headphones" -> I18n.t("Headphones")
+            "Speaker" -> I18n.t("Built-in Speaker")
+            "HDMI" -> "HDMI"
+            else -> outputPortType
+        }
 
     val sampleSpecLabel: String
         get() {

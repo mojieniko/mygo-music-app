@@ -1890,7 +1890,8 @@ private final class PluginTimerCenter: @unchecked Sendable {
 
 public final class JSPluginSource: MusicSource, @unchecked Sendable {
     public static let appVersion: String = {
-        if Bundle.main.bundleIdentifier == "com.egoist.mygomusic.ios",
+        if let bid = Bundle.main.bundleIdentifier,
+           bid.hasPrefix("com.egoist.mygomusic."),
            let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String {
             let trimmed = ver.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty, PluginInstaller.parseVersionNumbers(trimmed) != nil {

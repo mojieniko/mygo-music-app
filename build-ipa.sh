@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # build-ipa.sh
 # 一键编译并打包 MyGo Music iOS 版 (.ipa)
-# 支持在安装了 Xcode (含 iPhoneOS.sdk) 的本机或 GitHub Actions (macos-15) 云端直接生成免签/自签 IPA 包
+# 支持在安装了 Xcode 26+ (含 iPhoneOS.sdk) 的 macOS 本机直接生成免签/自签 IPA 包
 # 兼容爱思助手 (i4Tools)、AltStore、SideStore、Sideloadly、TrollStore 等安装工具
 
 set -euo pipefail
@@ -217,6 +217,8 @@ xcrun actool "${SCRIPT_DIR}/App/Assets.xcassets" \
     --alternate-app-icon "${ALTERNATE_ICON_NAME}" \
     --output-format human-readable-text \
     --output-partial-info-plist "${BUILD_DIR}/assetcatalog_generated_info.plist"
+cp -R "${SCRIPT_DIR}/App/zh-Hans.lproj" "${APP_BUNDLE}/zh-Hans.lproj"
+cp -R "${SCRIPT_DIR}/App/en.lproj" "${APP_BUNDLE}/en.lproj"
 xcrun assetutil --info "${APP_BUNDLE}/Assets.car" > "${BUILD_DIR}/asset-info.json"
 python3 - "${BUILD_DIR}/asset-info.json" "${PRIMARY_ICON_NAME}" "${ALTERNATE_ICON_NAME}" <<'PY_ASSETS'
 import json, sys
@@ -299,7 +301,7 @@ cat > "${ENTITLEMENTS_PLIST}" << 'ENT_EOF'
 ENT_EOF
 codesign --force --deep --sign - --entitlements "${ENTITLEMENTS_PLIST}" "${APP_BUNDLE}"
 
-echo "==> [4/4] 压缩生成 MyGoMusic.ipa..."
+echo "==> [4/4] 压缩生成 ${IPA_FILENAME}..."
 rm -f "${IPA_OUT}"
 (
     cd "${BUILD_DIR}"

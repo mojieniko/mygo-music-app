@@ -1949,7 +1949,7 @@ public struct SignInDialogSheetView: View {
                             Button {
                                 openURL(url)
                             } label: {
-                                Label("在浏览器中打开登录链接", systemImage: "safari")
+                                Label(I18n.t("Open Sign-In Link in Browser"), systemImage: "safari")
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(MyGoTheme.accent)
                             }
@@ -5648,7 +5648,7 @@ private enum MyGoAppIconSwitcher {
             return
         }
         guard UIApplication.shared.supportsAlternateIcons else {
-            app.showToast("\(I18n.t("Failed to change app icon")): supportsAlternateIcons=false")
+            app.showToast(I18n.t("Failed to change app icon"))
             completion?(false)
             return
         }

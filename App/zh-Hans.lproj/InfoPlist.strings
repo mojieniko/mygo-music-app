@@ -1,0 +1,7 @@
+"NSSpeechRecognitionUsageDescription" = "用于为本地播客音频生成时间轴同步字幕";
+"NSCameraUsageDescription" = "用于扫描 Apple TV 手机伴侣二维码，一键同步插件、账号与偏好设置";
+"NSLocalNetworkUsageDescription" = "用于在局域网内发现并连接 Apple TV 手机伴侣，直传插件、账号与播放偏好";
+"SHORTCUT_RESUME" = "继续播放";
+"SHORTCUT_LIKED" = "我喜欢的音乐";
+"SHORTCUT_DAILY" = "每日推荐";
+"SHORTCUT_SEARCH" = "搜索音乐";

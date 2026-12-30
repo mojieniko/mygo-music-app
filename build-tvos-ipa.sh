@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # build-tvos-ipa.sh
 # 一键编译并打包 MyGo Music Apple tvOS 版 (.ipa 或 --simulator 模拟器 .app)
-# 支持 Xcode (含 AppleTVOS.sdk / AppleTVSimulator.sdk) 本机与 GitHub Actions (macos-15) 云端打包
+# 支持在安装了 Xcode 26+ (含 AppleTVOS.sdk / AppleTVSimulator.sdk) 的 macOS 本机打包
 
 set -euo pipefail
 
@@ -111,6 +111,7 @@ xcrun --sdk "${SDK_KEY}" swiftc \
 
 xcrun --sdk "${SDK_KEY}" swiftc \
     -Xfrontend -disable-sandbox \
+    "${SWIFTC_OPT_FLAGS[@]}" \
     -target "${TARGET_TRIPLE}" \
     -sdk "${SDK_PATH}" \
     -parse-as-library \
@@ -120,7 +121,11 @@ xcrun --sdk "${SDK_KEY}" swiftc \
     -o "${APP_BUNDLE}/MyGoMusicTV" \
     "${SCRIPT_DIR}/AppTV/MyGoMusicTVApp.swift"
 
-echo "==> [3/4] 组装 MyGoMusicTV.app 资源、4K 视差图标、Top Shelf 扩展与 Info.plist..."
+if [ "${ENABLE_TOPSHELF_EXT}" -eq 1 ]; then
+    echo "==> [3/4] 组装 MyGoMusicTV.app 资源、4K 视差图标、Top Shelf 扩展与 Info.plist..."
+else
+    echo "==> [3/4] 组装 MyGoMusicTV.app 资源、4K 视差图标与 Info.plist..."
+fi
 sed \
     -e 's/\$(EXECUTABLE_NAME)/MyGoMusicTV/g' \
     -e "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/${APP_BUNDLE_ID}/g" \
@@ -149,6 +154,21 @@ xcrun actool "${SCRIPT_DIR}/AppTV/Assets.xcassets" \
     --alternate-app-icon "${ALTERNATE_ICON_NAME}" \
     --output-format human-readable-text \
     --output-partial-info-plist "${BUILD_DIR}/assetcatalog_generated_info.plist"
+
+cp -R "${SCRIPT_DIR}/AppTV/zh-Hans.lproj" "${APP_BUNDLE}/zh-Hans.lproj"
+cp -R "${SCRIPT_DIR}/AppTV/en.lproj" "${APP_BUNDLE}/en.lproj"
+xcrun assetutil --info "${APP_BUNDLE}/Assets.car" > "${BUILD_DIR}/asset-info.json"
+python3 - "${BUILD_DIR}/asset-info.json" "${PRIMARY_BRAND_NAME}" "${ALTERNATE_ICON_NAME}" <<'PY_ASSETS'
+import json, sys
+
+with open(sys.argv[1]) as f:
+    names = {entry.get("Name") for entry in json.load(f)}
+required = set(sys.argv[2:])
+present = {n for n in names if isinstance(n, str)}
+missing = [r for r in sorted(required) if not any(r in p for p in present)]
+if missing:
+    sys.exit("❌ tvOS 安装包缺少图标资源：" + ", ".join(missing))
+PY_ASSETS
 
 python3 - "${APP_BUNDLE}/Info.plist" "${BUILD_DIR}/assetcatalog_generated_info.plist" "${DISPLAY_NAME}" "${PRIMARY_BRAND_NAME}" "${ALTERNATE_ICON_NAME}" "${APP_GROUP_ID}" << 'PY_EOF'
 import os, plistlib, sys

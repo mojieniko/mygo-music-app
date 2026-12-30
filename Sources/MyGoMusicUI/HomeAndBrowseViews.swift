@@ -292,7 +292,7 @@ public struct HomeView: View {
                 Button {
                     Task { await app.refreshActiveSource() }
                 } label: {
-                    Label("重试", systemImage: "arrow.clockwise")
+                    Label(I18n.t("Retry"), systemImage: "arrow.clockwise")
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 18)

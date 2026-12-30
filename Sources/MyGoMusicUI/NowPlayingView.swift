@@ -2184,7 +2184,7 @@ private struct NowPlayingBottomControlsView: View {
                     Button {
                         player.retryCurrentTrack()
                     } label: {
-                        Text("重试")
+                        Text(I18n.t("Retry"))
                             .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 10)
@@ -3942,7 +3942,7 @@ private struct LyricsScrollView: View {
                                     HStack(spacing: 5) {
                                         Image(systemName: "scope")
                                             .font(.system(size: 11, weight: .bold))
-                                        Text("回位")
+                                        Text(I18n.t("Recenter"))
                                             .font(.system(size: 12, weight: .bold))
                                     }
                                     .foregroundStyle(.white)

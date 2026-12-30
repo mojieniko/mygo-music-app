@@ -334,7 +334,7 @@ public struct IOSTVSyncSheet: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                     if !remote.activeSourceName.isEmpty {
-                        Text("\(I18n.t("Source"))：\(remote.activeSourceName)")
+                        Text("\(I18n.t("Source")): \(remote.activeSourceName)")
                             .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                     }

@@ -42,7 +42,6 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_mygomusic-tv._tcp</string>
-		<string>_http._tcp</string>
 	</array>
 	<key>CFBundleURLTypes</key>
 	<array>
@@ -59,10 +58,7 @@
 		</dict>
 	</array>
 	<key>UILaunchScreen</key>
-	<dict>
-		<key>UIColorName</key>
-		<string></string>
-	</dict>
+	<dict/>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

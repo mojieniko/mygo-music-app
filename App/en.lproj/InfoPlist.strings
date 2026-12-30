@@ -1,0 +1,7 @@
+"NSSpeechRecognitionUsageDescription" = "Used to generate time-synced captions for local podcast episodes.";
+"NSCameraUsageDescription" = "Used to scan the Apple TV Phone Companion QR code for one-tap sync.";
+"NSLocalNetworkUsageDescription" = "Used to discover and connect to Apple TV Phone Companion on your local network.";
+"SHORTCUT_RESUME" = "Resume Playing";
+"SHORTCUT_LIKED" = "Liked Songs";
+"SHORTCUT_DAILY" = "Daily Mix";
+"SHORTCUT_SEARCH" = "Search Music";

@@ -829,6 +829,7 @@ private struct TVSectionSeeAllButton: View {
 
 /// 专辑 / 歌单 / 播客 / 歌手统一大屏视差焦点卡片
 public struct TVPosterCardButton: View {
+    @EnvironmentObject private var app: AppModel
     public let title: String
     public let subtitle: String?
     public let imageURL: String?

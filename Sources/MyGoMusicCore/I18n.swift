@@ -60,11 +60,47 @@ public final class I18n: @unchecked Sendable {
         if languageCode() == "zh-CN", let translated = zhCN[key] {
             return translated
         }
+        if let english = enUS[key] {
+            return english
+        }
         if let pipeIndex = key.firstIndex(of: "|") {
             return String(key[..<pipeIndex])
         }
         return key
     }
+
+    /// 标识符型占位 Key 的自然英文映射表（防止英文界面暴露内部 ID）
+    private static let enUS: [String: String] = [
+        "Stage Sparks Description": "Beat-synced glowing particles floating across the full-screen lyric stage.",
+        "Gapless Playback Description": "Preload the next track for seamless, uninterrupted transitions.",
+        "Clear Audio Cache Description": "Free temporary cached audio without affecting plugins or sign-ins.",
+        "Language Description": "Choose the interface display language.",
+        "Companion Step 1": "1. Connect your iPhone to the same Wi-Fi as Apple TV.",
+        "Companion Step 2": "2. Scan the QR code to install plugins, tweak settings, or upload local music.",
+        "Companion Step 3": "3. After signing in on your phone, cookies are sent back to Apple TV automatically.",
+        "Seek Hint": "Press Left / Right to skip backward or forward by 10 seconds",
+        "Hero Empty Subtitle": "Add a music plugin or upload local lossless files to start listening in your living room.",
+        "Remove plugin confirmation message %s": "This removes \"%s\" files and local settings from this device.",
+        "Sign out confirmation message %s": "After signing out of \"%s\", you will need to sign in again.",
+        "Clear queue confirmation message": "This removes all upcoming tracks and keeps only the currently playing song.",
+        "Clear audio cache confirmation message %s": "This frees %s of temporary audio cache without affecting plugins or accounts.",
+        "Clear search history confirmation message": "This clears all recent search entries.",
+        "Top Shelf Style Gallery Description": "Classic album and song artwork row linking straight to recommended content.",
+        "Top Shelf Style Carousel Description": "Full-bleed 16:9 poster carousel with titles and instant playback.",
+        "Top Shelf Style Wallpaper Description": "Minimal full-width 4K artwork across the top of the Home Screen.",
+        "Top Shelf Wallpaper Prism Light Subtitle": "Liquid glass sheen with crisp prismatic dispersion.",
+        "Top Shelf Wallpaper Prism Dark Subtitle": "Deep obsidian background with subtle glass relief.",
+        "Top Shelf Wallpaper MyGo Vinyl Subtitle": "Signature crimson vinyl disc with minimalist tonearm.",
+        "Top Shelf Wallpaper Now Playing Subtitle": "Dynamically composed widescreen wallpaper from the current album cover.",
+        "Top Shelf Free Sign Hint": "Free 7-day signing displays the built-in static 4K wallpaper reliably.",
+        "Sync to Apple TV Subtitle": "Scan to push plugins, signed-in accounts, and preferences to Apple TV.",
+        "Sync Installed Plugins Subtitle": "Transfer plugins without re-downloading; keeps TV-only plugins intact.",
+        "Sync Accounts & Plugin Settings Subtitle": "Copy sign-in sessions and plugin parameters so TV skips manual login.",
+        "Sync Playback Preferences Subtitle": "Sync active source, audio quality, accent color, and stage style.",
+        "Handoff Now Playing Queue Subtitle": "Send the current song, position, and queue straight to Apple TV.",
+        "TV Companion Sync Tip": "Open Settings -> Sync to Apple TV on iPhone and scan to push plugins and accounts.",
+        "GitHub rate limit hint": "GitHub API rate limit reached. Add a GitHub token in Settings and try again."
+    ]
 
     /// 带上下文的翻译（如 "Save|library"）
     public static func tc(_ key: String, _ context: String) -> String {
@@ -820,6 +856,21 @@ public final class I18n: @unchecked Sendable {
         "Subscribe to shows in your active source to listen here": "在当前音源订阅播客节目后即可在此收听",
         "Install Failed": "安装失败",
         "Selected Repository": "已选仓库",
-        "GitHub rate limit hint": "GitHub 接口触发限流，可在设置页填写 GitHub 访问令牌后重试"
+        "GitHub rate limit hint": "GitHub 接口触发限流，可在设置页填写 GitHub 访问令牌后重试",
+        "Save Album": "收藏专辑",
+        "Playback progress": "播放进度",
+        "A repository with a plugin, as owner/repo or its address on GitHub": "填写包含插件的 GitHub 仓库（如 owner/repo 或完整链接）",
+        "latest": "最新",
+        "Asks for no network": "不请求网络权限",
+        "Signed in to %s": "已登录 %s",
+        "Help": "帮助",
+        "Finish signing in in your browser": "请在浏览器中完成登录",
+        "Scan": "扫码",
+        "Switch": "切换",
+        "Signed in as": "已登录账号",
+        "No editable playlists": "暂无可编辑歌单",
+        "%d tracks": "%d 首曲目",
+        "Recenter": "回位",
+        "Open Sign-In Link in Browser": "在浏览器中打开登录链接"
     ]
 }

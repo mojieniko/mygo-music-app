@@ -228,7 +228,10 @@ public final class ContentProvider: TVTopShelfContentProvider {
     private func applyBundledImage(baseName: String, to item: TVTopShelfItem) -> Bool {
         let bundle = Bundle(for: ContentProvider.self)
         let url1x = bundle.url(forResource: "\(baseName)@1x", withExtension: "jpg")
-        let url2x = bundle.url(forResource: "\(baseName)@2x", withExtension: "jpg") ?? url1x
+            ?? bundle.url(forResource: "\(baseName)@1x", withExtension: "jpg", subdirectory: "Resources")
+        let url2x = bundle.url(forResource: "\(baseName)@2x", withExtension: "jpg")
+            ?? bundle.url(forResource: "\(baseName)@2x", withExtension: "jpg", subdirectory: "Resources")
+            ?? url1x
         if let url1x {
             item.setImageURL(url1x, for: .screenScale1x)
         }

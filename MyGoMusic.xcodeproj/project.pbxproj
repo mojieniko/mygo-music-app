@@ -8,120 +8,37 @@
 
 /* Begin PBXBuildFile section */
 		A10000010000000000000001 /* MyGoMusicApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000020000000000000001 /* MyGoMusicApp.swift */; };
-		A10001010000000000000001 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002010000000000000001 /* AppModel.swift */; };
-		A10001020000000000000001 /* I18n.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002020000000000000001 /* I18n.swift */; };
-		A10001030000000000000001 /* LocalSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002030000000000000001 /* LocalSource.swift */; };
-		A10001040000000000000001 /* LyricsEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002040000000000000001 /* LyricsEngine.swift */; };
-		A10001050000000000000001 /* MusicModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002050000000000000001 /* MusicModels.swift */; };
-		A10001060000000000000001 /* PlayerEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002060000000000000001 /* PlayerEngine.swift */; };
-		A10001070000000000000001 /* PluginEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002070000000000000001 /* PluginEngine.swift */; };
-		A10001080000000000000001 /* PluginInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002080000000000000001 /* PluginInstaller.swift */; };
-		A10001090000000000000001 /* StageMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002090000000000000001 /* StageMath.swift */; };
-		A10001170000000000000001 /* StageVisualizerEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002170000000000000001 /* StageVisualizerEngine.swift */; };
-		A10001100000000000000001 /* HomeAndBrowseViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002100000000000000001 /* HomeAndBrowseViews.swift */; };
-		A10001110000000000000001 /* NowPlayingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002110000000000000001 /* NowPlayingView.swift */; };
-		A10001180000000000000001 /* StageVisualizerViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002180000000000000001 /* StageVisualizerViews.swift */; };
-		A10001120000000000000001 /* SearchAndLibraryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002120000000000000001 /* SearchAndLibraryViews.swift */; };
-		A10001130000000000000001 /* SettingsAndMainViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002130000000000000001 /* SettingsAndMainViews.swift */; };
-		A10001140000000000000001 /* ThemeAndComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002140000000000000001 /* ThemeAndComponents.swift */; };
 		A10001160000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A10002160000000000000001 /* Assets.xcassets */; };
-		AA0011160000000000000001 = {isa = PBXBuildFile; fileRef = AA0021160000000000000001; };
-		A10001190000000000000001 /* TVStateBackupStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002190000000000000001 /* TVStateBackupStore.swift */; };
-		A10001200000000000000001 /* TVCompanionServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002200000000000000001 /* TVCompanionServer.swift */; };
-		A10001210000000000000001 /* TVTopShelfSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002210000000000000001 /* TVTopShelfSnapshot.swift */; };
+		A10001300000000000000001 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = A10002300000000000000001 /* InfoPlist.strings */; };
+		A10001400000000000000001 /* MyGoMusicCore in Frameworks */ = {isa = PBXBuildFile; productRef = A10003400000000000000001 /* MyGoMusicCore */; };
+		A10001410000000000000001 /* MyGoMusicUI in Frameworks */ = {isa = PBXBuildFile; productRef = A10003410000000000000001 /* MyGoMusicUI */; };
 		B20000010000000000000001 /* MyGoMusicTVApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000020000000000000001 /* MyGoMusicTVApp.swift */; };
-		B20001010000000000000001 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002010000000000000001 /* AppModel.swift */; };
-		B20001020000000000000001 /* I18n.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002020000000000000001 /* I18n.swift */; };
-		B20001030000000000000001 /* LocalSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002030000000000000001 /* LocalSource.swift */; };
-		B20001040000000000000001 /* LyricsEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002040000000000000001 /* LyricsEngine.swift */; };
-		B20001050000000000000001 /* MusicModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002050000000000000001 /* MusicModels.swift */; };
-		B20001060000000000000001 /* PlayerEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002060000000000000001 /* PlayerEngine.swift */; };
-		B20001070000000000000001 /* PluginEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002070000000000000001 /* PluginEngine.swift */; };
-		B20001080000000000000001 /* PluginInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002080000000000000001 /* PluginInstaller.swift */; };
-		B20001090000000000000001 /* StageMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002090000000000000001 /* StageMath.swift */; };
-		B20001170000000000000001 /* StageVisualizerEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002170000000000000001 /* StageVisualizerEngine.swift */; };
-		B20001190000000000000001 /* TVStateBackupStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002190000000000000001 /* TVStateBackupStore.swift */; };
-		B20001200000000000000001 /* TVCompanionServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002200000000000000001 /* TVCompanionServer.swift */; };
-		B20001280000000000000001 /* TVTopShelfSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002210000000000000001 /* TVTopShelfSnapshot.swift */; };
-		B20001210000000000000001 /* TVThemeAndComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20002210000000000000001 /* TVThemeAndComponents.swift */; };
-		B20001220000000000000001 /* TVHomeAndBrowseViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20002220000000000000001 /* TVHomeAndBrowseViews.swift */; };
-		B20001230000000000000001 /* TVSearchAndLibraryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20002230000000000000001 /* TVSearchAndLibraryViews.swift */; };
-		B20001240000000000000001 /* TVSettingsAndPluginsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20002240000000000000001 /* TVSettingsAndPluginsViews.swift */; };
-		B20001250000000000000001 /* TVStageVisualizerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20002250000000000000001 /* TVStageVisualizerView.swift */; };
-		B20001260000000000000001 /* TVNowPlayingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20002260000000000000001 /* TVNowPlayingView.swift */; };
-		B20001270000000000000001 /* TVMainRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20002270000000000000001 /* TVMainRootView.swift */; };
 		B20001160000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B20002160000000000000001 /* Assets.xcassets */; };
-		B20011160000000000000001 /* MyGoTypeScript.js in Resources */ = {isa = PBXBuildFile; fileRef = AA0021160000000000000001 /* MyGoTypeScript.js */; };
+		B20001300000000000000001 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = B20002300000000000000001 /* InfoPlist.strings */; };
+		B20001400000000000000001 /* MyGoMusicCore in Frameworks */ = {isa = PBXBuildFile; productRef = B20003400000000000000001 /* MyGoMusicCore */; };
+		B20001410000000000000001 /* MyGoMusicTVUI in Frameworks */ = {isa = PBXBuildFile; productRef = B20003410000000000000001 /* MyGoMusicTVUI */; };
 		C30000010000000000000001 /* ContentProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30000020000000000000001 /* ContentProvider.swift */; };
-		C30000030000000000000001 /* TVTopShelfSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10002210000000000000001 /* TVTopShelfSnapshot.swift */; };
 		C30000040000000000000001 /* Resources in Resources */ = {isa = PBXBuildFile; fileRef = C30000050000000000000001 /* Resources */; };
-		C30000060000000000000001 /* MyGoMusicTopShelf.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C30000080000000000000001 /* MyGoMusicTopShelf.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		C30000400000000000000001 /* MyGoMusicCore in Frameworks */ = {isa = PBXBuildFile; productRef = C30003400000000000000001 /* MyGoMusicCore */; };
 /* End PBXBuildFile section */
-
-/* Begin PBXContainerItemProxy section */
-		C30000100000000000000001 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = A10000100000000000000001 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = C300000D0000000000000001;
-			remoteInfo = MyGoMusicTVTopShelf;
-		};
-/* End PBXContainerItemProxy section */
-
-/* Begin PBXCopyFilesBuildPhase section */
-		C30000120000000000000001 /* Embed Foundation Extensions */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = "";
-			dstSubfolderSpec = 13;
-			files = (
-				C30000060000000000000001 /* MyGoMusicTopShelf.appex in Embed Foundation Extensions */,
-			);
-			name = "Embed Foundation Extensions";
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		A10000020000000000000001 /* MyGoMusicApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyGoMusicApp.swift; sourceTree = "<group>"; };
 		A10000070000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A10002160000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		A10002310000000000000001 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+		A10002320000000000000001 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = "en.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		A10000080000000000000001 /* MyGoMusic.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MyGoMusic.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		A10002010000000000000001 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
-		A10002020000000000000001 /* I18n.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = I18n.swift; sourceTree = "<group>"; };
-		A10002030000000000000001 /* LocalSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalSource.swift; sourceTree = "<group>"; };
-		A10002040000000000000001 /* LyricsEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsEngine.swift; sourceTree = "<group>"; };
-		A10002050000000000000001 /* MusicModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicModels.swift; sourceTree = "<group>"; };
-		A10002060000000000000001 /* PlayerEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerEngine.swift; sourceTree = "<group>"; };
-		A10002070000000000000001 /* PluginEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginEngine.swift; sourceTree = "<group>"; };
-		A10002080000000000000001 /* PluginInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginInstaller.swift; sourceTree = "<group>"; };
-		A10002090000000000000001 /* StageMath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StageMath.swift; sourceTree = "<group>"; };
-		A10002170000000000000001 /* StageVisualizerEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StageVisualizerEngine.swift; sourceTree = "<group>"; };
-		A10002100000000000000001 /* HomeAndBrowseViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeAndBrowseViews.swift; sourceTree = "<group>"; };
-		A10002110000000000000001 /* NowPlayingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingView.swift; sourceTree = "<group>"; };
-		A10002180000000000000001 /* StageVisualizerViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StageVisualizerViews.swift; sourceTree = "<group>"; };
-		A10002120000000000000001 /* SearchAndLibraryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchAndLibraryViews.swift; sourceTree = "<group>"; };
-		A10002130000000000000001 /* SettingsAndMainViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsAndMainViews.swift; sourceTree = "<group>"; };
-		A10002140000000000000001 /* ThemeAndComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeAndComponents.swift; sourceTree = "<group>"; };
-		AA0021160000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = Resources/MyGoTypeScript.js; sourceTree = "<group>"; };
-		A10002190000000000000001 /* TVStateBackupStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVStateBackupStore.swift; sourceTree = "<group>"; };
-		A10002200000000000000001 /* TVCompanionServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVCompanionServer.swift; sourceTree = "<group>"; };
-		A10002210000000000000001 /* TVTopShelfSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVTopShelfSnapshot.swift; sourceTree = "<group>"; };
+		B20000020000000000000001 /* MyGoMusicTVApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyGoMusicTVApp.swift; sourceTree = "<group>"; };
+		B20000070000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B20002160000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B20002310000000000000001 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+		B20002320000000000000001 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = "en.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+		B20000080000000000000001 /* MyGoMusicTV.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MyGoMusicTV.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		C30000020000000000000001 /* ContentProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentProvider.swift; sourceTree = "<group>"; };
 		C30000070000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		C30000050000000000000001 /* Resources */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Resources; sourceTree = "<group>"; };
 		C30000080000000000000001 /* MyGoMusicTopShelf.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MyGoMusicTopShelf.appex; sourceTree = BUILT_PRODUCTS_DIR; };
-		B20000020000000000000001 /* MyGoMusicTVApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyGoMusicTVApp.swift; sourceTree = "<group>"; };
-		B20000070000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		B20002160000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		B20000080000000000000001 /* MyGoMusicTV.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MyGoMusicTV.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		B20002210000000000000001 /* TVThemeAndComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVThemeAndComponents.swift; sourceTree = "<group>"; };
-		B20002220000000000000001 /* TVHomeAndBrowseViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVHomeAndBrowseViews.swift; sourceTree = "<group>"; };
-		B20002230000000000000001 /* TVSearchAndLibraryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVSearchAndLibraryViews.swift; sourceTree = "<group>"; };
-		B20002240000000000000001 /* TVSettingsAndPluginsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVSettingsAndPluginsViews.swift; sourceTree = "<group>"; };
-		B20002250000000000000001 /* TVStageVisualizerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVStageVisualizerView.swift; sourceTree = "<group>"; };
-		B20002260000000000000001 /* TVNowPlayingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVNowPlayingView.swift; sourceTree = "<group>"; };
-		B20002270000000000000001 /* TVMainRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVMainRootView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -129,6 +46,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A10001400000000000000001 /* MyGoMusicCore in Frameworks */,
+				A10001410000000000000001 /* MyGoMusicUI in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -136,6 +55,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B20001400000000000000001 /* MyGoMusicCore in Frameworks */,
+				B20001410000000000000001 /* MyGoMusicTVUI in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -143,6 +64,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C30000400000000000000001 /* MyGoMusicCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -155,7 +77,6 @@
 				A100000B0000000000000001 /* App */,
 				B200000B0000000000000001 /* AppTV */,
 				C300000B0000000000000001 /* AppTVTopShelf */,
-				A10003010000000000000001 /* Sources */,
 				A100000C0000000000000001 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -165,63 +86,10 @@
 			children = (
 				A10000020000000000000001 /* MyGoMusicApp.swift */,
 				A10002160000000000000001 /* Assets.xcassets */,
+				A10002300000000000000001 /* InfoPlist.strings */,
 				A10000070000000000000001 /* Info.plist */,
 			);
 			path = App;
-			sourceTree = "<group>";
-		};
-		A10003010000000000000001 /* Sources */ = {
-			isa = PBXGroup;
-			children = (
-				A10003020000000000000001 /* MyGoMusicCore */,
-				A10003030000000000000001 /* MyGoMusicUI */,
-				B20003040000000000000001 /* MyGoMusicTVUI */,
-			);
-			path = Sources;
-			sourceTree = "<group>";
-		};
-		A10003020000000000000001 /* MyGoMusicCore */ = {
-			isa = PBXGroup;
-			children = (
-				A10002010000000000000001 /* AppModel.swift */,
-				A10002020000000000000001 /* I18n.swift */,
-				A10002030000000000000001 /* LocalSource.swift */,
-				A10002040000000000000001 /* LyricsEngine.swift */,
-				A10002050000000000000001 /* MusicModels.swift */,
-				A10002060000000000000001 /* PlayerEngine.swift */,
-				A10002070000000000000001 /* PluginEngine.swift */,
-				AA0021160000000000000001 /* MyGoTypeScript.js */, 
-				A10002080000000000000001 /* PluginInstaller.swift */,
-				A10002090000000000000001 /* StageMath.swift */,
-				A10002170000000000000001 /* StageVisualizerEngine.swift */,
-				A10002190000000000000001 /* TVStateBackupStore.swift */,
-				A10002200000000000000001 /* TVCompanionServer.swift */,
-				A10002210000000000000001 /* TVTopShelfSnapshot.swift */,
-			);
-			path = MyGoMusicCore;
-			sourceTree = "<group>";
-		};
-		A10003030000000000000001 /* MyGoMusicUI */ = {
-			isa = PBXGroup;
-			children = (
-				A10002100000000000000001 /* HomeAndBrowseViews.swift */,
-				A10002110000000000000001 /* NowPlayingView.swift */,
-				A10002180000000000000001 /* StageVisualizerViews.swift */,
-				A10002120000000000000001 /* SearchAndLibraryViews.swift */,
-				A10002130000000000000001 /* SettingsAndMainViews.swift */,
-				A10002140000000000000001 /* ThemeAndComponents.swift */,
-			);
-			path = MyGoMusicUI;
-			sourceTree = "<group>";
-		};
-		A100000C0000000000000001 /* Products */ = {
-			isa = PBXGroup;
-			children = (
-				A10000080000000000000001 /* MyGoMusic.app */,
-				B20000080000000000000001 /* MyGoMusicTV.app */,
-				C30000080000000000000001 /* MyGoMusicTopShelf.appex */,
-			);
-			name = Products;
 			sourceTree = "<group>";
 		};
 		B200000B0000000000000001 /* AppTV */ = {
@@ -229,6 +97,7 @@
 			children = (
 				B20000020000000000000001 /* MyGoMusicTVApp.swift */,
 				B20002160000000000000001 /* Assets.xcassets */,
+				B20002300000000000000001 /* InfoPlist.strings */,
 				B20000070000000000000001 /* Info.plist */,
 			);
 			path = AppTV;
@@ -244,18 +113,14 @@
 			path = AppTVTopShelf;
 			sourceTree = "<group>";
 		};
-		B20003040000000000000001 /* MyGoMusicTVUI */ = {
+		A100000C0000000000000001 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				B20002210000000000000001 /* TVThemeAndComponents.swift */,
-				B20002220000000000000001 /* TVHomeAndBrowseViews.swift */,
-				B20002230000000000000001 /* TVSearchAndLibraryViews.swift */,
-				B20002240000000000000001 /* TVSettingsAndPluginsViews.swift */,
-				B20002250000000000000001 /* TVStageVisualizerView.swift */,
-				B20002260000000000000001 /* TVNowPlayingView.swift */,
-				B20002270000000000000001 /* TVMainRootView.swift */,
+				A10000080000000000000001 /* MyGoMusic.app */,
+				B20000080000000000000001 /* MyGoMusicTV.app */,
+				C30000080000000000000001 /* MyGoMusicTopShelf.appex */,
 			);
-			path = MyGoMusicTVUI;
+			name = Products;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -267,13 +132,17 @@
 			buildPhases = (
 				A100000F0000000000000001 /* Sources */,
 				A10000090000000000000001 /* Frameworks */,
-				A10004010000000000000001 /* Resources */,
+				A100000G0000000000000001 /* Resources */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 			);
 			name = MyGoMusic;
+			packageProductDependencies = (
+				A10003400000000000000001 /* MyGoMusicCore */,
+				A10003410000000000000001 /* MyGoMusicUI */,
+			);
 			productName = MyGoMusic;
 			productReference = A10000080000000000000001 /* MyGoMusic.app */;
 			productType = "com.apple.product-type.application";
@@ -284,15 +153,17 @@
 			buildPhases = (
 				B200000F0000000000000001 /* Sources */,
 				B20000090000000000000001 /* Frameworks */,
-				B20004010000000000000001 /* Resources */,
-				C30000120000000000000001 /* Embed Foundation Extensions */,
+				B200000G0000000000000001 /* Resources */,
 			);
 			buildRules = (
 			);
 			dependencies = (
-				C30000110000000000000001 /* PBXTargetDependency */,
 			);
 			name = MyGoMusicTV;
+			packageProductDependencies = (
+				B20003400000000000000001 /* MyGoMusicCore */,
+				B20003410000000000000001 /* MyGoMusicTVUI */,
+			);
 			productName = MyGoMusicTV;
 			productReference = B20000080000000000000001 /* MyGoMusicTV.app */;
 			productType = "com.apple.product-type.application";
@@ -303,45 +174,43 @@
 			buildPhases = (
 				C300000F0000000000000001 /* Sources */,
 				C30000090000000000000001 /* Frameworks */,
-				C30004010000000000000001 /* Resources */,
+				C300000G0000000000000001 /* Resources */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 			);
 			name = MyGoMusicTVTopShelf;
+			packageProductDependencies = (
+				C30003400000000000000001 /* MyGoMusicCore */,
+			);
 			productName = MyGoMusicTopShelf;
 			productReference = C30000080000000000000001 /* MyGoMusicTopShelf.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
-/* Begin PBXTargetDependency section */
-		C30000110000000000000001 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = C300000D0000000000000001 /* MyGoMusicTVTopShelf */;
-			targetProxy = C30000100000000000000001 /* PBXContainerItemProxy */;
-		};
-/* End PBXTargetDependency section */
-
 /* Begin PBXProject section */
 		A10000100000000000000001 /* Project object */ = {
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
-				LastSwiftUpdateCheck = 1600;
-				LastUpgradeCheck = 1600;
+				LastSwiftUpdateCheck = 2600;
+				LastUpgradeCheck = 2600;
 			};
 			buildConfigurationList = A10000110000000000000001 /* Build configuration list for PBXProject "MyGoMusic" */;
 			compatibilityVersion = "Xcode 14.0";
 			developmentRegion = "zh-Hans";
 			hasScannedForEncodings = 0;
 			knownRegions = (
+				"zh-Hans",
 				en,
 				Base,
-				"zh-Hans",
 			);
 			mainGroup = A100000A0000000000000001;
+			packageReferences = (
+				D40000010000000000000001 /* XCLocalSwiftPackageReference "." */,
+			);
 			productRefGroup = A100000C0000000000000001 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -354,25 +223,25 @@
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		A10004010000000000000001 /* Resources */ = {
+		A100000G0000000000000001 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				A10001160000000000000001 /* Assets.xcassets in Resources */,
-				AA0011160000000000000001 /* MyGoTypeScript.js in Resources */,
+				A10001300000000000000001 /* InfoPlist.strings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		B20004010000000000000001 /* Resources */ = {
+		B200000G0000000000000001 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				B20001160000000000000001 /* Assets.xcassets in Resources */,
-				B20011160000000000000001 /* MyGoTypeScript.js in Resources */,
+				B20001300000000000000001 /* InfoPlist.strings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		C30004010000000000000001 /* Resources */ = {
+		C300000G0000000000000001 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -388,25 +257,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000010000000000000001 /* MyGoMusicApp.swift in Sources */,
-				A10001010000000000000001 /* AppModel.swift in Sources */,
-				A10001020000000000000001 /* I18n.swift in Sources */,
-				A10001030000000000000001 /* LocalSource.swift in Sources */,
-				A10001040000000000000001 /* LyricsEngine.swift in Sources */,
-				A10001050000000000000001 /* MusicModels.swift in Sources */,
-				A10001060000000000000001 /* PlayerEngine.swift in Sources */,
-				A10001070000000000000001 /* PluginEngine.swift in Sources */,
-				A10001080000000000000001 /* PluginInstaller.swift in Sources */,
-				A10001090000000000000001 /* StageMath.swift in Sources */,
-				A10001170000000000000001 /* StageVisualizerEngine.swift in Sources */,
-				A10001190000000000000001 /* TVStateBackupStore.swift in Sources */,
-				A10001200000000000000001 /* TVCompanionServer.swift in Sources */,
-				A10001210000000000000001 /* TVTopShelfSnapshot.swift in Sources */,
-				A10001100000000000000001 /* HomeAndBrowseViews.swift in Sources */,
-				A10001110000000000000001 /* NowPlayingView.swift in Sources */,
-				A10001180000000000000001 /* StageVisualizerViews.swift in Sources */,
-				A10001120000000000000001 /* SearchAndLibraryViews.swift in Sources */,
-				A10001130000000000000001 /* SettingsAndMainViews.swift in Sources */,
-				A10001140000000000000001 /* ThemeAndComponents.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -415,26 +265,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				B20000010000000000000001 /* MyGoMusicTVApp.swift in Sources */,
-				B20001010000000000000001 /* AppModel.swift in Sources */,
-				B20001020000000000000001 /* I18n.swift in Sources */,
-				B20001030000000000000001 /* LocalSource.swift in Sources */,
-				B20001040000000000000001 /* LyricsEngine.swift in Sources */,
-				B20001050000000000000001 /* MusicModels.swift in Sources */,
-				B20001060000000000000001 /* PlayerEngine.swift in Sources */,
-				B20001070000000000000001 /* PluginEngine.swift in Sources */,
-				B20001080000000000000001 /* PluginInstaller.swift in Sources */,
-				B20001090000000000000001 /* StageMath.swift in Sources */,
-				B20001170000000000000001 /* StageVisualizerEngine.swift in Sources */,
-				B20001190000000000000001 /* TVStateBackupStore.swift in Sources */,
-				B20001200000000000000001 /* TVCompanionServer.swift in Sources */,
-				B20001280000000000000001 /* TVTopShelfSnapshot.swift in Sources */,
-				B20001210000000000000001 /* TVThemeAndComponents.swift in Sources */,
-				B20001220000000000000001 /* TVHomeAndBrowseViews.swift in Sources */,
-				B20001230000000000000001 /* TVSearchAndLibraryViews.swift in Sources */,
-				B20001240000000000000001 /* TVSettingsAndPluginsViews.swift in Sources */,
-				B20001250000000000000001 /* TVStageVisualizerView.swift in Sources */,
-				B20001260000000000000001 /* TVNowPlayingView.swift in Sources */,
-				B20001270000000000000001 /* TVMainRootView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -443,43 +273,79 @@
 			buildActionMask = 2147483647;
 			files = (
 				C30000010000000000000001 /* ContentProvider.swift in Sources */,
-				C30000030000000000000001 /* TVTopShelfSnapshot.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
+/* Begin PBXVariantGroup section */
+		A10002300000000000000001 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				A10002310000000000000001 /* zh-Hans */,
+				A10002320000000000000001 /* en */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+		B20002300000000000000001 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				B20002310000000000000001 /* zh-Hans */,
+				B20002320000000000000001 /* en */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
+
 /* Begin XCBuildConfiguration section */
-		A10000130000000000000001 /* Debug */ = {
+		P00000130000000000000001 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_TESTABILITY = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		P00000140000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		A10000130000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = AppIconAppleMusic;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_ARC = YES;
 				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				ENABLE_HARDENED_RUNTIME = NO;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MARKETING_VERSION = 0.1.24.11;
 				PRODUCT_BUNDLE_IDENTIFIER = com.egoist.mygomusic.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
-				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
@@ -487,32 +353,23 @@
 		A10000140000000000000001 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = AppIconAppleMusic;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_ARC = YES;
 				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				ENABLE_HARDENED_RUNTIME = NO;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MARKETING_VERSION = 0.1.24.11;
 				PRODUCT_BUNDLE_IDENTIFIER = com.egoist.mygomusic.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
-				SWIFT_COMPILATION_MODE = wholemodule;
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
@@ -520,14 +377,10 @@
 		B20000130000000000000001 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_APPICON_NAME = "App Icon & Top Shelf Image";
 				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = AppIconAppleMusic;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_ARC = YES;
 				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = AppTV/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -536,13 +389,9 @@
 				);
 				MARKETING_VERSION = 0.1.24.11;
 				PRODUCT_BUNDLE_IDENTIFIER = com.egoist.mygomusic.tvos;
-				PRODUCT_NAME = "MyGo Music";
+				PRODUCT_NAME = MyGoMusicTV;
 				SDKROOT = appletvos;
 				SUPPORTED_PLATFORMS = "appletvos appletvsimulator";
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
-				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 3;
 				TVOS_DEPLOYMENT_TARGET = 17.0;
 			};
@@ -551,14 +400,10 @@
 		B20000140000000000000001 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_APPICON_NAME = "App Icon & Top Shelf Image";
 				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = AppIconAppleMusic;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_ARC = YES;
 				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = AppTV/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -567,12 +412,9 @@
 				);
 				MARKETING_VERSION = 0.1.24.11;
 				PRODUCT_BUNDLE_IDENTIFIER = com.egoist.mygomusic.tvos;
-				PRODUCT_NAME = "MyGo Music";
+				PRODUCT_NAME = MyGoMusicTV;
 				SDKROOT = appletvos;
 				SUPPORTED_PLATFORMS = "appletvos appletvsimulator";
-				SWIFT_COMPILATION_MODE = wholemodule;
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 3;
 				TVOS_DEPLOYMENT_TARGET = 17.0;
 			};
@@ -581,10 +423,8 @@
 		C30000130000000000000001 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ALWAYS_SEARCH_USER_PATHS = NO;
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = AppTVTopShelf/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -599,7 +439,6 @@
 				SDKROOT = appletvos;
 				SKIP_INSTALL = YES;
 				SUPPORTED_PLATFORMS = "appletvos appletvsimulator";
-				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 3;
 				TVOS_DEPLOYMENT_TARGET = 17.0;
 			};
@@ -608,10 +447,8 @@
 		C30000140000000000000001 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ALWAYS_SEARCH_USER_PATHS = NO;
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = AppTVTopShelf/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -626,8 +463,6 @@
 				SDKROOT = appletvos;
 				SKIP_INSTALL = YES;
 				SUPPORTED_PLATFORMS = "appletvos appletvsimulator";
-				SWIFT_COMPILATION_MODE = wholemodule;
-				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 3;
 				TVOS_DEPLOYMENT_TARGET = 17.0;
 			};
@@ -636,16 +471,16 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		A100000E0000000000000001 /* Build configuration list for PBXNativeTarget "MyGoMusic" */ = {
+		A10000110000000000000001 /* Build configuration list for PBXProject "MyGoMusic" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				A10000130000000000000001 /* Debug */,
-				A10000140000000000000001 /* Release */,
+				P00000130000000000000001 /* Debug */,
+				P00000140000000000000001 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		A10000110000000000000001 /* Build configuration list for PBXProject "MyGoMusic" */ = {
+		A100000E0000000000000001 /* Build configuration list for PBXNativeTarget "MyGoMusic" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				A10000130000000000000001 /* Debug */,
@@ -673,6 +508,41 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		D40000010000000000000001 /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ".";
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A10003400000000000000001 /* MyGoMusicCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D40000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = MyGoMusicCore;
+		};
+		A10003410000000000000001 /* MyGoMusicUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D40000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = MyGoMusicUI;
+		};
+		B20003400000000000000001 /* MyGoMusicCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D40000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = MyGoMusicCore;
+		};
+		B20003410000000000000001 /* MyGoMusicTVUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D40000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = MyGoMusicTVUI;
+		};
+		C30003400000000000000001 /* MyGoMusicCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D40000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = MyGoMusicCore;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = A10000100000000000000001 /* Project object */;
 }

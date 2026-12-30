@@ -170,6 +170,8 @@ final class IOSHIGAndArtworkSyncTests: XCTestCase {
     }
 
     func testI18nNoStaleTopShelfSubtitle() {
+        I18n.setLanguage(.chinese)
+        defer { I18n.setLanguage(.system) }
         let subtitle = I18n.t("Sync Playback Preferences Subtitle")
         XCTAssertFalse(subtitle.lowercased().contains("top shelf"))
         XCTAssertEqual(I18n.t("Save Playlist"), "收藏歌单")

@@ -153,7 +153,7 @@
 			<key>UIApplicationShortcutItemType</key>
 			<string>com.egoist.mygomusic.resume</string>
 			<key>UIApplicationShortcutItemTitle</key>
-			<string>继续播放</string>
+			<string>SHORTCUT_RESUME</string>
 			<key>UIApplicationShortcutItemIconSymbolName</key>
 			<string>play.fill</string>
 		</dict>
@@ -161,7 +161,7 @@
 			<key>UIApplicationShortcutItemType</key>
 			<string>com.egoist.mygomusic.liked</string>
 			<key>UIApplicationShortcutItemTitle</key>
-			<string>我喜欢的音乐</string>
+			<string>SHORTCUT_LIKED</string>
 			<key>UIApplicationShortcutItemIconSymbolName</key>
 			<string>heart.fill</string>
 		</dict>
@@ -169,7 +169,7 @@
 			<key>UIApplicationShortcutItemType</key>
 			<string>com.egoist.mygomusic.daily</string>
 			<key>UIApplicationShortcutItemTitle</key>
-			<string>每日推荐</string>
+			<string>SHORTCUT_DAILY</string>
 			<key>UIApplicationShortcutItemIconSymbolName</key>
 			<string>sparkles</string>
 		</dict>
@@ -177,7 +177,7 @@
 			<key>UIApplicationShortcutItemType</key>
 			<string>com.egoist.mygomusic.search</string>
 			<key>UIApplicationShortcutItemTitle</key>
-			<string>搜索音乐</string>
+			<string>SHORTCUT_SEARCH</string>
 			<key>UIApplicationShortcutItemIconSymbolName</key>
 			<string>magnifyingglass</string>
 		</dict>

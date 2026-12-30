@@ -262,12 +262,22 @@ fun ArtistDetailScreen(
             verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
             item {
-                val edgeTop = analysis?.leftEdgeTopRGB?.let { Color(it.safeR.toFloat(), it.safeG.toFloat(), it.safeB.toFloat()) } ?: accent.copy(alpha = 0.45f)
-                val edgeMid = analysis?.leftEdgeMidRGB?.let { Color(it.safeR.toFloat(), it.safeG.toFloat(), it.safeB.toFloat()) } ?: accent.copy(alpha = 0.36f)
-                val edgeBot = analysis?.leftEdgeBottomRGB?.let { Color(it.safeR.toFloat(), it.safeG.toFloat(), it.safeB.toFloat()) } ?: StageBaseDark
                 val isBright = analysis?.isBrightStudioPortrait == true
                 val isDark = analysis?.isDarkStudioPortrait == true
                 val isLowSat = analysis?.isLowSaturationPortrait == true
+                // 对标 Apple tvOS：歌手头图氛围光晕优先使用写真/专辑提取主色（低饱和度兜底柔和冷光）
+                val heroPrimaryGlow = remember(analysis?.leftEdgeMidRGB, blurredHeroBmp, isLowSat, accent) {
+                    val rgb = analysis?.leftEdgeMidRGB
+                    if (rgb != null && !isLowSat) {
+                        TVDesign.brightenedStageAccent(
+                            com.mojieniko.mygomusic.tv.core.lyrics.BackdropRGBColor(rgb.safeR, rgb.safeG, rgb.safeB),
+                            accent
+                        )
+                    } else Color(0xFF5D6B8E)
+                }
+                val edgeTop = analysis?.leftEdgeTopRGB?.let { Color(it.safeR.toFloat(), it.safeG.toFloat(), it.safeB.toFloat()) } ?: heroPrimaryGlow.copy(alpha = 0.45f)
+                val edgeMid = analysis?.leftEdgeMidRGB?.let { Color(it.safeR.toFloat(), it.safeG.toFloat(), it.safeB.toFloat()) } ?: heroPrimaryGlow.copy(alpha = 0.36f)
+                val edgeBot = analysis?.leftEdgeBottomRGB?.let { Color(it.safeR.toFloat(), it.safeG.toFloat(), it.safeB.toFloat()) } ?: StageBaseDark
                 val blurredImage = remember(blurredHeroBmp) { blurredHeroBmp?.takeIf { !it.isRecycled }?.asImageBitmap() }
 
                 Box(
@@ -756,13 +766,15 @@ fun ArtistDetailScreen(
                         }
                     }
 
-                    // 8. 右上角迷你正在播放胶囊
+                    // 8. 右上角迷你正在播放胶囊（加载中未挂载 emptyActionFocus 时严禁指向它防崩溃）
                     currentTrack?.let { cur ->
                         val hasArtistActionRow = tracks.isNotEmpty() || (targetSource.can("followArtist") && displayArtist.id.isNotBlank())
-                        val pillTarget = when {
+                        val emptyMounted = !isLoading && tracks.isEmpty() && albums.isEmpty()
+                        val pillTarget: FocusRequester = when {
                             hasArtistActionRow -> rightMostActionFocus
                             albums.isNotEmpty() -> latestReleaseFocus
-                            else -> emptyActionFocus
+                            emptyMounted -> emptyActionFocus
+                            else -> FocusRequester.Cancel
                         }
                         Box(
                             modifier = Modifier
@@ -823,7 +835,8 @@ fun ArtistDetailScreen(
                 }
             }
 
-            // 最新发行 / 主打专辑 Spotlight 高光卡片
+            // 最新发行 / 主打专辑 Spotlight 高光卡片（无曲目但有关注按钮时，up 必须指向关注钮防永久不可达）
+            val canFollowArtist = targetSource.can("followArtist") && displayArtist.id.isNotBlank()
             (albums.firstOrNull { it.id.isNotBlank() } ?: albums.firstOrNull())?.let { latestAlbum ->
                 item {
                     ArtistLatestReleaseCard(
@@ -832,7 +845,13 @@ fun ArtistDetailScreen(
                         modifier = if (tracks.isEmpty()) {
                             Modifier
                                 .focusRequester(latestReleaseFocus)
-                                .focusProperties { up = if (currentTrack != null) miniPillFocus else FocusRequester.Cancel }
+                                .focusProperties {
+                                    up = when {
+                                        canFollowArtist -> rightMostActionFocus
+                                        currentTrack != null -> miniPillFocus
+                                        else -> FocusRequester.Cancel
+                                    }
+                                }
                         } else Modifier
                     ) {
                         onNavigate(TVRoute.AlbumDetail(latestAlbum, sourceId))
@@ -1314,7 +1333,8 @@ fun BrowsePageDetailScreen(
                                     .focusProperties {
                                         up = FocusRequester.Cancel
                                         right = FocusRequester.Cancel
-                                        if (firstGridSectionIdx >= 0) down = firstCardFocus
+                                        // 仅当网格在首分区时才安全指向 firstCardFocus，防首屏纯曲目时未挂载崩溃
+                                        if (firstGridSectionIdx == 0) down = firstCardFocus
                                     },
                                 onClick = onOpenNowPlaying
                             )
@@ -1372,11 +1392,16 @@ fun BrowsePageDetailScreen(
                         }
                     } else {
                         if (!sec.title.isNullOrBlank()) {
+                            val totalInSec = (sec.playlists?.size ?: 0) + (sec.albums?.size ?: 0) +
+                                (sec.artists?.size ?: 0) + (sec.shows?.size ?: 0) +
+                                (sec.stations?.size ?: 0) + (sec.links?.size ?: 0) + (sec.tracks?.size ?: 0)
+                            val titleWithCount = if (sections.size == 1 && totalInSec > 0) "${sec.title} · $totalInSec" else sec.title
                             item(key = "bp-hdr-$idx-${sec.title.orEmpty()}") {
-                                TVSectionHeader(title = sec.title, subtitle = sec.subtitle)
+                                TVSectionHeader(title = titleWithCount, subtitle = sec.subtitle)
                             }
                         }
                         var firstAssigned = (idx != firstGridSectionIdx)
+                        val cardSz = TVDesign.GridCardSize
                         sec.playlists?.takeIf { it.isNotEmpty() }?.chunked(5)?.forEachIndexed { rIdx, row ->
                             val assignInRow = !firstAssigned && rIdx == 0
                             if (assignInRow) firstAssigned = true
@@ -1387,7 +1412,7 @@ fun BrowsePageDetailScreen(
                                 ) {
                                     row.forEachIndexed { cIdx, pl ->
                                         val mod = if (assignInRow && cIdx == 0) Modifier.focusRequester(firstCardFocus) else Modifier
-                                        TVPlaylistPosterCard(pl.name, pl.owner, pl.imageUrl, size = 158.dp, modifier = mod) {
+                                        TVPlaylistPosterCard(pl.name, pl.owner, pl.imageUrl, size = cardSz, modifier = mod) {
                                             onNavigate(TVRoute.PlaylistDetail(pl))
                                         }
                                     }
@@ -1404,7 +1429,7 @@ fun BrowsePageDetailScreen(
                                 ) {
                                     row.forEachIndexed { cIdx, alb ->
                                         val mod = if (assignInRow && cIdx == 0) Modifier.focusRequester(firstCardFocus) else Modifier
-                                        TVPosterCard(alb.name, alb.artistNames, alb.imageUrl, size = 158.dp, modifier = mod) {
+                                        TVPosterCard(alb.name, alb.artistNames, alb.imageUrl, size = cardSz, modifier = mod) {
                                             onNavigate(TVRoute.AlbumDetail(alb))
                                         }
                                     }
@@ -1421,8 +1446,48 @@ fun BrowsePageDetailScreen(
                                 ) {
                                     row.forEachIndexed { cIdx, art ->
                                         val mod = if (assignInRow && cIdx == 0) Modifier.focusRequester(firstCardFocus) else Modifier
-                                        TVPosterCard(art.name, null, art.imageUrl, size = 148.dp, circular = true, modifier = mod) {
+                                        TVPosterCard(art.name, null, art.imageUrl, size = cardSz, circular = true, modifier = mod) {
                                             onNavigate(TVRoute.ArtistDetail(art))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        sec.shows?.takeIf { it.isNotEmpty() }?.chunked(5)?.forEachIndexed { rIdx, row ->
+                            val assignInRow = !firstAssigned && rIdx == 0
+                            if (assignInRow) firstAssigned = true
+                            item(key = "bp-sh-$idx-$rIdx-${row.first().id}") {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    row.forEachIndexed { cIdx, sh ->
+                                        val mod = if (assignInRow && cIdx == 0) Modifier.focusRequester(firstCardFocus) else Modifier
+                                        TVPosterCard(sh.name, sh.publisher, sh.imageUrl, size = cardSz, modifier = mod) {
+                                            onNavigate(TVRoute.ShowDetail(sh))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        sec.stations?.takeIf { it.isNotEmpty() }?.chunked(5)?.forEachIndexed { rIdx, row ->
+                            val assignInRow = !firstAssigned && rIdx == 0
+                            if (assignInRow) firstAssigned = true
+                            item(key = "bp-st-$idx-$rIdx-${row.first().id}") {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    row.forEachIndexed { cIdx, st ->
+                                        val mod = if (assignInRow && cIdx == 0) Modifier.focusRequester(firstCardFocus) else Modifier
+                                        com.mojieniko.mygomusic.tv.ui.components.TVStationPosterCard(
+                                            title = st.name,
+                                            subtitle = st.description,
+                                            imageUrl = st.imageUrl,
+                                            size = cardSz,
+                                            modifier = mod
+                                        ) {
+                                            onNavigate(TVRoute.BrowsePage(st.id, st.name))
                                         }
                                     }
                                 }
@@ -1444,7 +1509,7 @@ fun BrowsePageDetailScreen(
                                             }
                                         }
                                         if (!link.imageUrl.isNullOrBlank()) {
-                                            TVPosterCard(link.title, link.subtitle, link.imageUrl, size = 158.dp, modifier = mod, onClick = openLink)
+                                            TVPosterCard(link.title, link.subtitle, link.imageUrl, size = cardSz, modifier = mod, onClick = openLink)
                                         } else {
                                             val spec = remember(link.title, link.subtitle) {
                                                 TVIcons.resolveThemeArtwork(link.title, link.subtitle)
@@ -1455,7 +1520,7 @@ fun BrowsePageDetailScreen(
                                                 tag = spec.tag,
                                                 icon = spec.icon,
                                                 paletteIndex = spec.paletteIndex,
-                                                size = 158.dp,
+                                                size = cardSz,
                                                 modifier = mod,
                                                 onClick = openLink
                                             )
@@ -1579,57 +1644,38 @@ private fun SimpleCollectionDetail(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    // 右上角迷你正在播放入口（方案 A：无左上角关闭按钮）
-                    currentTrack?.let { cur ->
-                        val pillTarget = when {
-                            hasActionRow -> rightMostActionFocus
-                            headerArtistLink != null -> artistLinkFocus
-                            else -> emptyActionFocus
-                        }
-                        Box(modifier = Modifier.align(Alignment.TopEnd)) {
-                            TVNowPlayingMiniPill(
-                                cur,
-                                isPlaying,
-                                accent,
-                                modifier = Modifier
-                                    .focusRequester(miniPillFocus)
-                                    .focusProperties {
-                                        up = FocusRequester.Cancel
-                                        right = FocusRequester.Cancel
-                                        left = pillTarget
-                                        down = pillTarget
-                                    },
-                                onClick = onOpenNowPlaying
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(32.dp)
+                ) {
+                    // 专辑/歌单封面背光严格对标 Apple tvOS 使用主题强调色 accent
+                    Box(modifier = Modifier.size(236.dp), contentAlignment = Alignment.Center) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            drawCircle(
+                                brush = Brush.radialGradient(listOf(accent.copy(alpha = 0.24f), Color.Transparent)),
+                                radius = size.minDimension * 0.54f
                             )
                         }
+                        TVArtworkImage(
+                            coverUrl,
+                            size = 212.dp,
+                            cornerRadius = 16.dp,
+                            modifier = Modifier
+                                .shadow(26.dp, RoundedCornerShape(16.dp))
+                                .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
+                        )
                     }
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(32.dp)
-                    ) {
-                        Box(modifier = Modifier.size(236.dp), contentAlignment = Alignment.Center) {
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                drawCircle(
-                                    brush = Brush.radialGradient(listOf(coverGlow.copy(alpha = 0.34f), Color.Transparent)),
-                                    radius = size.minDimension * 0.54f
-                                )
-                            }
-                            TVArtworkImage(
-                                coverUrl,
-                                size = 212.dp,
-                                cornerRadius = 16.dp,
-                                modifier = Modifier
-                                    .shadow(26.dp, RoundedCornerShape(16.dp))
-                                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
-                            )
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
+                        // 顶行 Tag 与迷你播放胶囊并排，彻底杜绝长标题撞车重叠
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
                             Text(
                                 tag,
                                 color = accent,
@@ -1641,31 +1687,61 @@ private fun SimpleCollectionDetail(
                                     .background(accent.copy(alpha = 0.16f))
                                     .padding(horizontal = 11.dp, vertical = 4.dp)
                             )
-                            Text(
-                                title,
-                                color = Color.White,
-                                fontSize = 30.sp,
-                                fontWeight = FontWeight.Bold,
-                                lineHeight = 36.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (headerArtistLink != null) {
-                                TVMetadataLinkPill(
-                                    title = headerArtistLink.first,
-                                    icon = TVIcons.PersonFill,
-                                    tint = coverGlow,
-                                    compact = false,
+                            currentTrack?.let { cur ->
+                                val emptyMounted = !isLoading && tracks.isEmpty()
+                                val pillLeftTarget = when {
+                                    headerArtistLink != null -> artistLinkFocus
+                                    hasActionRow -> rightMostActionFocus
+                                    emptyMounted -> emptyActionFocus
+                                    else -> FocusRequester.Cancel
+                                }
+                                val pillDownTarget = when {
+                                    hasActionRow -> rightMostActionFocus
+                                    headerArtistLink != null -> artistLinkFocus
+                                    emptyMounted -> emptyActionFocus
+                                    else -> FocusRequester.Cancel
+                                }
+                                TVNowPlayingMiniPill(
+                                    cur,
+                                    isPlaying,
+                                    accent,
                                     modifier = Modifier
-                                        .focusRequester(artistLinkFocus)
+                                        .focusRequester(miniPillFocus)
                                         .focusProperties {
-                                            left = FocusRequester.Cancel
                                             up = FocusRequester.Cancel
-                                            if (currentTrack != null) right = miniPillFocus
+                                            right = FocusRequester.Cancel
+                                            left = pillLeftTarget
+                                            down = pillDownTarget
                                         },
-                                    onClick = headerArtistLink.second
+                                    onClick = onOpenNowPlaying
                                 )
                             }
+                        }
+                        Text(
+                            title,
+                            color = Color.White,
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.Bold,
+                            lineHeight = 36.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (headerArtistLink != null) {
+                            TVMetadataLinkPill(
+                                title = headerArtistLink.first,
+                                icon = TVIcons.PersonFill,
+                                tint = accent,
+                                compact = false,
+                                modifier = Modifier
+                                    .focusRequester(artistLinkFocus)
+                                    .focusProperties {
+                                        left = FocusRequester.Cancel
+                                        up = FocusRequester.Cancel
+                                        right = if (currentTrack != null) miniPillFocus else FocusRequester.Cancel
+                                    },
+                                onClick = headerArtistLink.second
+                            )
+                        }
                             if (subtitle.isNotBlank()) {
                                 Text(subtitle, color = Color.White.copy(alpha = 0.68f), fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                             }
@@ -1741,7 +1817,6 @@ private fun SimpleCollectionDetail(
                             }
                         }
                     }
-                }
                 Spacer(Modifier.height(14.dp))
             }
 

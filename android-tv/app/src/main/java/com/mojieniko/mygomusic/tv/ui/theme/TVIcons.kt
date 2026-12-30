@@ -947,6 +947,96 @@ object TVIcons {
         }
     }
 
+    /** hand.thumbsup.fill：实心点赞图标（对标 Apple SF） */
+    val HandThumbsUpFill: ImageVector by lazy {
+        vec("HandThumbsUpFill") {
+            fill {
+                roundRect(2.8f, 10.2f, 7.0f, 20.4f, 1.4f)
+                moveTo(8.8f, 10.6f)
+                lineTo(12.2f, 4.1f)
+                quadTo(12.8f, 3.0f, 14.1f, 3.2f)
+                quadTo(15.6f, 3.5f, 15.5f, 5.2f)
+                lineTo(15.1f, 8.8f)
+                lineTo(19.2f, 8.8f)
+                quadTo(21.1f, 8.8f, 21.0f, 10.8f)
+                lineTo(20.1f, 17.6f)
+                quadTo(19.8f, 20.4f, 17.0f, 20.4f)
+                lineTo(10.0f, 20.4f)
+                quadTo(8.8f, 20.4f, 8.8f, 19.2f)
+                close()
+            }
+        }
+    }
+
+    /** wand.and.stars：专属律动舞台风格切换图标（消除与底栏 Sparkles 撞车） */
+    val WandAndStars: ImageVector by lazy {
+        vec("WandAndStars") {
+            stroke(2.0f) {
+                moveTo(4.2f, 19.8f); lineTo(15.4f, 8.6f)
+            }
+            fill {
+                moveTo(15.4f, 8.6f)
+                lineTo(18.0f, 6.0f)
+                lineTo(19.2f, 7.2f)
+                lineTo(16.6f, 9.8f)
+                close()
+                // 主星
+                moveTo(18.0f, 2.2f); lineTo(18.75f, 4.1f); lineTo(20.7f, 4.8f); lineTo(18.75f, 5.5f)
+                lineTo(18.0f, 7.4f); lineTo(17.25f, 5.5f); lineTo(15.3f, 4.8f); lineTo(17.25f, 4.1f); close()
+                // 左上小星
+                moveTo(10.8f, 3.6f); lineTo(11.3f, 4.9f); lineTo(12.6f, 5.4f); lineTo(11.3f, 5.9f)
+                lineTo(10.8f, 7.2f); lineTo(10.3f, 5.9f); lineTo(9.0f, 5.4f); lineTo(10.3f, 4.9f); close()
+                // 右下小星
+                moveTo(20.0f, 11.2f); lineTo(20.45f, 12.4f); lineTo(21.6f, 12.85f); lineTo(20.45f, 13.3f)
+                lineTo(20.0f, 14.5f); lineTo(19.55f, 13.3f); lineTo(18.4f, 12.85f); lineTo(19.55f, 12.4f); close()
+            }
+        }
+    }
+
+    /** book.fill：有声书专属图标 */
+    val BookFill: ImageVector by lazy {
+        vec("BookFill") {
+            fill(PathFillType.EvenOdd) {
+                roundRect(4.0f, 3.2f, 19.6f, 20.8f, 2.0f)
+                roundRect(7.4f, 6.2f, 16.4f, 7.8f, 0.7f)
+                roundRect(7.4f, 9.8f, 13.6f, 11.2f, 0.6f)
+            }
+        }
+    }
+
+    /** cloud.fill：音乐云盘专属图标 */
+    val CloudFill: ImageVector by lazy {
+        vec("CloudFill") {
+            fill {
+                moveTo(6.8f, 18.6f)
+                curveTo(3.9f, 18.6f, 2.0f, 16.6f, 2.0f, 14.1f)
+                curveTo(2.0f, 11.9f, 3.6f, 10.1f, 5.8f, 9.8f)
+                curveTo(6.4f, 6.8f, 9.0f, 4.8f, 12.2f, 4.8f)
+                curveTo(15.7f, 4.8f, 18.4f, 7.3f, 18.8f, 10.6f)
+                curveTo(20.7f, 11.0f, 22.0f, 12.6f, 22.0f, 14.6f)
+                curveTo(22.0f, 16.9f, 20.1f, 18.6f, 17.6f, 18.6f)
+                close()
+            }
+        }
+    }
+
+    /** crown.fill：VIP 会员专属图标 */
+    val CrownFill: ImageVector by lazy {
+        vec("CrownFill") {
+            fill {
+                moveTo(3.2f, 17.8f)
+                lineTo(2.4f, 7.4f)
+                lineTo(7.4f, 11.4f)
+                lineTo(12.0f, 5.2f)
+                lineTo(16.6f, 11.4f)
+                lineTo(21.6f, 7.4f)
+                lineTo(20.8f, 17.8f)
+                close()
+                roundRect(3.4f, 18.8f, 20.6f, 20.4f, 0.8f)
+            }
+        }
+    }
+
     data class ThemeArtworkSpec(
         val icon: ImageVector,
         val paletteIndex: Int,
@@ -954,45 +1044,77 @@ object TVIcons {
     )
 
     /**
-     * 对标 Apple 蓝本 `TVNavIconKind.resolveThemeArtwork`：为 16+ 常见中文/英文流派与榜单匹配专属图标与渐变色盘。
+     * 对标 Apple 蓝本 `TVNavIconKind.resolveThemeArtwork`：
+     * 优先按插件 navigationIcon 与 16+ 中英文品牌/流派语义分配专属图标与渐变色盘；
+     * 右上角角标严格收敛至 `TOP / FM / VIP`（其余流派留白干净）。
      */
-    fun resolveThemeArtwork(title: String, subtitle: String? = null): ThemeArtworkSpec {
+    fun resolveThemeArtwork(
+        title: String,
+        subtitle: String? = null,
+        navigationIcon: String? = null
+    ): ThemeArtworkSpec {
+        val navHint = navigationIcon?.lowercase()?.trim().orEmpty()
+        when (navHint) {
+            "chart" -> return ThemeArtworkSpec(ChartBarFill, 0, "TOP")
+            "radio" -> return ThemeArtworkSpec(RadioWaves, 4, "FM")
+            "podcast" -> return ThemeArtworkSpec(MicFill, 2, "")
+            "audiobook", "book" -> return ThemeArtworkSpec(BookFill, 3, "")
+            "calendar" -> return ThemeArtworkSpec(Calendar, 1, "")
+            "cloud" -> return ThemeArtworkSpec(CloudFill, 6, "")
+            "vip", "crown" -> return ThemeArtworkSpec(CrownFill, 3, "VIP")
+            "heart" -> return ThemeArtworkSpec(HeartFill, 0, "")
+            "album" -> return ThemeArtworkSpec(OpticalDisc, 7, "")
+            "artist" -> return ThemeArtworkSpec(PersonFill, 8, "")
+            "playlist" -> return ThemeArtworkSpec(MusicNoteList, 9, "")
+        }
         val text = "$title ${subtitle.orEmpty()}".lowercase()
         return when {
+            containsAny(text, "vip", "会员", "黑胶会员", "svip", "premium") ->
+                ThemeArtworkSpec(CrownFill, 3, "VIP")
+            containsAny(text, "云盘", "cloud drive", "music cloud") ->
+                ThemeArtworkSpec(CloudFill, 6, "")
+            containsAny(text, "有声书", "听书", "audiobook", "story", "小说") ->
+                ThemeArtworkSpec(BookFill, 3, "")
+            containsAny(text, "每日推荐", "日推", "daily pick", "daily mix", "今天") ->
+                ThemeArtworkSpec(Calendar, 1, "")
+            containsAny(text, "播客", "podcast", "电台节目") ->
+                ThemeArtworkSpec(MicFill, 2, "")
+            containsAny(text, "电台", "fm", "radio", "直播") ->
+                ThemeArtworkSpec(RadioWaves, 4, "FM")
             containsAny(text, "飙升", "热歌", "榜", "chart", "top ", "hot", "billboard", "流行") ->
                 ThemeArtworkSpec(ChartBarFill, 0, "TOP")
             containsAny(text, "新歌", "首发", "新碟", "new release", "fresh") ->
-                ThemeArtworkSpec(Sparkles, 1, "NEW")
+                ThemeArtworkSpec(Sparkles, 1, "")
             containsAny(text, "摇滚", "金属", "朋克", "rock", "metal", "punk", "band") ->
-                ThemeArtworkSpec(Waveform, 5, "ROCK")
+                ThemeArtworkSpec(Waveform, 5, "")
             containsAny(text, "嘻哈", "说唱", "rap", "hip-hop", "hiphop", "trap") ->
-                ThemeArtworkSpec(MicFill, 3, "HIP-HOP")
+                ThemeArtworkSpec(MicFill, 3, "")
             containsAny(text, "国风", "古风", "戏曲", "华语", "民族", "chinese") ->
-                ThemeArtworkSpec(MusicNote, 9, "国风")
+                ThemeArtworkSpec(MusicNote, 9, "")
             containsAny(text, "电音", "舞曲", "dj", "edm", "electronic", "house", "techno") ->
-                ThemeArtworkSpec(RadioWaves, 4, "EDM")
+                ThemeArtworkSpec(RadioWaves, 4, "")
             containsAny(text, "民谣", "原声", "吉他", "folk", "acoustic", "indie") ->
-                ThemeArtworkSpec(MusicNote, 8, "民谣")
+                ThemeArtworkSpec(MusicNote, 8, "")
             containsAny(text, "粤语", "港台", "香港", "cantopop") ->
-                ThemeArtworkSpec(OpticalDisc, 7, "粤语")
+                ThemeArtworkSpec(OpticalDisc, 7, "")
             containsAny(text, "欧美", "英语", "western", "english", "pop") ->
-                ThemeArtworkSpec(StarFill, 6, "欧美")
+                ThemeArtworkSpec(StarFill, 6, "")
             containsAny(text, "日韩", "acg", "动漫", "二次元", "j-pop", "k-pop", "anime", "ost") ->
-                ThemeArtworkSpec(Sparkles, 10, "ACG")
+                ThemeArtworkSpec(Sparkles, 10, "")
             containsAny(text, "助眠", "轻音乐", "纯音乐", "学习", "专注", "放松", "睡眠", "sleep", "chill", "study", "ambient", "piano") ->
-                ThemeArtworkSpec(Clock, 2, "CHILL")
+                ThemeArtworkSpec(Clock, 2, "")
             containsAny(text, "运动", "跑步", "健身", "燃脂", "workout", "run", "gym", "fitness") ->
-                ThemeArtworkSpec(Speedometer, 5, "RUN")
+                ThemeArtworkSpec(Speedometer, 5, "")
             containsAny(text, "咖啡", "爵士", "蓝调", "jazz", "blues", "cafe", "bossa") ->
-                ThemeArtworkSpec(OpticalDisc, 9, "JAZZ")
+                ThemeArtworkSpec(OpticalDisc, 9, "")
             containsAny(text, "经典", "怀旧", "金曲", "老歌", "classic", "retro", "80s", "90s") ->
-                ThemeArtworkSpec(StarFill, 3, "经典")
+                ThemeArtworkSpec(StarFill, 3, "")
             containsAny(text, "派对", "车载", "驾车", "夜店", "party", "drive", "car") ->
-                ThemeArtworkSpec(RadioWaves, 11, "DRIVE")
+                ThemeArtworkSpec(RadioWaves, 11, "")
             containsAny(text, "儿童", "亲子", "儿歌", "童话", "kids", "children") ->
-                ThemeArtworkSpec(HeartFill, 1, "KIDS")
+                ThemeArtworkSpec(HeartFill, 1, "")
             containsAny(text, "影视", "电影", "剧集", "原声带", "movie", "soundtrack", "tv") ->
-                ThemeArtworkSpec(SquareFill, 6, "OST")
+                ThemeArtworkSpec(SquareFill, 6, "")
             else ->
                 ThemeArtworkSpec(MusicNoteList, TVDesign.stablePaletteIndex(title), "")
         }
@@ -1018,7 +1140,10 @@ object TVIcons {
         "chart" -> ChartBarFill
         "radio" -> RadioWaves
         "podcast" -> MicFill
+        "audiobook", "book" -> BookFill
         "calendar" -> Calendar
+        "cloud" -> CloudFill
+        "vip", "crown" -> CrownFill
         "heart" -> HeartFill
         "album" -> OpticalDisc
         "artist" -> PersonFill

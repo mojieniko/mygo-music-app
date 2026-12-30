@@ -95,6 +95,7 @@ fun SearchScreen(
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     var isEditing by remember { mutableStateOf(false) }
+    var textFieldEverFocused by remember { mutableStateOf(false) }
     var searchBoxFocused by remember { mutableStateOf(false) }
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
     var menuTarget by remember { mutableStateOf<Pair<List<Track>, Int>?>(null) }
@@ -190,6 +191,15 @@ fun SearchScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .focusRequester(textFieldFocus)
+                                    .onFocusChanged { st ->
+                                        if (st.isFocused) {
+                                            textFieldEverFocused = true
+                                        } else if (textFieldEverFocused && isEditing) {
+                                            isEditing = false
+                                            textFieldEverFocused = false
+                                            keyboard?.hide()
+                                        }
+                                    }
                             )
                         } else if (query.isEmpty()) {
                             Text(
@@ -234,6 +244,9 @@ fun SearchScreen(
                         val next = query.dropLast(1)
                         appState.setSearchQuery(next)
                         appState.triggerSearch(debounceMs = 350L, withSuggestions = true)
+                        if (next.isEmpty()) {
+                            runCatching { searchBoxFocus.requestFocus() }
+                        }
                     }
                     TVActionPillButton(
                         "",
@@ -246,6 +259,7 @@ fun SearchScreen(
                         }
                     ) {
                         appState.setSearchQuery("")
+                        runCatching { searchBoxFocus.requestFocus() }
                     }
                 }
             }
@@ -264,7 +278,9 @@ fun SearchScreen(
                     options = SearchKind.entries,
                     selected = kind,
                     accent = accent,
+                    firstItemLeftFocus = FocusRequester.Cancel,
                     lastItemFocusRequester = lastKindFocus,
+                    lastItemRightFocus = if (currentTrack == null) FocusRequester.Cancel else null,
                     iconFor = { k ->
                         when (k) {
                             SearchKind.TRACKS -> TVIcons.MusicNote
@@ -317,6 +333,7 @@ fun SearchScreen(
                             TVActionPillButton(kw, TVIcons.Clock, prominent = false, accent = accent) {
                                 appState.setSearchQuery(kw)
                                 appState.triggerSearch(debounceMs = 0L, withSuggestions = false)
+                                runCatching { searchBoxFocus.requestFocus() }
                             }
                         }
                     }
@@ -326,8 +343,8 @@ fun SearchScreen(
             item {
                 TVEmptyStateCard(
                     icon = TVIcons.MagnifyingGlass,
-                    title = "搜索音乐",
-                    subtitle = "点击上方搜索框呼出系统输入法，或使用下方遥控器快捷字母盘",
+                    title = I18n.t("Search Music"),
+                    subtitle = I18n.t("Songs, albums, artists, playlists"),
                     accent = accent,
                     modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset)
                 )
@@ -352,6 +369,7 @@ fun SearchScreen(
         item {
             val row1 = ('A'..'R').map { it.toString() }
             val row2 = ('S'..'Z').map { it.toString() } + ('0'..'9').map { it.toString() }
+            val row1LastFocus = remember { FocusRequester() }
             val hasResults = !isSearching && (
                 !result.tracks.isNullOrEmpty() ||
                     !result.albums.isNullOrEmpty() ||
@@ -371,10 +389,11 @@ fun SearchScreen(
                         SearchKeyChip(
                             label = ch,
                             accent = accent,
-                            modifier = Modifier.focusProperties {
-                                if (idx == 0) left = FocusRequester.Cancel
-                                if (idx == row1.lastIndex) right = FocusRequester.Cancel
-                            }
+                            modifier = (if (idx == row1.lastIndex) Modifier.focusRequester(row1LastFocus) else Modifier)
+                                .focusProperties {
+                                    if (idx == 0) left = FocusRequester.Cancel
+                                    if (idx == row1.lastIndex) right = FocusRequester.Cancel
+                                }
                         ) {
                             appState.setSearchQuery(query + ch.lowercase())
                             appState.triggerSearch(debounceMs = 350L, withSuggestions = true)
@@ -396,10 +415,13 @@ fun SearchScreen(
                         }
                     }
                     SearchKeyChip(
-                        label = "空格",
+                        label = I18n.t("Space"),
                         accent = accent,
                         wide = true,
-                        modifier = if (!hasResults) Modifier.focusProperties { down = FocusRequester.Cancel } else Modifier
+                        modifier = Modifier.focusProperties {
+                            up = row1LastFocus
+                            if (!hasResults) down = FocusRequester.Cancel
+                        }
                     ) {
                         appState.setSearchQuery("$query ")
                         appState.triggerSearch(debounceMs = 350L, withSuggestions = true)
@@ -410,6 +432,7 @@ fun SearchScreen(
                         wide = true,
                         icon = TVIcons.Backspace,
                         modifier = Modifier.focusProperties {
+                            up = row1LastFocus
                             right = FocusRequester.Cancel
                             if (!hasResults) down = FocusRequester.Cancel
                         }
@@ -471,11 +494,11 @@ fun SearchScreen(
                     key = { rIdx, row -> "sr-alb-$rIdx-${row.first().id}" }
                 ) { _, row ->
                     Row(
-                        modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
+                        modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         row.forEach { a ->
-                            TVPosterCard(a.name, a.artistNames, a.imageUrl, size = 158.dp) {
+                            TVPosterCard(a.name, a.artistNames, a.imageUrl, size = TVDesign.GridCardSize) {
                                 onNavigate(TVRoute.AlbumDetail(a))
                             }
                         }
@@ -507,11 +530,11 @@ fun SearchScreen(
                     key = { rIdx, row -> "sr-pl-$rIdx-${row.first().id}" }
                 ) { _, row ->
                     Row(
-                        modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
+                        modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         row.forEach { pl ->
-                            TVPlaylistPosterCard(pl.name, pl.owner, pl.imageUrl, size = 158.dp) {
+                            TVPlaylistPosterCard(pl.name, pl.owner, pl.imageUrl, size = TVDesign.GridCardSize) {
                                 onNavigate(TVRoute.PlaylistDetail(pl))
                             }
                         }
@@ -525,11 +548,11 @@ fun SearchScreen(
                     key = { rIdx, row -> "sr-sh-$rIdx-${row.first().id}" }
                 ) { _, row ->
                     Row(
-                        modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
+                        modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         row.forEach { sh ->
-                            TVPosterCard(sh.name, sh.publisher, sh.imageUrl, size = 158.dp) {
+                            TVPosterCard(sh.name, sh.publisher, sh.imageUrl, size = TVDesign.GridCardSize) {
                                 onNavigate(TVRoute.ShowDetail(sh))
                             }
                         }
@@ -552,11 +575,14 @@ fun SearchScreen(
     if (showClearHistoryConfirm) {
         TVConfirmDialog(
             title = I18n.t("Clear History"),
-            message = "确定清除全部搜索历史记录吗？",
+            message = I18n.t("Clear history confirmation"),
             confirmLabel = I18n.t("Clear History"),
             accent = accent,
             destructive = true,
-            onConfirm = { appState.updateSettings { it.copy(searchHistory = emptyList()) } },
+            onConfirm = {
+                appState.updateSettings { it.copy(searchHistory = emptyList()) }
+                runCatching { searchBoxFocus.requestFocus() }
+            },
             onDismiss = { showClearHistoryConfirm = false }
         )
     }

@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.AnimatedVisibility
@@ -37,6 +39,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -167,16 +170,23 @@ fun TVMainRootScreen(
 
     LaunchedEffect(focusNowPlayingPlayTrigger) {
         if (focusNowPlayingPlayTrigger > 0) {
-            delay(60L)
-            if (selectedTab == RootTab.NOW_PLAYING && backStack.isEmpty() && nowPlayingPane != NowPlayingPane.STAGE) {
-                runCatching { nowPlayingPrimaryFocus.requestFocus() }
+            repeat(3) {
+                withFrameNanos { }
+                if (selectedTab == RootTab.NOW_PLAYING && backStack.isEmpty() && nowPlayingPane != NowPlayingPane.STAGE) {
+                    if (runCatching { nowPlayingPrimaryFocus.requestFocus(); true }.getOrDefault(false)) {
+                        return@LaunchedEffect
+                    }
+                }
             }
         }
     }
 
-    // 完整 TV 返回键状态机：详情 -> 上一页；全屏沉浸 -> 退沉浸；律动 -> 封面；非首页 -> 首页；首页 2 秒内双按退出
+    // 完整 TV 返回键状态机：唤醒隐退 -> 详情 -> 退沉浸 -> 律动退封面（归焦）-> 非首页回首页 -> 首页 2 秒内双按退出
     BackHandler(enabled = true) {
         when {
+            stageChromeHidden -> {
+                stageChromeHidden = false
+            }
             backStack.isNotEmpty() -> {
                 backStack.removeAt(backStack.lastIndex)
             }
@@ -185,6 +195,7 @@ fun TVMainRootScreen(
             }
             selectedTab == RootTab.NOW_PLAYING && nowPlayingPane == NowPlayingPane.STAGE -> {
                 nowPlayingPane = NowPlayingPane.COVER
+                focusNowPlayingPlayTrigger++
             }
             selectedTab != RootTab.HOME -> {
                 selectedTab = RootTab.HOME
@@ -196,14 +207,14 @@ fun TVMainRootScreen(
                     (context as? Activity)?.finish()
                 } else {
                     lastBackPressMs = now
-                    appState.showToast("再按一次返回键退出")
+                    appState.showToast(I18n.t("Press Back again to exit"))
                 }
             }
         }
     }
 
     val topRoute = backStack.lastOrNull()
-    val showTopBar = topRoute == null && !(selectedTab == RootTab.NOW_PLAYING && (nowPlayingPane == NowPlayingPane.STAGE || nowPlayingImmersive || stageChromeHidden))
+    val showTopBar = topRoute == null && !(selectedTab == RootTab.NOW_PLAYING && (nowPlayingImmersive || stageChromeHidden))
 
     CompositionLocalProvider(LocalReducedEffects provides settings.reducedEffects) {
     Box(modifier = Modifier.fillMaxSize().background(TVDesign.DeepBackground)) {
@@ -218,7 +229,7 @@ fun TVMainRootScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = TVDesign.HorizontalInset, vertical = 10.dp),
+                        .padding(start = TVDesign.HorizontalInset, end = TVDesign.HorizontalInset, top = 16.dp, bottom = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
@@ -240,9 +251,11 @@ fun TVMainRootScreen(
                                 selected = (tab == selectedTab),
                                 accent = accent,
                                 large = true,
+                                useAccentWhenSelected = false,
                                 modifier = Modifier
                                     .focusRequester(tabFocusRequesters.getValue(tab))
                                     .focusProperties {
+                                        up = FocusRequester.Cancel
                                         if (tab == RootTab.entries.first()) left = FocusRequester.Cancel
                                         if (tab == RootTab.entries.last()) right = FocusRequester.Cancel
                                         when (selectedTab) {
@@ -323,7 +336,8 @@ fun TVMainRootScreen(
                             heroPlayFocus = homeHeroPlayFocus,
                             onHeroMounted = { homeHeroMounted = it },
                             onNavigate = { backStack.add(it) },
-                            onOpenNowPlaying = openNowPlayingFromPlayback
+                            onOpenNowPlaying = openNowPlayingFromPlayback,
+                            onOpenSettings = { selectedTab = RootTab.SETTINGS }
                         )
                         RootTab.SEARCH -> SearchScreen(appState, onNavigate = { backStack.add(it) }, onOpenNowPlaying = openNowPlayingFromPlayback)
                         RootTab.LIBRARY -> LibraryScreen(
@@ -384,7 +398,8 @@ fun TVMainRootScreen(
                 ?: appState.activeSource.info().name
         }
         val primaryFocus = remember { FocusRequester() }
-        LaunchedEffect(signInError) {
+        LaunchedEffect(signInError, isSigningIn, signInTargetSourceId) {
+            withFrameNanos { }
             runCatching { primaryFocus.requestFocus() }
         }
         Dialog(
@@ -394,7 +409,8 @@ fun TVMainRootScreen(
             Row(
                 modifier = Modifier
                     .padding(horizontal = TVDesign.HorizontalInset)
-                    .size(width = 680.dp, height = 286.dp)
+                    .width(680.dp)
+                    .heightIn(min = 286.dp)
                     .clip(RoundedCornerShape(22.dp))
                     .background(Color(0xF5141720))
                     .border(1.dp, TVDesign.GlassTopHighlightBorder, RoundedCornerShape(22.dp))
@@ -513,6 +529,7 @@ fun TVMainRootScreen(
         val cancelFocus = remember { FocusRequester() }
         LaunchedEffect(ws?.id, extUrl) {
             companion.ensureHealthy()
+            withFrameNanos { }
             runCatching { cancelFocus.requestFocus() }
         }
         Dialog(
@@ -522,7 +539,8 @@ fun TVMainRootScreen(
             Row(
                 modifier = Modifier
                     .padding(horizontal = TVDesign.HorizontalInset)
-                    .size(width = 700.dp, height = 300.dp)
+                    .width(700.dp)
+                    .heightIn(min = 300.dp)
                     .clip(RoundedCornerShape(22.dp))
                     .background(Color(0xF5141720))
                     .border(1.dp, TVDesign.GlassTopHighlightBorder, RoundedCornerShape(22.dp))
@@ -549,8 +567,19 @@ fun TVMainRootScreen(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(I18n.t("Complete Sign-In on iPhone"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(TVIcons.QrCode, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
+                        Text(I18n.t("Complete Sign-In on iPhone"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    }
                     Text("$pluginName · ${I18n.t("Web Sign-In Relay")}", color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        I18n.t("Companion Step 1"),
+                        color = Color.White.copy(alpha = 0.65f),
+                        fontSize = 12.sp
+                    )
                     if (companionStatus.baseURLString.isNotBlank()) {
                         Text(
                             companionStatus.baseURLString,

@@ -147,7 +147,7 @@ object TVDesign {
     val HeroCornerRadius = 16.dp
     val AlbumCardSize = 136.dp
     val ArtistCardSize = 122.dp
-    val GridCardSize = 148.dp
+    val GridCardSize = 146.dp
     val SidebarWidth = 186.dp
     val SidebarSpacing = 24.dp
     val DetailCoverSize = 190.dp

@@ -7,6 +7,8 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +30,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.ui.focus.onFocusChanged
@@ -105,8 +108,14 @@ fun SettingsScreen(
     val accent = TVDesign.accentColor(settings.accentPreset)
     val pluginsPrimaryFocus = remember { FocusRequester() }
     val storePrimaryFocus = remember { FocusRequester() }
+    val companionPrimaryFocus = remember { FocusRequester() }
+    val playbackPrimaryFocus = remember { FocusRequester() }
+    val appearancePrimaryFocus = remember { FocusRequester() }
     var pluginsPrimaryMounted by remember { mutableStateOf(false) }
     var storePrimaryMounted by remember { mutableStateOf(false) }
+    var companionPrimaryMounted by remember { mutableStateOf(false) }
+    var playbackPrimaryMounted by remember { mutableStateOf(false) }
+    var appearancePrimaryMounted by remember { mutableStateOf(false) }
 
     LaunchedEffect(selected) {
         if (selected == SettingsTab.STORE && appState.communityPlugins.value.isEmpty()) {
@@ -145,13 +154,14 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
             )
             SettingsTab.entries.forEach { tab ->
-                val badge = if (tab == SettingsTab.PLUGINS && availableUpdates.isNotEmpty()) " (${availableUpdates.size})" else ""
+                val badgeCount = if (tab == SettingsTab.PLUGINS) availableUpdates.size else 0
                 val isLast = (tab == SettingsTab.entries.last())
                 SidebarItemRow(
-                    I18n.t(tab.titleKey) + badge,
+                    I18n.t(tab.titleKey),
                     tab.icon,
                     tab == selected,
                     accent,
+                    badgeCount = badgeCount,
                     modifier = (if (tab == selected) Modifier.focusRequester(sidebarFocus) else Modifier)
                         .focusProperties {
                             left = FocusRequester.Cancel
@@ -160,7 +170,9 @@ fun SettingsScreen(
                                 when (selected) {
                                     SettingsTab.PLUGINS -> if (pluginsPrimaryMounted) right = pluginsPrimaryFocus
                                     SettingsTab.STORE -> if (storePrimaryMounted) right = storePrimaryFocus
-                                    else -> Unit
+                                    SettingsTab.COMPANION -> if (companionPrimaryMounted) right = companionPrimaryFocus
+                                    SettingsTab.PLAYBACK -> if (playbackPrimaryMounted) right = playbackPrimaryFocus
+                                    SettingsTab.APPEARANCE -> if (appearancePrimaryMounted) right = appearancePrimaryFocus
                                 }
                             }
                         }
@@ -187,15 +199,33 @@ fun SettingsScreen(
                     primaryFocus = storePrimaryFocus,
                     onPrimaryMounted = { storePrimaryMounted = it }
                 )
-                SettingsTab.COMPANION -> CompanionPane(companion, accent, leftFocus = sidebarFocus)
-                SettingsTab.PLAYBACK -> PlaybackPane(appState, accent, leftFocus = sidebarFocus)
-                SettingsTab.APPEARANCE -> AppearancePane(appState, accent, leftFocus = sidebarFocus)
+                SettingsTab.COMPANION -> CompanionPane(
+                    companion,
+                    accent,
+                    leftFocus = sidebarFocus,
+                    primaryFocus = companionPrimaryFocus,
+                    onPrimaryMounted = { companionPrimaryMounted = it }
+                )
+                SettingsTab.PLAYBACK -> PlaybackPane(
+                    appState,
+                    accent,
+                    leftFocus = sidebarFocus,
+                    primaryFocus = playbackPrimaryFocus,
+                    onPrimaryMounted = { playbackPrimaryMounted = it }
+                )
+                SettingsTab.APPEARANCE -> AppearancePane(
+                    appState,
+                    accent,
+                    leftFocus = sidebarFocus,
+                    primaryFocus = appearancePrimaryFocus,
+                    onPrimaryMounted = { appearancePrimaryMounted = it }
+                )
             }
         }
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun InstalledPluginsPane(
     appState: AppState,
@@ -218,7 +248,7 @@ private fun InstalledPluginsPane(
     var pendingSignOut by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     LazyColumn(
-        contentPadding = PaddingValues(top = 6.dp, bottom = TVDesign.BottomInset),
+        contentPadding = PaddingValues(top = 16.dp, bottom = TVDesign.BottomInset),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(key = "plugins-header") {
@@ -328,7 +358,10 @@ private fun InstalledPluginsPane(
                         color = if (!pendingVer.isNullOrBlank()) accent else if (acc != null) Color(0xFF56E08F) else Color.White.copy(alpha = 0.6f),
                         fontSize = 11.sp
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         val hasUpdateBtn = !pendingVer.isNullOrBlank()
                         val hasSwitchBtn = !active && enabled
                         val hasSignInBtn = p.can("signIn")
@@ -353,21 +386,30 @@ private fun InstalledPluginsPane(
                                 prominent = true,
                                 accent = accent,
                                 modifier = if (!hasUpdateBtn) leftMod else Modifier
-                            ) { appState.switchSource(info.id) }
+                            ) {
+                                runCatching { leftFocus.requestFocus() }
+                                appState.switchSource(info.id)
+                            }
                         }
                         if (hasSignInBtn) {
                             val signInMod = if (!hasUpdateBtn && !hasSwitchBtn) leftMod else Modifier
-                            if (acc == null) {
-                                TVActionPillButton(I18n.t("Sign In"), prominent = true, accent = accent, modifier = signInMod) { appState.startSignIn(info.id) }
-                            } else {
-                                TVActionPillButton("退出登录", TVIcons.Logout, prominent = false, accent = accent, modifier = signInMod) {
+                            TVActionPillButton(
+                                title = if (acc == null) I18n.t("Sign In") else I18n.t("Sign Out"),
+                                icon = if (acc == null) null else TVIcons.Logout,
+                                prominent = (acc == null),
+                                accent = accent,
+                                modifier = signInMod
+                            ) {
+                                if (acc == null) {
+                                    appState.startSignIn(info.id)
+                                } else {
                                     pendingSignOut = info.id to info.name
                                 }
                             }
                         }
                         if (hasConfigBtn) {
                             TVActionPillButton(
-                                if (expandedPluginId == info.id) "收起配置" else "配置",
+                                if (expandedPluginId == info.id) I18n.t("Hide Config") else I18n.t("Config"),
                                 prominent = false,
                                 accent = accent,
                                 modifier = if (!hasUpdateBtn && !hasSwitchBtn && !hasSignInBtn) leftMod else Modifier
@@ -440,6 +482,7 @@ private fun InstalledPluginsPane(
                         accent = accent,
                         modifier = Modifier.focusProperties { left = leftFocus }
                     ) {
+                        runCatching { leftFocus.requestFocus() }
                         appState.switchSource(LocalMusicSource.SOURCE_ID)
                     }
                 }
@@ -499,6 +542,7 @@ private fun PluginStorePane(
     var repoInput by remember { mutableStateOf("") }
     var editingRepo by remember { mutableStateOf(false) }
     var wasEditingRepo by remember { mutableStateOf(false) }
+    var repoEverFocused by remember { mutableStateOf(false) }
     var repoFocused by remember { mutableStateOf(false) }
     val repoFocusReq = remember { FocusRequester() }
     val repoBoxFocus = primaryFocus
@@ -512,6 +556,7 @@ private fun PluginStorePane(
 
     LaunchedEffect(editingRepo) {
         if (editingRepo) {
+            repoEverFocused = false
             runCatching { repoFocusReq.requestFocus() }
             keyboard?.show()
         } else {
@@ -524,7 +569,7 @@ private fun PluginStorePane(
     }
 
     LazyColumn(
-        contentPadding = PaddingValues(top = 6.dp, bottom = TVDesign.BottomInset),
+        contentPadding = PaddingValues(top = 16.dp, bottom = TVDesign.BottomInset),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -589,7 +634,17 @@ private fun PluginStorePane(
                                 cursorBrush = SolidColor(accent),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                 keyboardActions = KeyboardActions(onDone = { editingRepo = false; keyboard?.hide() }),
-                                modifier = Modifier.fillMaxWidth().focusRequester(repoFocusReq)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(repoFocusReq)
+                                    .onFocusChanged { st ->
+                                        if (st.isFocused) {
+                                            repoEverFocused = true
+                                        } else if (repoEverFocused && editingRepo) {
+                                            editingRepo = false
+                                            keyboard?.hide()
+                                        }
+                                    }
                             )
                         } else if (repoInput.isBlank()) {
                             Text("owner/repo（按确认键输入仓库地址）", color = Color.White.copy(alpha = 0.48f), fontSize = 12.sp)
@@ -651,7 +706,10 @@ private fun PluginStorePane(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(entry.shortName, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
-                                Text("★ ${entry.stars}", color = Color(0xFFFFD60A), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Icon(TVIcons.StarFill, contentDescription = null, tint = Color(0xFFFFD60A), modifier = Modifier.size(11.dp))
+                                    Text("${entry.stars}", color = Color(0xFFFFD60A), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
                             }
                             Text(entry.repo, color = Color.White.copy(alpha = 0.55f), fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (entry.description.isNotBlank()) {
@@ -679,12 +737,23 @@ private fun PluginStorePane(
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun CompanionPane(companion: TVCompanionServer, accent: Color, leftFocus: FocusRequester) {
+private fun CompanionPane(
+    companion: TVCompanionServer,
+    accent: Color,
+    leftFocus: FocusRequester,
+    primaryFocus: FocusRequester = remember { FocusRequester() },
+    onPrimaryMounted: (Boolean) -> Unit = {}
+) {
     val st by companion.status.collectAsState()
     val lastMsg by companion.lastEventMessage.collectAsState()
 
+    DisposableEffect(Unit) {
+        onPrimaryMounted(true)
+        onDispose { onPrimaryMounted(false) }
+    }
+
     Column(
-        modifier = Modifier.fillMaxSize().padding(top = 6.dp),
+        modifier = Modifier.fillMaxSize().padding(top = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(I18n.t("Phone Companion"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
@@ -767,7 +836,9 @@ private fun CompanionPane(companion: TVCompanionServer, accent: Color, leftFocus
                         title = if (st.isRunning) I18n.t("Stop Companion") else I18n.t("Start Companion"),
                         prominent = !st.isRunning,
                         accent = accent,
-                        modifier = Modifier.focusProperties { left = leftFocus }
+                        modifier = Modifier
+                            .focusRequester(primaryFocus)
+                            .focusProperties { left = leftFocus }
                     ) { if (st.isRunning) companion.stop() else companion.start() }
                     TVActionPillButton(I18n.t("Refresh QR Code"), TVIcons.ArrowClockwise, prominent = false, accent = accent) {
                         companion.restartWithFreshToken()
@@ -780,14 +851,25 @@ private fun CompanionPane(companion: TVCompanionServer, accent: Color, leftFocus
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun PlaybackPane(appState: AppState, accent: Color, leftFocus: FocusRequester? = null) {
+private fun PlaybackPane(
+    appState: AppState,
+    accent: Color,
+    leftFocus: FocusRequester? = null,
+    primaryFocus: FocusRequester = remember { FocusRequester() },
+    onPrimaryMounted: (Boolean) -> Unit = {}
+) {
     val settings by appState.settings.collectAsState()
     val isPlaying by appState.player.isPlaying.collectAsState()
     var cacheBytes by remember { mutableStateOf(appState.player.usedCacheBytes()) }
     var showClearCacheConfirm by remember { mutableStateOf(false) }
     val cacheMb = "%.1f MB".format(cacheBytes / (1024.0 * 1024.0))
 
-    Column(modifier = Modifier.fillMaxSize().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    DisposableEffect(Unit) {
+        onPrimaryMounted(true)
+        onDispose { onPrimaryMounted(false) }
+    }
+
+    Column(modifier = Modifier.fillMaxSize().padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text(I18n.t("Audio Quality"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Column(
             modifier = Modifier
@@ -804,7 +886,15 @@ private fun PlaybackPane(appState: AppState, accent: Color, leftFocus: FocusRequ
                 selected = settings.wifiQuality,
                 accent = accent,
                 embeddedInGlass = true,
+                firstItemFocus = primaryFocus,
                 firstItemLeftFocus = leftFocus,
+                iconFor = { q ->
+                    when (q) {
+                        AudioQuality.STANDARD -> TVIcons.MusicNote
+                        AudioQuality.HIGH -> TVIcons.Sparkles
+                        AudioQuality.LOSSLESS -> TVIcons.Waveform
+                    }
+                },
                 labelFor = { I18n.t(it.labelKey) }
             ) { q ->
                 appState.updateSettings { it.copy(wifiQuality = q, quality = q) }
@@ -851,13 +941,24 @@ private fun PlaybackPane(appState: AppState, accent: Color, leftFocus: FocusRequ
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
 @Composable
-private fun AppearancePane(appState: AppState, accent: Color, leftFocus: FocusRequester) {
+private fun AppearancePane(
+    appState: AppState,
+    accent: Color,
+    leftFocus: FocusRequester,
+    primaryFocus: FocusRequester = remember { FocusRequester() },
+    onPrimaryMounted: (Boolean) -> Unit = {}
+) {
     val settings by appState.settings.collectAsState()
 
+    DisposableEffect(Unit) {
+        onPrimaryMounted(true)
+        onDispose { onPrimaryMounted(false) }
+    }
+
     LazyColumn(
-        contentPadding = PaddingValues(top = 6.dp, bottom = TVDesign.BottomInset),
+        contentPadding = PaddingValues(top = 16.dp, bottom = TVDesign.BottomInset),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item { Text(I18n.t("Appearance"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
@@ -872,18 +973,22 @@ private fun AppearancePane(appState: AppState, accent: Color, leftFocus: FocusRe
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Text(I18n.t("Accent Color"), color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     AccentColorPreset.entries.forEachIndexed { idx, p ->
                         TVColorSwatchButton(
                             title = I18n.t(p.labelKey),
                             swatchColor = TVDesign.accentColor(p),
                             isSelected = (p == settings.accentPreset),
-                            modifier = if (idx == 0) Modifier.focusProperties { left = leftFocus } else Modifier
+                            modifier = if (idx == 0) Modifier.focusRequester(primaryFocus).focusProperties { left = leftFocus } else Modifier
                         ) {
                             appState.updateSettings { it.copy(accentPreset = p) }
                         }
                     }
                 }
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
                 Text(I18n.t("Stage Style"), color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 TVSegmentedControl(
                     options = StageStyle.entries,
@@ -916,6 +1021,7 @@ private fun AppearancePane(appState: AppState, accent: Color, leftFocus: FocusRe
                 ) {
                     appState.updateSettings { it.copy(reducedEffects = !it.reducedEffects) }
                 }
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
                 Text(I18n.t("Language"), color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 TVSegmentedControl(
                     options = AppLanguage.entries,

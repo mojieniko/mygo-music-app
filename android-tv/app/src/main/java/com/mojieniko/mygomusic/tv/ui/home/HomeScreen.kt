@@ -33,8 +33,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -80,6 +82,7 @@ import com.mojieniko.mygomusic.tv.ui.components.TVArtworkImage
 import com.mojieniko.mygomusic.tv.ui.components.TVGradientPosterCard
 import com.mojieniko.mygomusic.tv.ui.components.TVPlaylistPosterCard
 import com.mojieniko.mygomusic.tv.ui.components.TVPosterCard
+import com.mojieniko.mygomusic.tv.ui.components.TVStationPosterCard
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.mojieniko.mygomusic.tv.ui.components.TVTrackActionDialog
@@ -104,13 +107,15 @@ sealed interface TVRoute {
     data class BrowsePage(val page: String, val title: String) : TVRoute
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun HomeScreen(
     appState: AppState,
     heroPlayFocus: FocusRequester = remember { FocusRequester() },
     onHeroMounted: (Boolean) -> Unit = {},
     onNavigate: (TVRoute) -> Unit,
-    onOpenNowPlaying: () -> Unit
+    onOpenNowPlaying: () -> Unit,
+    onOpenSettings: () -> Unit = {}
 ) {
     val homeBrowse by appState.homeBrowse.collectAsState()
     val isLoading by appState.isLoadingHome.collectAsState()
@@ -176,14 +181,24 @@ fun HomeScreen(
                         }
                     },
                     onOpen = {
-                        onNavigate(
-                            TVRoute.SectionTracks(
-                                title = section.pageTitle ?: section.title ?: I18n.t("Daily Picks"),
-                                subtitle = section.subtitle,
-                                tracks = tracks,
-                                tag = section.title ?: I18n.t("Daily Picks")
+                        val more = section.morePage?.takeIf { it.isNotBlank() }
+                        if (more != null) {
+                            onNavigate(
+                                TVRoute.BrowsePage(
+                                    page = more,
+                                    title = section.pageTitle ?: section.title ?: I18n.t("Daily Picks")
+                                )
                             )
-                        )
+                        } else {
+                            onNavigate(
+                                TVRoute.SectionTracks(
+                                    title = section.pageTitle ?: section.title ?: I18n.t("Daily Picks"),
+                                    subtitle = section.subtitle,
+                                    tracks = tracks,
+                                    tag = section.title ?: I18n.t("Daily Picks")
+                                )
+                            )
+                        }
                     }
                 )
             }
@@ -193,7 +208,7 @@ fun HomeScreen(
             }
         }
 
-        // 1.5 插件自定义导航「探索」横排
+        // 1.5 插件自定义导航「探索」横排（首行紧邻 Hero 时显式 up -> heroPlayFocus 防止右侧射穿飞顶栏）
         if (customNavItems.isNotEmpty()) {
             item(key = "explore-nav") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -202,14 +217,19 @@ fun HomeScreen(
                         contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
-                        items(customNavItems) { nav ->
+                        itemsIndexed(customNavItems) { idx, nav ->
                             val pageId = nav.page.orEmpty()
                             val label = nav.title?.takeIf { it.isNotBlank() } ?: pageId
                             TVActionPillButton(
                                 title = label,
                                 icon = TVIcons.forNavIcon(nav.icon),
                                 prominent = false,
-                                accent = accent
+                                accent = accent,
+                                modifier = Modifier.focusProperties {
+                                    if (leadPair != null) up = heroPlayFocus
+                                    if (idx == 0) left = FocusRequester.Cancel
+                                    if (idx == customNavItems.lastIndex) right = FocusRequester.Cancel
+                                }
                             ) {
                                 onNavigate(TVRoute.BrowsePage(pageId, label))
                             }
@@ -276,9 +296,15 @@ fun HomeScreen(
                         color = Color.White.copy(alpha = 0.68f),
                         fontSize = 12.sp
                     )
-                    if (canSignIn) {
-                        TVActionPillButton(I18n.t("Sign In"), TVIcons.QrCode, prominent = true, accent = accent) {
-                            appState.startSignIn(activeSourceId)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (canSignIn) {
+                            TVActionPillButton(I18n.t("Sign In"), TVIcons.QrCode, prominent = true, accent = accent) {
+                                appState.startSignIn(activeSourceId)
+                            }
+                        } else {
+                            TVActionPillButton(I18n.t("Open Settings"), TVIcons.GearshapeFill, prominent = true, accent = accent) {
+                                onOpenSettings()
+                            }
                         }
                     }
                 }
@@ -286,15 +312,22 @@ fun HomeScreen(
         }
 
         // 3. Home Browse 其余分区
+        val firstNonEmptySecIdx = sections.indexOfFirst { idxSec ->
+            val s = if (sections.indexOf(idxSec) == leadPair?.second) idxSec.copy(tracks = null) else idxSec
+            !s.isEmpty
+        }
         sections.forEachIndexed { idx, rawSec ->
             val sec = if (idx == leadPair?.second) rawSec.copy(tracks = null) else rawSec
             if (!sec.isEmpty) {
+                val upToHero = (leadPair != null && customNavItems.isEmpty() && idx == firstNonEmptySecIdx)
                 item(key = "sec-$idx-${sec.title.orEmpty()}") {
                     BrowseSectionBlock(
                         section = sec,
                         currentTrackKey = currentTrack?.compositeKey,
                         isPlaying = isPlaying,
                         accent = accent,
+                        upToHeroFocus = if (upToHero) heroPlayFocus else null,
+                        navIconByPage = customNavItems.associate { it.page.orEmpty() to it.icon },
                         onPlayTracks = { list, i ->
                             appState.player.playQueue(list, i)
                             onOpenNowPlaying()
@@ -352,8 +385,16 @@ fun HomeScreen(
                         contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
                     ) {
-                        items(stations, key = { it.id }) { st ->
-                            TVGradientPosterCard(st.name, st.description, tag = "FM", icon = TVIcons.RadioWaves) {
+                        itemsIndexed(stations, key = { _, it -> it.id }) { idx, st ->
+                            TVStationPosterCard(
+                                title = st.name,
+                                subtitle = st.description,
+                                imageUrl = st.imageUrl,
+                                modifier = Modifier.focusProperties {
+                                    if (idx == 0) left = FocusRequester.Cancel
+                                    if (idx == stations.lastIndex) right = FocusRequester.Cancel
+                                }
+                            ) {
                                 scope.launch {
                                     val tracks = runCatching { appState.activeSource.stationNext(st.id) }.getOrDefault(emptyList())
                                     if (tracks.isNotEmpty()) {
@@ -451,6 +492,7 @@ private fun DailyHeroSkeletonCard(accent: Color) {
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun DailyHeroCard(
     section: MusicSection,
@@ -588,7 +630,9 @@ private fun DailyHeroCard(
                         icon = if (isPlayingFromCard) TVIcons.PauseFill else TVIcons.PlayFill,
                         prominent = true,
                         accent = accent,
-                        modifier = Modifier.focusRequester(playFocus),
+                        modifier = Modifier
+                            .focusRequester(playFocus)
+                            .focusProperties { left = FocusRequester.Cancel },
                         onClick = onPlay
                     )
                     TVActionPillButton(
@@ -596,6 +640,7 @@ private fun DailyHeroCard(
                         icon = TVIcons.ListBullet,
                         prominent = false,
                         accent = accent,
+                        modifier = Modifier.focusProperties { right = FocusRequester.Cancel },
                         onClick = onOpen
                     )
                 }
@@ -619,7 +664,7 @@ private fun DailyHeroCard(
                         modifier = Modifier.offset(x = (-26).dp, y = 2.dp).rotate(-5.4f)
                     )
                 }
-                // 半抽出黑胶（带细微沟槽高光，播放中顺滑抽出并缓慢旋转）
+                // 半抽出黑胶（中心贴首曲小圆封面 + 对角金属反光，播放中抽出旋转）
                 Box(
                     modifier = Modifier
                         .size(112.dp)
@@ -628,22 +673,34 @@ private fun DailyHeroCard(
                         .clip(CircleShape)
                         .background(
                             Brush.radialGradient(
-                                listOf(Color(0xFF222228), Color(0xFF101014), Color(0xFF18181D))
+                                listOf(Color(0xFF24242C), Color(0xFF0E0E12), Color(0xFF1A1A20))
                             )
                         )
                         .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        drawCircle(Color.White.copy(alpha = 0.07f), radius = size.minDimension * 0.42f, style = Stroke(0.8.dp.toPx()))
-                        drawCircle(Color.White.copy(alpha = 0.07f), radius = size.minDimension * 0.34f, style = Stroke(0.8.dp.toPx()))
+                        drawCircle(Color.White.copy(alpha = 0.08f), radius = size.minDimension * 0.45f, style = Stroke(0.7.dp.toPx()))
+                        drawCircle(Color.White.copy(alpha = 0.06f), radius = size.minDimension * 0.39f, style = Stroke(0.7.dp.toPx()))
+                        drawCircle(Color.White.copy(alpha = 0.06f), radius = size.minDimension * 0.33f, style = Stroke(0.7.dp.toPx()))
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.16f), Color.Transparent),
+                                start = Offset(0f, size.height),
+                                end = Offset(size.width, 0f)
+                            )
+                        )
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(accent.copy(alpha = 0.85f))
-                    )
+                    if (!primaryUrl.isNullOrBlank()) {
+                        TVArtworkImage(primaryUrl, size = 40.dp, cornerRadius = 20.dp, circular = true)
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(accent.copy(alpha = 0.85f))
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .size(8.dp)
@@ -651,12 +708,14 @@ private fun DailyHeroCard(
                             .background(Color.Black)
                     )
                 }
+                val coverTilt = if (isPlayingFromCard && !reducedEffects) -1.5f else 0f
                 TVArtworkImage(
                     covers.firstOrNull(),
                     size = 120.dp,
                     cornerRadius = 12.dp,
                     modifier = Modifier
                         .offset(x = 8.dp)
+                        .graphicsLayer { rotationZ = coverTilt }
                         .shadow(14.dp, RoundedCornerShape(12.dp))
                         .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(12.dp))
                 )
@@ -665,6 +724,7 @@ private fun DailyHeroCard(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun BrowseSectionBlock(
     section: MusicSection,
@@ -674,27 +734,37 @@ fun BrowseSectionBlock(
     onPlayTracks: (List<Track>, Int) -> Unit,
     onNavigate: (TVRoute) -> Unit,
     likedKeys: Map<String, Boolean> = emptyMap(),
+    upToHeroFocus: FocusRequester? = null,
+    navIconByPage: Map<String, String?> = emptyMap(),
     onTrackLongClick: ((List<Track>, Int) -> Unit)? = null
 ) {
     val secTracks = section.tracks.orEmpty()
+    val morePage = section.morePage?.takeIf { it.isNotBlank() }
+    val headerAction: (() -> Unit)? = when {
+        morePage != null -> {
+            { onNavigate(TVRoute.BrowsePage(morePage, section.pageTitle ?: section.title.orEmpty())) }
+        }
+        secTracks.size > 8 -> {
+            {
+                onNavigate(
+                    TVRoute.SectionTracks(
+                        title = section.pageTitle ?: section.title.orEmpty(),
+                        subtitle = section.subtitle,
+                        tracks = secTracks,
+                        tag = section.title.orEmpty()
+                    )
+                )
+            }
+        }
+        else -> null
+    }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!section.title.isNullOrBlank()) {
             TVSectionHeader(
                 title = section.title,
                 subtitle = section.subtitle,
-                actionTitle = if (secTracks.size > 8) I18n.t("See All") else null,
-                onAction = if (secTracks.size > 8) {
-                    {
-                        onNavigate(
-                            TVRoute.SectionTracks(
-                                title = section.pageTitle ?: section.title,
-                                subtitle = section.subtitle,
-                                tracks = secTracks,
-                                tag = section.title
-                            )
-                        )
-                    }
-                } else null
+                actionTitle = if (headerAction != null) I18n.t("See All") else null,
+                onAction = headerAction
             )
         }
         section.playlists?.takeIf { it.isNotEmpty() }?.let { list ->
@@ -702,8 +772,17 @@ fun BrowseSectionBlock(
                 contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
             ) {
-                items(list) { pl ->
-                    TVPlaylistPosterCard(pl.name, pl.owner, pl.imageUrl) { onNavigate(TVRoute.PlaylistDetail(pl)) }
+                itemsIndexed(list) { idx, pl ->
+                    TVPlaylistPosterCard(
+                        pl.name,
+                        pl.owner,
+                        pl.imageUrl,
+                        modifier = Modifier.focusProperties {
+                            if (upToHeroFocus != null) up = upToHeroFocus
+                            if (idx == 0) left = FocusRequester.Cancel
+                            if (idx == list.lastIndex) right = FocusRequester.Cancel
+                        }
+                    ) { onNavigate(TVRoute.PlaylistDetail(pl)) }
                 }
             }
         }
@@ -712,8 +791,17 @@ fun BrowseSectionBlock(
                 contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
             ) {
-                items(list) { alb ->
-                    TVPosterCard(alb.name, alb.artistNames, alb.imageUrl) { onNavigate(TVRoute.AlbumDetail(alb)) }
+                itemsIndexed(list) { idx, alb ->
+                    TVPosterCard(
+                        alb.name,
+                        alb.artistNames,
+                        alb.imageUrl,
+                        modifier = Modifier.focusProperties {
+                            if (upToHeroFocus != null) up = upToHeroFocus
+                            if (idx == 0) left = FocusRequester.Cancel
+                            if (idx == list.lastIndex) right = FocusRequester.Cancel
+                        }
+                    ) { onNavigate(TVRoute.AlbumDetail(alb)) }
                 }
             }
         }
@@ -722,9 +810,60 @@ fun BrowseSectionBlock(
                 contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
             ) {
-                items(list) { art ->
-                    TVPosterCard(art.name, null, art.imageUrl, size = TVDesign.ArtistCardSize, circular = true) {
+                itemsIndexed(list) { idx, art ->
+                    TVPosterCard(
+                        art.name,
+                        null,
+                        art.imageUrl,
+                        size = TVDesign.ArtistCardSize,
+                        circular = true,
+                        modifier = Modifier.focusProperties {
+                            if (upToHeroFocus != null) up = upToHeroFocus
+                            if (idx == 0) left = FocusRequester.Cancel
+                            if (idx == list.lastIndex) right = FocusRequester.Cancel
+                        }
+                    ) {
                         onNavigate(TVRoute.ArtistDetail(art))
+                    }
+                }
+            }
+        }
+        section.shows?.takeIf { it.isNotEmpty() }?.let { list ->
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
+            ) {
+                itemsIndexed(list) { idx, sh ->
+                    TVPosterCard(
+                        sh.name,
+                        sh.publisher,
+                        sh.imageUrl,
+                        modifier = Modifier.focusProperties {
+                            if (upToHeroFocus != null) up = upToHeroFocus
+                            if (idx == 0) left = FocusRequester.Cancel
+                            if (idx == list.lastIndex) right = FocusRequester.Cancel
+                        }
+                    ) { onNavigate(TVRoute.ShowDetail(sh)) }
+                }
+            }
+        }
+        section.stations?.takeIf { it.isNotEmpty() }?.let { list ->
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
+            ) {
+                itemsIndexed(list) { idx, st ->
+                    TVStationPosterCard(
+                        title = st.name,
+                        subtitle = st.description,
+                        imageUrl = st.imageUrl,
+                        modifier = Modifier.focusProperties {
+                            if (upToHeroFocus != null) up = upToHeroFocus
+                            if (idx == 0) left = FocusRequester.Cancel
+                            if (idx == list.lastIndex) right = FocusRequester.Cancel
+                        }
+                    ) {
+                        onNavigate(TVRoute.BrowsePage(st.id, st.name))
                     }
                 }
             }
@@ -734,17 +873,23 @@ fun BrowseSectionBlock(
                 contentPadding = PaddingValues(horizontal = TVDesign.HorizontalInset, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(TVDesign.ShelfItemSpacing)
             ) {
-                items(list) { link ->
+                itemsIndexed(list) { idx, link ->
                     val openLink = {
                         if (link.page.isNotBlank()) {
                             onNavigate(TVRoute.BrowsePage(link.page, link.title))
                         }
                     }
+                    val cardMod = Modifier.focusProperties {
+                        if (upToHeroFocus != null) up = upToHeroFocus
+                        if (idx == 0) left = FocusRequester.Cancel
+                        if (idx == list.lastIndex) right = FocusRequester.Cancel
+                    }
                     if (!link.imageUrl.isNullOrBlank()) {
-                        TVPosterCard(link.title, link.subtitle, link.imageUrl, onClick = openLink)
+                        TVPosterCard(link.title, link.subtitle, link.imageUrl, modifier = cardMod, onClick = openLink)
                     } else {
-                        val spec = remember(link.title, link.subtitle) {
-                            TVIcons.resolveThemeArtwork(link.title, link.subtitle)
+                        val navIcon = navIconByPage[link.page]
+                        val spec = remember(link.title, link.subtitle, navIcon) {
+                            TVIcons.resolveThemeArtwork(link.title, link.subtitle, navIcon)
                         }
                         TVGradientPosterCard(
                             title = link.title,
@@ -752,6 +897,7 @@ fun BrowseSectionBlock(
                             tag = spec.tag,
                             icon = spec.icon,
                             paletteIndex = spec.paletteIndex,
+                            modifier = cardMod,
                             onClick = openLink
                         )
                     }
@@ -759,14 +905,20 @@ fun BrowseSectionBlock(
             }
         }
         section.tracks?.takeIf { it.isNotEmpty() }?.let { list ->
+            val visible = list.take(8)
+            val rows = visible.chunked(2)
+            val lastTrackFocus = remember(visible.size) { FocusRequester() }
+            val hasTrailingOdd = rows.size >= 2 && rows.last().size == 1
             Column(
                 modifier = Modifier.padding(horizontal = TVDesign.HorizontalInset),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                list.take(8).chunked(2).forEachIndexed { rowIdx, pair ->
+                rows.forEachIndexed { rowIdx, pair ->
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         pair.forEachIndexed { colIdx, tr ->
                             val realIdx = rowIdx * 2 + colIdx
+                            val isLastOdd = hasTrailingOdd && rowIdx == rows.lastIndex && colIdx == 0
+                            val isAboveGap = hasTrailingOdd && rowIdx == rows.lastIndex - 1 && colIdx == 1
                             Box(modifier = Modifier.weight(1f)) {
                                 TVTrackRow(
                                     track = tr,
@@ -774,6 +926,13 @@ fun BrowseSectionBlock(
                                     isPlaying = isPlaying,
                                     isLiked = likedKeys[tr.compositeKey] == true,
                                     accent = accent,
+                                    modifier = (if (isLastOdd) Modifier.focusRequester(lastTrackFocus) else Modifier)
+                                        .focusProperties {
+                                            if (colIdx == 0) left = FocusRequester.Cancel
+                                            if (colIdx == 1 || pair.size == 1) right = FocusRequester.Cancel
+                                            if (rowIdx == 0 && upToHeroFocus != null) up = upToHeroFocus
+                                            if (isAboveGap) down = lastTrackFocus
+                                        },
                                     onLongClick = onTrackLongClick?.let { cb -> { cb(list, realIdx) } },
                                     onClick = { onPlayTracks(list, realIdx) }
                                 )

@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -44,6 +45,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +82,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.mojieniko.mygomusic.tv.core.model.Artist
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -267,7 +270,7 @@ fun TVArtworkImage(
 }
 
 /**
- * 专用于顶栏/底栏液态玻璃容器内的无框胶囊标签（对齐 Apple tvOS `TVModeChipButton`，消除框套框）。
+ * 专用于顶栏/底栏/分段器液态玻璃容器内的无框胶囊标签（对齐 Apple tvOS `TVModeChipButton`）。
  */
 @Composable
 fun TVGlassPillTab(
@@ -276,6 +279,7 @@ fun TVGlassPillTab(
     selected: Boolean = false,
     accent: Color,
     large: Boolean = false,
+    useAccentWhenSelected: Boolean = true,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -288,7 +292,8 @@ fun TVGlassPillTab(
     val bg by animateColorAsState(
         when {
             focused -> Color.White
-            selected -> Color.White.copy(alpha = 0.14f)
+            selected && useAccentWhenSelected -> accent
+            selected -> Color.White.copy(alpha = 0.16f)
             else -> Color.Transparent
         },
         tween(180),
@@ -500,11 +505,19 @@ fun TVPosterCard(
         Box(
             modifier = Modifier
                 .scale(scale)
-                .shadow(if (focused) 18.dp else 6.dp, shape)
-                .border(
-                    width = if (focused) 2.dp else 0.6.dp,
-                    color = if (focused) Color.White else Color.White.copy(alpha = 0.12f),
-                    shape = shape
+                .shadow(if (focused) 20.dp else 6.dp, shape)
+                .then(
+                    if (focused) {
+                        Modifier.border(
+                            width = 1.5.dp,
+                            brush = Brush.verticalGradient(
+                                listOf(Color.White.copy(alpha = 0.96f), Color.White.copy(alpha = 0.65f))
+                            ),
+                            shape = shape
+                        )
+                    } else {
+                        Modifier.border(0.6.dp, Color.White.copy(alpha = 0.12f), shape)
+                    }
                 )
         ) {
             TVArtworkImage(imageUrl, size = size, circular = circular)
@@ -516,7 +529,7 @@ fun TVPosterCard(
                 color = if (focused) Color.White else Color.White.copy(alpha = 0.88f),
                 fontSize = 13.sp,
                 fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
-                maxLines = 1,
+                maxLines = if (focused) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = if (circular) TextAlign.Center else TextAlign.Start,
                 modifier = Modifier.fillMaxWidth()
@@ -579,8 +592,15 @@ fun TVGradientPosterCard(
                 .clip(shape)
                 .background(Brush.linearGradient(listOf(c1, c2)))
                 .then(
-                    if (focused) Modifier.border(2.dp, Color.White, shape)
-                    else Modifier.border(1.dp, TVDesign.GlassTopHighlightBorder, shape)
+                    if (focused) {
+                        Modifier.border(
+                            width = 1.5.dp,
+                            brush = Brush.verticalGradient(
+                                listOf(Color.White.copy(alpha = 0.96f), Color.White.copy(alpha = 0.65f))
+                            ),
+                            shape = shape
+                        )
+                    } else Modifier.border(1.dp, TVDesign.GlassTopHighlightBorder, shape)
                 )
         ) {
             // 左上玻璃高光折射 + 电台同心电波装饰
@@ -762,6 +782,125 @@ fun TVEqualizerBars(color: Color, modifier: Modifier = Modifier) {
                 size = androidx.compose.ui.geometry.Size(barW, bh),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r)
             )
+        }
+    }
+}
+
+@Composable
+fun TVStationPosterCard(
+    title: String,
+    subtitle: String? = null,
+    imageUrl: String? = null,
+    size: Dp = TVDesign.AlbumCardSize,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    if (!imageUrl.isNullOrBlank()) {
+        TVPosterCard(title = title, subtitle = subtitle, imageUrl = imageUrl, size = size, modifier = modifier, onClick = onClick)
+        return
+    }
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        if (focused) 1.07f else 1f,
+        spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium),
+        label = "stationScale"
+    )
+    val textOffsetY by animateDpAsState(if (focused) 6.dp else 0.dp, spring(dampingRatio = 0.82f), label = "stationTextY")
+    val (c1, c2) = remember(title) {
+        TVDesign.ThemePalettes[TVDesign.stablePaletteIndex(title).mod(TVDesign.ThemePalettes.size)]
+    }
+    val shape = RoundedCornerShape(TVDesign.CardCornerRadius)
+
+    Column(
+        modifier = modifier
+            .width(size)
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+    ) {
+        Box(
+            modifier = Modifier
+                .size(size)
+                .scale(scale)
+                .shadow(if (focused) 20.dp else 6.dp, shape)
+                .clip(shape)
+                .background(Brush.linearGradient(listOf(c1, c2)))
+                .then(
+                    if (focused) {
+                        Modifier.border(
+                            width = 1.5.dp,
+                            brush = Brush.verticalGradient(
+                                listOf(Color.White.copy(alpha = 0.96f), Color.White.copy(alpha = 0.65f))
+                            ),
+                            shape = shape
+                        )
+                    } else Modifier.border(1.dp, TVDesign.GlassTopHighlightBorder, shape)
+                )
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val center = Offset(this.size.width * 0.5f, this.size.height * 0.5f)
+                listOf(0.42f, 0.64f, 0.86f).forEach { r ->
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.14f),
+                        radius = this.size.minDimension * r * 0.5f,
+                        center = center,
+                        style = Stroke(width = 1.2.dp.toPx())
+                    )
+                }
+            }
+            Icon(
+                TVIcons.RadioWaves,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.92f),
+                modifier = Modifier.size(size * 0.34f).align(Alignment.Center)
+            )
+            Box(modifier = Modifier.fillMaxSize().padding(10.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.22f))
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                ) {
+                    Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(Color.White))
+                    Text("FM", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+                }
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .align(Alignment.BottomEnd)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.38f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(TVIcons.PlayFill, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                }
+            }
+        }
+        Spacer(Modifier.height(7.dp))
+        Column(modifier = Modifier.offset(y = textOffsetY)) {
+            Text(
+                text = title,
+                color = if (focused) Color.White else Color.White.copy(alpha = 0.88f),
+                fontSize = 13.sp,
+                fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
+                maxLines = if (focused) 2 else 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    color = Color.White.copy(alpha = if (focused) 0.78f else 0.54f),
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -1175,18 +1314,23 @@ fun TVLosslessGlyph(color: Color, modifier: Modifier = Modifier) {
 }
 
 /**
- * 格式化音质徽标文案：`compact = true` 时省略采样率/位深数字（如 `无损 · FLAC`），
- * 便于嵌入窄分栏进度条左右时间正中。
+ * 格式化音质徽标文案：`compact = true` 时省略采样率/位深/码率数字（如 `无损 · FLAC`），
+ * 便于嵌入窄分栏进度条左右时间正中；非 compact 模式补齐 kbps 码率展示。
  */
-fun formatAudioBadgeLabel(signalPath: AudioSignalPathInfo, compact: Boolean): String {
+fun formatAudioBadgeLabel(
+    signalPath: AudioSignalPathInfo,
+    compact: Boolean,
+    streamBitRateKbps: Int? = null
+): String {
     val rawCodec = signalPath.codecFormat.trim().takeIf { it.isNotBlank() && !it.equals("Audio", ignoreCase = true) }
     val shortCodec = rawCodec?.substringBefore(' ')?.substringBefore('/')?.trim()?.takeIf { it.isNotEmpty() }
+    val bitrateLabel = streamBitRateKbps?.takeIf { it > 0 }?.let { "$it kbps" }
     return when {
         signalPath.isHiResLossless -> {
             if (compact) I18n.t("Hi-Res Lossless")
             else signalPath.sampleSpecLabel.takeIf { it.isNotEmpty() }
                 ?.let { "${I18n.t("Hi-Res Lossless")} · $it" }
-                ?: I18n.t("Hi-Res Lossless")
+                ?: listOfNotNull(I18n.t("Hi-Res Lossless"), bitrateLabel).joinToString(" · ")
         }
         signalPath.isLossless -> {
             if (compact) {
@@ -1195,13 +1339,13 @@ fun formatAudioBadgeLabel(signalPath: AudioSignalPathInfo, compact: Boolean): St
                 listOfNotNull(
                     I18n.t("Lossless"),
                     rawCodec,
-                    signalPath.sampleSpecLabel.takeIf { it.isNotEmpty() }
+                    signalPath.sampleSpecLabel.takeIf { it.isNotEmpty() } ?: bitrateLabel
                 ).joinToString(" · ")
             }
         }
         else -> {
             if (compact) shortCodec ?: signalPath.qualityTier
-            else rawCodec ?: signalPath.qualityTier
+            else listOfNotNull(rawCodec ?: signalPath.qualityTier, bitrateLabel).joinToString(" · ")
         }
     }
 }
@@ -1215,7 +1359,11 @@ fun TVAudioFormatBadge(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.07f else 1f, label = "badgeScale")
+    val scale by animateFloatAsState(
+        if (focused) 1.07f else 1f,
+        spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+        label = "badgeScale"
+    )
     val tint = when {
         focused -> Color.Black
         signalPath.isHiResLossless -> TVDesign.LosslessGold
@@ -1227,18 +1375,30 @@ fun TVAudioFormatBadge(
         signalPath.isHiResLossless -> TVDesign.LosslessGold.copy(alpha = 0.18f)
         else -> Color.White.copy(alpha = if (signalPath.isLossless) 0.14f else 0.1f)
     }
-    val label = remember(signalPath, stream, compact) {
-        formatAudioBadgeLabel(signalPath, compact)
+    val borderAlpha = when {
+        signalPath.isHiResLossless -> 0.45f
+        signalPath.isLossless -> 0.28f
+        else -> 0.18f
+    }
+    val normalizedKbps = stream?.bitRate?.let { raw -> if (raw > 10_000) raw / 1000 else raw }
+    val label = remember(signalPath, normalizedKbps, compact) {
+        formatAudioBadgeLabel(signalPath, compact, normalizedKbps)
     }
 
     Row(
         modifier = modifier
             .scale(scale)
+            .shadow(
+                elevation = if (focused) 10.dp else 0.dp,
+                shape = CircleShape,
+                ambientColor = Color.White,
+                spotColor = Color.White
+            )
             .clip(CircleShape)
             .background(bg)
             .border(
                 width = 1.dp,
-                color = if (focused) Color.Transparent else tint.copy(alpha = 0.30f),
+                color = if (focused) Color.Transparent else tint.copy(alpha = borderAlpha),
                 shape = CircleShape
             )
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
@@ -1275,7 +1435,9 @@ fun TVAudioFormatBadge(
             color = tint,
             fontSize = if (compact) 9.5.sp else 10.5.sp,
             fontWeight = FontWeight.SemiBold,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -1292,8 +1454,10 @@ fun <T> TVSegmentedControl(
     embeddedInGlass: Boolean = false,
     iconFor: ((T) -> ImageVector)? = null,
     labelFor: (T) -> String,
+    firstItemFocus: FocusRequester? = null,
     firstItemLeftFocus: FocusRequester? = null,
     lastItemFocusRequester: FocusRequester? = null,
+    lastItemRightFocus: FocusRequester? = null,
     modifier: Modifier = Modifier,
     onSelect: (T) -> Unit
 ) {
@@ -1313,13 +1477,21 @@ fun <T> TVSegmentedControl(
         options.forEachIndexed { idx, option ->
             val tabMod = Modifier
                 .then(
+                    if (idx == 0 && firstItemFocus != null) {
+                        Modifier.focusRequester(firstItemFocus)
+                    } else Modifier
+                )
+                .then(
                     if (idx == options.lastIndex && lastItemFocusRequester != null) {
                         Modifier.focusRequester(lastItemFocusRequester)
                     } else Modifier
                 )
                 .then(
-                    if (idx == 0 && firstItemLeftFocus != null) {
-                        Modifier.focusProperties { left = firstItemLeftFocus }
+                    if (idx == 0 && firstItemLeftFocus != null || idx == options.lastIndex && lastItemRightFocus != null) {
+                        Modifier.focusProperties {
+                            if (idx == 0 && firstItemLeftFocus != null) left = firstItemLeftFocus
+                            if (idx == options.lastIndex && lastItemRightFocus != null) right = lastItemRightFocus
+                        }
                     } else Modifier
                 )
             TVGlassPillTab(
@@ -1327,6 +1499,7 @@ fun <T> TVSegmentedControl(
                 icon = iconFor?.invoke(option),
                 selected = (option == selected),
                 accent = accent,
+                useAccentWhenSelected = true,
                 modifier = tabMod,
                 onClick = { onSelect(option) }
             )
@@ -1560,7 +1733,7 @@ fun TVNowPlayingMiniPill(
     Row(
         modifier = modifier
             .scale(scale)
-            .shadow(if (focused) 12.dp else 0.dp, CircleShape)
+            .shadow(if (focused) 12.dp else 4.dp, CircleShape)
             .clip(CircleShape)
             .background(if (focused) Color.White else TVDesign.GlassCapsuleFill)
             .border(
@@ -1579,7 +1752,7 @@ fun TVNowPlayingMiniPill(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         TVArtworkImage(track.album.imageUrl, size = 26.dp, cornerRadius = 6.dp)
-        Column(modifier = Modifier.width(110.dp)) {
+        Column(modifier = Modifier.widthIn(max = 110.dp)) {
             Text(track.name, color = if (focused) Color.Black else Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 if (isPlaying) I18n.t("Now Playing") else track.artistNames,
@@ -1659,7 +1832,10 @@ fun TVMultiArtistPickerDialog(
     LaunchedEffect(Unit) {
         runCatching { firstFocus.requestFocus() }
     }
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Column(
             modifier = Modifier
                 .width(420.dp)
@@ -1713,10 +1889,17 @@ private fun ArtistChoiceRow(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        if (focused) 1.025f else 1f,
+        spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+        label = "artistChoiceScale"
+    )
     val fg = if (focused) Color.Black else Color.White
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .scale(scale)
+            .shadow(if (focused) 10.dp else 0.dp, RoundedCornerShape(12.dp))
             .clip(RoundedCornerShape(12.dp))
             .background(if (focused) Color.White else Color.White.copy(alpha = 0.06f))
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
@@ -1742,7 +1925,7 @@ private fun ArtistChoiceRow(
         Icon(
             TVIcons.ChevronRight,
             contentDescription = null,
-            tint = if (focused) Color.Black.copy(alpha = 0.65f) else accent.copy(alpha = 0.72f),
+            tint = if (focused) Color.Black.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.45f),
             modifier = Modifier.size(15.dp)
         )
     }
@@ -1766,7 +1949,10 @@ fun TVConfirmDialog(
     LaunchedEffect(Unit) {
         runCatching { cancelFocus.requestFocus() }
     }
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Column(
             modifier = Modifier
                 .width(420.dp)
@@ -1847,11 +2033,8 @@ fun TVTrackActionDialog(
     var pickingArtist by remember { mutableStateOf(false) }
     val artists = remember(track) { track.resolvedArtistsForNavigation }
 
-    BackHandler(enabled = pickingArtist) {
-        pickingArtist = false
-    }
-
     LaunchedEffect(pickingArtist) {
+        withFrameNanos { }
         if (pickingArtist) {
             runCatching { artistFirstFocus.requestFocus() }
         } else {
@@ -1920,9 +2103,12 @@ fun TVTrackActionDialog(
         }
     }
 
-    Dialog(onDismissRequest = {
-        if (pickingArtist) pickingArtist = false else onDismiss()
-    }) {
+    Dialog(
+        onDismissRequest = {
+            if (pickingArtist) pickingArtist = false else onDismiss()
+        },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Column(
             modifier = Modifier
                 .width(400.dp)
@@ -2013,6 +2199,11 @@ private fun TrackMenuItem(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        if (focused) 1.025f else 1f,
+        spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+        label = "menuItemScale"
+    )
     val fg = when {
         focused -> if (destructive) Color(0xFFD93025) else Color.Black
         destructive -> Color(0xFFFF6961)
@@ -2021,6 +2212,8 @@ private fun TrackMenuItem(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .scale(scale)
+            .shadow(if (focused) 10.dp else 0.dp, RoundedCornerShape(10.dp))
             .clip(RoundedCornerShape(10.dp))
             .background(if (focused) Color.White else Color.White.copy(alpha = 0.06f))
             .onFocusChanged { focused = it.isFocused || it.hasFocus }

@@ -4,9 +4,12 @@ import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -31,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -41,12 +45,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -98,6 +107,8 @@ import kotlin.math.roundToInt
 fun StageVisualizerCanvas(
     appState: AppState,
     track: Track,
+    bottomBarFocus: FocusRequester? = null,
+    onQuietCommentVisibleChanged: (Boolean) -> Unit = {},
     onOpenComments: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -154,6 +165,14 @@ fun StageVisualizerCanvas(
     val quietComment = remember(lines, trackDur, lyricsLoaded, settings.hotComments, comments, (livePos / 2).toInt()) {
         StageMath.activeQuietComment(lines, trackDur, lyricsLoaded, settings.hotComments, comments, livePos)
     }
+    LaunchedEffect(quietComment != null) {
+        onQuietCommentVisibleChanged(quietComment != null)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onQuietCommentVisibleChanged(false) }
+    }
+    val quietAlpha by animateFloatAsState(if (quietComment != null) 1f else 0f, tween(420), label = "quietAlpha")
+    val stageContentAlpha by animateFloatAsState(if (quietComment != null) 0.08f else 1f, tween(420), label = "stageContentAlpha")
     val enableSparks = settings.stageSparks && !settings.reducedEffects
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -187,20 +206,9 @@ fun StageVisualizerCanvas(
             )
         }
 
-        // 2. 主演艺舞台
-        if (quietComment != null) {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 64.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                StageQuietCommentCard(
-                    comment = quietComment.comment,
-                    accent = stageAccent,
-                    rhythm = rhythm,
-                    onClick = onOpenComments
-                )
-            }
-        } else if (lines.isEmpty()) {
+        // 2. 主演艺舞台（静音热评切入时平滑淡暗，消除硬切）
+        Box(modifier = Modifier.fillMaxSize().alpha(stageContentAlpha)) {
+        if (lines.isEmpty()) {
             if (!lyricsLoaded) {
                 StageSkeletonView(accent = stageAccent)
             } else {
@@ -225,7 +233,7 @@ fun StageVisualizerCanvas(
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 44.dp, vertical = 48.dp)
+                        .padding(start = 44.dp, end = 44.dp, top = 52.dp, bottom = 114.dp)
                 ) {
                     val availW = maxWidth.value.toDouble()
                     val availH = maxHeight.value.toDouble()
@@ -262,26 +270,26 @@ fun StageVisualizerCanvas(
                     )
                 }
 
-                // 3. 底部译文与下一句预告（距悬浮底栏留足呼吸间距）
+                // 3. 底部译文与下一句预告（距悬浮底栏与主歌词均留足呼吸安全带）
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(horizontal = 56.dp, vertical = 68.dp),
+                        .padding(start = 56.dp, end = 56.dp, bottom = 78.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     if (activeLine.translation.isNotBlank()) {
                         val transBaseStyle = TVDesign.cleanTextStyle(
                             LocalTextStyle.current,
-                            fontSize = 18.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,
                             shadow = Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, 2f), 10f)
                         )
                         Text(
                             activeLine.translation,
                             color = Color.White.copy(alpha = 0.88f),
-                            fontSize = 18.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,
                             textAlign = TextAlign.Center,
                             maxLines = 2,
@@ -293,12 +301,30 @@ fun StageVisualizerCanvas(
                         Text(
                             lines[nextIdx].text,
                             color = Color.White.copy(alpha = 0.44f),
-                            fontSize = 13.sp,
+                            fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
+            }
+        }
+        }
+        if (quietComment != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 64.dp)
+                    .alpha(quietAlpha),
+                contentAlignment = Alignment.Center
+            ) {
+                StageQuietCommentCard(
+                    comment = quietComment.comment,
+                    accent = stageAccent,
+                    rhythm = rhythm,
+                    bottomBarFocus = bottomBarFocus,
+                    onClick = onOpenComments
+                )
             }
         }
     }
@@ -336,12 +362,12 @@ private fun StageFlowLineView(
     sparks: Boolean,
     rhythm: AudioRhythmState
 ) {
-    val wordCount = max(1, line.words.size)
+    val totalChars = remember(line.id) { line.text.trim().length.coerceAtLeast(1) }
     val fontSize = remember(line.id, availW) {
         val raw = when {
-            wordCount > 24 -> 30.0
-            wordCount > 16 -> 36.0
-            wordCount > 10 -> 42.0
+            totalChars > 30 -> 30.0
+            totalChars > 20 -> 36.0
+            totalChars > 12 -> 42.0
             else -> 48.0
         }
         min(raw, availW * 0.068)
@@ -612,7 +638,16 @@ private fun StageTiltLineView(
                                             translationY = (chMotion.waveOffsetY * 0.55).dp.toPx()
                                         }
                                         .drawWithContent {
-                                            drawContent()
+                                            if (motion.isItalic) {
+                                                // 中文无独立斜体 TTF，通过原生 Canvas skewX(-0.212) 实现真实 12° 倾斜
+                                                val canvas = drawContext.canvas.nativeCanvas
+                                                val saved = canvas.save()
+                                                runCatching { canvas.skew(-0.212f, 0f) }
+                                                drawContent()
+                                                canvas.restoreToCount(saved)
+                                            } else {
+                                                drawContent()
+                                            }
                                             if (showSpark) {
                                                 drawSparks(
                                                     since = pos - word.start,
@@ -815,21 +850,42 @@ private fun StageInterludeDots(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun StageQuietCommentCard(
     comment: Comment,
     accent: Color,
     rhythm: AudioRhythmState,
+    bottomBarFocus: FocusRequester? = null,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        if (focused) 1.035f else 1f,
+        spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+        label = "quietCardScale"
+    )
     val shape = RoundedCornerShape(18.dp)
     val borderAlpha = (0.18f + 0.10f * rhythm.vocal.toFloat()).coerceIn(0.18f, 0.42f)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (focused && bottomBarFocus != null) {
+                runCatching { bottomBarFocus.requestFocus() }
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
             .width(560.dp)
-            .scale(if (focused) 1.03f else 1f)
+            .scale(scale)
+            .shadow(if (focused) 18.dp else 8.dp, shape)
+            .focusProperties {
+                left = FocusRequester.Cancel
+                right = FocusRequester.Cancel
+                if (bottomBarFocus != null) down = bottomBarFocus
+            }
             .clip(shape)
             .background(TVDesign.GlassCapsuleFill)
             .border(

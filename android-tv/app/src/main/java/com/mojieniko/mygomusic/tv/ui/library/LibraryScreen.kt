@@ -1,5 +1,8 @@
 package com.mojieniko.mygomusic.tv.ui.library
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -35,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -96,10 +102,19 @@ fun LibraryScreen(
     var menuTarget by remember { mutableStateOf<Pair<List<Track>, Int>?>(null) }
     val firstTrackFocus = remember { FocusRequester() }
     var firstTrackMounted by remember { mutableStateOf(false) }
-
+    val firstGridCardFocus = remember { FocusRequester() }
+    var firstGridCardMounted by remember { mutableStateOf(false) }
     val allPlaylists = remember(playlists, savedPlaylists) {
         val seen = HashSet<String>()
         (playlists + savedPlaylists).filter { seen.add(it.id) }
+    }
+    val hasRightContent = when (selected) {
+        LibraryCategory.LIKED -> likedTracks.isNotEmpty()
+        LibraryCategory.RECENT -> recentTracks.isNotEmpty()
+        LibraryCategory.LOCAL -> localTracks.isNotEmpty()
+        LibraryCategory.PLAYLISTS -> allPlaylists.isNotEmpty()
+        LibraryCategory.ALBUMS -> albums.isNotEmpty()
+        LibraryCategory.SHOWS -> shows.isNotEmpty()
     }
 
     LaunchedEffect(selected) {
@@ -148,10 +163,15 @@ fun LibraryScreen(
                         .focusProperties {
                             left = FocusRequester.Cancel
                             if (isLast) down = FocusRequester.Cancel
-                            if (cat == selected && firstTrackMounted &&
-                                selected in setOf(LibraryCategory.LIKED, LibraryCategory.RECENT, LibraryCategory.LOCAL)
-                            ) {
-                                right = firstTrackFocus
+                            if (!hasRightContent) {
+                                right = FocusRequester.Cancel
+                            } else if (cat == selected) {
+                                when (selected) {
+                                    LibraryCategory.LIKED, LibraryCategory.RECENT, LibraryCategory.LOCAL ->
+                                        if (firstTrackMounted) right = firstTrackFocus
+                                    LibraryCategory.PLAYLISTS, LibraryCategory.ALBUMS, LibraryCategory.SHOWS ->
+                                        if (firstGridCardMounted) right = firstGridCardFocus
+                                }
                             }
                         }
                 ) { selected = cat }
@@ -236,6 +256,8 @@ fun LibraryScreen(
                     items = allPlaylists.map { Triple(it.name, it.owner, it.imageUrl) to TVRoute.PlaylistDetail(it) },
                     isPlaylistGrid = true,
                     leftFocus = sidebarFocus,
+                    firstCardFocus = firstGridCardFocus,
+                    onFirstCardMounted = { firstGridCardMounted = it },
                     onNavigate = onNavigate
                 )
                 LibraryCategory.ALBUMS -> GridPane(
@@ -246,6 +268,8 @@ fun LibraryScreen(
                     accent = accent,
                     items = albums.map { Triple(it.name, it.artistNames, it.imageUrl) to TVRoute.AlbumDetail(it) },
                     leftFocus = sidebarFocus,
+                    firstCardFocus = firstGridCardFocus,
+                    onFirstCardMounted = { firstGridCardMounted = it },
                     onNavigate = onNavigate
                 )
                 LibraryCategory.SHOWS -> GridPane(
@@ -256,6 +280,8 @@ fun LibraryScreen(
                     accent = accent,
                     items = shows.map { Triple(it.name, it.publisher, it.imageUrl) to TVRoute.ShowDetail(it) },
                     leftFocus = sidebarFocus,
+                    firstCardFocus = firstGridCardFocus,
+                    onFirstCardMounted = { firstGridCardMounted = it },
                     onNavigate = onNavigate
                 )
             }
@@ -286,10 +312,16 @@ fun SidebarItemRow(
     icon: ImageVector,
     selected: Boolean,
     accent: Color,
+    badgeCount: Int = 0,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        if (focused) 1.035f else 1f,
+        spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+        label = "sidebarScale"
+    )
     val bg = when {
         focused -> Color.White
         selected -> accent.copy(alpha = 0.26f)
@@ -305,6 +337,8 @@ fun SidebarItemRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .scale(scale)
+            .shadow(if (focused) 10.dp else 0.dp, RoundedCornerShape(10.dp))
             .clip(RoundedCornerShape(10.dp))
             .background(bg)
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
@@ -318,7 +352,25 @@ fun SidebarItemRow(
         horizontalArrangement = Arrangement.spacedBy(9.dp)
     ) {
         Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(14.dp))
-        Text(title, color = fg, fontSize = 12.5.sp, fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium)
+        Text(
+            title,
+            color = fg,
+            fontSize = 12.5.sp,
+            fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium,
+            modifier = Modifier.weight(1f)
+        )
+        if (badgeCount > 0) {
+            Text(
+                "$badgeCount",
+                color = if (focused) Color.White else Color.White,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (focused) accent.copy(alpha = 0.9f) else accent)
+                    .padding(horizontal = 6.dp, vertical = 1.5.dp)
+            )
+        }
     }
 }
 
@@ -343,7 +395,7 @@ private fun TrackListPane(
     onFirstTrackMounted: (Boolean) -> Unit = {}
 ) {
     LazyColumn(
-        contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp, bottom = TVDesign.BottomInset),
+        contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 16.dp, bottom = TVDesign.BottomInset),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
@@ -409,11 +461,16 @@ private fun GridPane(
     items: List<Pair<Triple<String, String?, String?>, TVRoute>>,
     isPlaylistGrid: Boolean = false,
     leftFocus: FocusRequester? = null,
+    firstCardFocus: FocusRequester? = null,
+    onFirstCardMounted: (Boolean) -> Unit = {},
     onNavigate: (TVRoute) -> Unit
 ) {
+    val rows = remember(items) { items.chunked(4) }
+    val hasTrailingPartial = rows.size >= 2 && rows.last().size < 4
+    val lastRowLastFocus = remember(items.size) { FocusRequester() }
     LazyColumn(
-        contentPadding = PaddingValues(top = 6.dp, bottom = TVDesign.BottomInset),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item { Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
         if (items.isEmpty()) {
@@ -422,14 +479,28 @@ private fun GridPane(
             }
         } else {
             itemsIndexed(
-                items.chunked(4),
+                rows,
                 key = { rIdx, row -> "lib-grid-$rIdx-${row.first().first.first}" }
-            ) { _, row ->
+            ) { rIdx, row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     row.forEachIndexed { colIdx, (meta, route) ->
-                        val cardModifier = if (colIdx == 0 && leftFocus != null) {
-                            Modifier.focusProperties { left = leftFocus }
-                        } else Modifier
+                        val isFirstCard = (rIdx == 0 && colIdx == 0 && firstCardFocus != null)
+                        if (isFirstCard) {
+                            DisposableEffect(Unit) {
+                                onFirstCardMounted(true)
+                                onDispose { onFirstCardMounted(false) }
+                            }
+                        }
+                        val isLastRowLast = hasTrailingPartial && rIdx == rows.lastIndex && colIdx == row.lastIndex
+                        val isAboveGap = hasTrailingPartial && rIdx == rows.lastIndex - 1 && colIdx >= rows.last().size
+                        val cardModifier = Modifier
+                            .then(if (isFirstCard) Modifier.focusRequester(firstCardFocus!!) else Modifier)
+                            .then(if (isLastRowLast) Modifier.focusRequester(lastRowLastFocus) else Modifier)
+                            .focusProperties {
+                                if (colIdx == 0 && leftFocus != null) left = leftFocus
+                                if (colIdx == 3 || colIdx == row.lastIndex) right = FocusRequester.Cancel
+                                if (isAboveGap) down = lastRowLastFocus
+                            }
                         if (isPlaylistGrid) {
                             TVPlaylistPosterCard(meta.first, meta.second, meta.third, size = 136.dp, modifier = cardModifier) { onNavigate(route) }
                         } else {

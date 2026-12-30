@@ -44,7 +44,8 @@ data class LyricLinePresentation(
     val tier: LyricHighlightTier,
     val scale: Double,
     val primaryOpacity: Double,
-    val translationOpacity: Double
+    val translationOpacity: Double,
+    val blurRadius: Double = 0.0
 )
 
 data class LyricInterludeWindow(
@@ -441,23 +442,24 @@ object LyricsEngine {
         }
         if (currentIndex < 0) {
             return when (index) {
-                0 -> LyricLinePresentation(tier, if (reduceMotion) 1.0 else 0.94, if (isCredit) 0.52 else 0.68, 0.52)
-                1 -> LyricLinePresentation(tier, if (reduceMotion) 1.0 else 0.90, if (isCredit) 0.38 else 0.46, 0.34)
-                else -> LyricLinePresentation(tier, if (reduceMotion) 1.0 else 0.87, if (isCredit) 0.24 else 0.28, 0.20)
+                0 -> LyricLinePresentation(tier, if (reduceMotion) 1.0 else 0.94, if (isCredit) 0.52 else 0.68, 0.52, blurRadius = if (reduceMotion) 0.0 else 0.8)
+                1 -> LyricLinePresentation(tier, if (reduceMotion) 1.0 else 0.90, if (isCredit) 0.38 else 0.46, 0.34, blurRadius = if (reduceMotion) 0.0 else 1.8)
+                else -> LyricLinePresentation(tier, if (reduceMotion) 1.0 else 0.87, if (isCredit) 0.24 else 0.28, 0.20, blurRadius = if (reduceMotion) 0.0 else 3.2)
             }
         }
         val delta = index - currentIndex
         return when (delta) {
-            0 -> LyricLinePresentation(tier, if (isCredit && !reduceMotion) 0.92 else 1.0, if (isCredit) 0.88 else 1.0, 0.86)
-            1 -> LyricLinePresentation(tier, if (reduceMotion) 1.0 else 0.91, if (isCredit) 0.36 else 0.46, 0.36)
-            -1 -> LyricLinePresentation(tier, if (reduceMotion) 1.0 else 0.89, if (isCredit) 0.30 else 0.38, 0.30)
+            0 -> LyricLinePresentation(tier, if (isCredit && !reduceMotion) 0.92 else 1.0, if (isCredit) 0.88 else 1.0, 0.86, blurRadius = 0.0)
+            1 -> LyricLinePresentation(tier, if (reduceMotion) 1.0 else 0.91, if (isCredit) 0.36 else 0.46, 0.36, blurRadius = if (reduceMotion) 0.0 else 1.2)
+            -1 -> LyricLinePresentation(tier, if (reduceMotion) 1.0 else 0.89, if (isCredit) 0.30 else 0.38, 0.30, blurRadius = if (reduceMotion) 0.0 else 1.4)
             2, -2 -> LyricLinePresentation(
                 tier,
                 if (reduceMotion) 1.0 else 0.87,
                 if (delta > 0) (if (isCredit) 0.25 else 0.30) else 0.24,
-                if (delta > 0) 0.23 else 0.18
+                if (delta > 0) 0.23 else 0.18,
+                blurRadius = if (reduceMotion) 0.0 else 2.4
             )
-            else -> LyricLinePresentation(tier, if (reduceMotion) 1.0 else 0.85, if (delta > 0) 0.20 else 0.14, 0.13)
+            else -> LyricLinePresentation(tier, if (reduceMotion) 1.0 else 0.85, if (delta > 0) 0.20 else 0.14, 0.13, blurRadius = if (reduceMotion) 0.0 else 3.8)
         }
     }
 

@@ -1990,6 +1990,8 @@ public struct TVAudioFormatBadge: View {
                 .font(.system(size: compact ? 16 : 18, weight: .semibold, design: .rounded))
                 .foregroundStyle(tint)
                 .lineLimit(1)
+                .minimumScaleFactor(0.72)
+                .allowsTightening(true)
         }
         .padding(.horizontal, compact ? 14 : 18)
         .padding(.vertical, compact ? 6 : 8)

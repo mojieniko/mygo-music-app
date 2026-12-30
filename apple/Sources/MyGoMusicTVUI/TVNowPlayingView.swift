@@ -1736,51 +1736,33 @@ private struct TVInteractiveProgressBar: View {
                 #endif
                 .tvFocusSection()
 
-                if compactBadge {
-                    VStack(spacing: 10) {
-                        HStack {
-                            Text(TVDesign.formatDuration(cur))
-                            Spacer()
-                            Text("-\(TVDesign.formatDuration(max(0, dur - cur)))")
-                        }
-                        .font(.system(size: 20, weight: .medium, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(isFocused ? .white : .white.opacity(0.62))
-
-                        if showAudioBadge {
-                            TVAudioFormatBadge(
-                                signalPath: signalPath,
-                                stream: player.currentStream,
-                                track: track,
-                                compact: true,
-                                onTap: onTapAudioBadge
-                            )
-                        }
+                ZStack(alignment: .center) {
+                    HStack {
+                        Text(TVDesign.formatDuration(cur))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                        Spacer(minLength: 8)
+                        Text("-\(TVDesign.formatDuration(max(0, dur - cur)))")
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
-                    .tvFocusSection()
-                } else {
-                    ZStack {
-                        HStack {
-                            Text(TVDesign.formatDuration(cur))
-                            Spacer()
-                            Text("-\(TVDesign.formatDuration(max(0, dur - cur)))")
-                        }
-                        .font(.system(size: 20, weight: .medium, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(isFocused ? .white : .white.opacity(0.62))
+                    .font(.system(size: 20, weight: .medium, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(isFocused ? .white : .white.opacity(0.62))
 
-                        if showAudioBadge {
-                            TVAudioFormatBadge(
-                                signalPath: signalPath,
-                                stream: player.currentStream,
-                                track: track,
-                                compact: false,
-                                onTap: onTapAudioBadge
-                            )
-                        }
+                    if showAudioBadge {
+                        let badgeHorizontalReserve: CGFloat = compactBadge ? (dur >= 3600 ? 84 : 64) : 88
+                        TVAudioFormatBadge(
+                            signalPath: signalPath,
+                            stream: player.currentStream,
+                            track: track,
+                            compact: compactBadge,
+                            onTap: onTapAudioBadge
+                        )
+                        .padding(.horizontal, badgeHorizontalReserve)
                     }
-                    .tvFocusSection()
                 }
+                .tvFocusSection()
             }
         }
     }

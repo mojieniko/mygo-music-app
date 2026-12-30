@@ -132,4 +132,72 @@ class PolishAndReliabilityTest {
             I18n.setLanguage(AppLanguage.SYSTEM)
         }
     }
+
+    @Test
+    fun noContainerLevelDirectionalFocusPropertiesInUiSources() {
+        val uiRoot = java.io.File("src/main/java/com/mojieniko/mygomusic/tv/ui")
+        assertTrue("Expected ui source root at ${uiRoot.absolutePath}", uiRoot.isDirectory)
+        val containerRegex = Regex("""^\s*(Column|Row|Box)\s*\(""")
+        val dirRegex = Regex("""\b(left|right|up|down)\s*=""")
+        val clickableRegex = Regex("""\.(clickable|combinedClickable)\b""")
+        val violations = mutableListOf<String>()
+
+        uiRoot.walkTopDown().filter { it.isFile && it.extension == "kt" }.sortedBy { it.path }.forEach { file ->
+            val lines = file.readLines()
+            lines.forEachIndexed { idx, line ->
+                if (!containerRegex.containsMatchIn(line)) return@forEachIndexed
+                // 仅收集当前容器自身调用的 (...) 参数体，避免误扫子组件
+                val parenOpen = line.indexOf('(')
+                if (parenOpen < 0) return@forEachIndexed
+                var depth = 0
+                var endLine = idx
+                var endCol = line.length
+                var foundClose = false
+                for (l in idx until minOf(lines.size, idx + 40)) {
+                    val text = lines[l]
+                    val startC = if (l == idx) parenOpen else 0
+                    for (c in startC until text.length) {
+                        when (text[c]) {
+                            '(' -> depth++
+                            ')' -> {
+                                depth--
+                                if (depth == 0) {
+                                    endLine = l
+                                    endCol = c + 1
+                                    foundClose = true
+                                    break
+                                }
+                            }
+                        }
+                    }
+                    if (foundClose) break
+                }
+                if (!foundClose) return@forEachIndexed
+                val header = buildString {
+                    for (l in idx..endLine) {
+                        val t = lines[l]
+                        append(if (l == endLine) t.substring(0, endCol) else t)
+                        append('\n')
+                    }
+                }
+                if (!header.contains(".focusProperties")) return@forEachIndexed
+                if (clickableRegex.containsMatchIn(header)) return@forEachIndexed
+                if (header.contains("if (!editing") || header.contains("if (!isEditing")) return@forEachIndexed
+                val fpIdx = header.indexOf(".focusProperties")
+                val fpSlice = header.substring(fpIdx)
+                val braceOpen = fpSlice.indexOf('{')
+                val braceClose = fpSlice.indexOf('}')
+                if (braceOpen >= 0 && braceClose > braceOpen) {
+                    val body = fpSlice.substring(braceOpen + 1, braceClose)
+                    if (dirRegex.containsMatchIn(body)) {
+                        violations.add("${file.name}:${idx + 1}: ${body.trim().replace("\n", " ")}")
+                    }
+                }
+            }
+        }
+        assertTrue(
+            "Forbidden directional focusProperties on non-clickable container(s):\n" + violations.joinToString("\n"),
+            violations.isEmpty()
+        )
+    }
 }

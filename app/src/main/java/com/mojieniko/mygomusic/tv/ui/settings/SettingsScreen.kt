@@ -483,7 +483,13 @@ private fun PluginStorePane(appState: AppState, accent: Color, leftFocus: FocusR
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(I18n.t("Plugin Store"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                TVActionPillButton(I18n.t("Refresh"), TVIcons.ArrowClockwise, prominent = false, accent = accent) {
+                TVActionPillButton(
+                    I18n.t("Refresh"),
+                    TVIcons.ArrowClockwise,
+                    prominent = false,
+                    accent = accent,
+                    modifier = Modifier.focusProperties { left = leftFocus }
+                ) {
                     scope.launch { appState.loadCommunityPlugins() }
                 }
             }
@@ -503,8 +509,6 @@ private fun PluginStorePane(appState: AppState, accent: Color, leftFocus: FocusR
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .focusRequester(repoBoxFocus)
-                            .focusProperties { left = leftFocus }
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (repoFocused && !editingRepo) Color.White.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.09f))
                             .border(
@@ -514,6 +518,8 @@ private fun PluginStorePane(appState: AppState, accent: Color, leftFocus: FocusR
                             )
                             .then(
                                 if (!editingRepo) Modifier
+                                    .focusRequester(repoBoxFocus)
+                                    .focusProperties { left = leftFocus }
                                     .onFocusChanged { repoFocused = it.isFocused || it.hasFocus }
                                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                                         editingRepo = true

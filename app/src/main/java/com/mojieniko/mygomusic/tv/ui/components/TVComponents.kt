@@ -30,10 +30,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -1534,6 +1537,7 @@ fun TVNowPlayingMiniPill(
     track: Track,
     isPlaying: Boolean,
     accent: Color,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -1543,7 +1547,7 @@ fun TVNowPlayingMiniPill(
         label = "miniPillScale"
     )
     Row(
-        modifier = Modifier
+        modifier = modifier
             .scale(scale)
             .shadow(if (focused) 12.dp else 0.dp, CircleShape)
             .clip(CircleShape)
@@ -1661,22 +1665,29 @@ fun TVMultiArtistPickerDialog(
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(bottom = 4.dp)
             )
-            artists.forEachIndexed { idx, ar ->
-                val isFirst = (idx == 0)
-                val isLast = (idx == artists.lastIndex)
-                ArtistChoiceRow(
-                    artist = ar,
-                    accent = accent,
-                    modifier = (if (isFirst) Modifier.focusRequester(firstFocus) else Modifier)
-                        .focusProperties {
-                            left = FocusRequester.Cancel
-                            right = FocusRequester.Cancel
-                            if (isFirst) up = FocusRequester.Cancel
-                            if (isLast) down = FocusRequester.Cancel
-                        }
-                ) {
-                    onSelect(ar)
-                    onDismiss()
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                artists.forEachIndexed { idx, ar ->
+                    val isFirst = (idx == 0)
+                    val isLast = (idx == artists.lastIndex)
+                    ArtistChoiceRow(
+                        artist = ar,
+                        accent = accent,
+                        modifier = (if (isFirst) Modifier.focusRequester(firstFocus) else Modifier)
+                            .focusProperties {
+                                left = FocusRequester.Cancel
+                                right = FocusRequester.Cancel
+                                if (isFirst) up = FocusRequester.Cancel
+                                if (isLast) down = FocusRequester.Cancel
+                            }
+                    ) {
+                        onSelect(ar)
+                        onDismiss()
+                    }
                 }
             }
         }
@@ -1918,22 +1929,29 @@ fun TVTrackActionDialog(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
                 )
-                artists.forEachIndexed { idx, ar ->
-                    val isFirst = (idx == 0)
-                    val isLast = (idx == artists.lastIndex)
-                    ArtistChoiceRow(
-                        artist = ar,
-                        accent = accent,
-                        modifier = (if (isFirst) Modifier.focusRequester(artistFirstFocus) else Modifier)
-                            .focusProperties {
-                                left = FocusRequester.Cancel
-                                right = FocusRequester.Cancel
-                                if (isFirst) up = FocusRequester.Cancel
-                                if (isLast) down = FocusRequester.Cancel
-                            }
-                    ) {
-                        onSelectArtist?.invoke(ar)
-                        onDismiss()
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    artists.forEachIndexed { idx, ar ->
+                        val isFirst = (idx == 0)
+                        val isLast = (idx == artists.lastIndex)
+                        ArtistChoiceRow(
+                            artist = ar,
+                            accent = accent,
+                            modifier = (if (isFirst) Modifier.focusRequester(artistFirstFocus) else Modifier)
+                                .focusProperties {
+                                    left = FocusRequester.Cancel
+                                    right = FocusRequester.Cancel
+                                    if (isFirst) up = FocusRequester.Cancel
+                                    if (isLast) down = FocusRequester.Cancel
+                                }
+                        ) {
+                            onSelectArtist?.invoke(ar)
+                            onDismiss()
+                        }
                     }
                 }
             } else {

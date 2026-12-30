@@ -266,6 +266,15 @@ fun NowPlayingScreen(
             )
         }
 
+        val comments by appState.comments.collectAsState()
+        val hasStageFocusableCard = selectedPane == NowPlayingPane.STAGE && settings.hotComments && comments.isNotEmpty()
+        val episodeBackFocus = remember { FocusRequester() }
+        val bottomUpTarget: FocusRequester? = when {
+            selectedPane == NowPlayingPane.COVER && cur.isEpisode -> episodeBackFocus
+            selectedPane != NowPlayingPane.STAGE -> primaryPlayFocus
+            !hasStageFocusableCard -> FocusRequester.Cancel
+            else -> null
+        }
         val bottomActiveFocus = paneFocusRequesters.getValue(selectedPane)
         Column(modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -277,6 +286,7 @@ fun NowPlayingScreen(
                         isImmersive = isImmersive,
                         playBtnFocus = primaryPlayFocus,
                         bottomBarFocus = bottomActiveFocus,
+                        episodeBackFocus = episodeBackFocus,
                         onShowSignal = { showSignalPath = true },
                         onOpenArtists = openTrackArtists,
                         onNavigate = onNavigate
@@ -344,7 +354,7 @@ fun NowPlayingScreen(
                                 left = FocusRequester.Cancel
                                 down = FocusRequester.Cancel
                                 right = paneFocusRequesters.getValue(NowPlayingPane.COVER)
-                                up = primaryPlayFocus
+                                if (bottomUpTarget != null) up = bottomUpTarget
                             },
                         onClick = onToggleImmersive
                     )
@@ -372,8 +382,8 @@ fun NowPlayingScreen(
                                 .focusRequester(paneFocusRequesters.getValue(pane))
                                 .focusProperties {
                                     down = FocusRequester.Cancel
-                                    if (selectedPane != NowPlayingPane.STAGE) {
-                                        up = primaryPlayFocus
+                                    if (bottomUpTarget != null) {
+                                        up = bottomUpTarget
                                     }
                                     if (pane == NowPlayingPane.entries.first()) {
                                         left = if (selectedPane != NowPlayingPane.STAGE) immersiveBtnFocus else FocusRequester.Cancel
@@ -406,6 +416,7 @@ fun NowPlayingScreen(
                                     left = paneFocusRequesters.getValue(NowPlayingPane.COMMENTS)
                                     right = FocusRequester.Cancel
                                     down = FocusRequester.Cancel
+                                    if (!hasStageFocusableCard) up = FocusRequester.Cancel
                                 }
                         ) {
                             val all = StageStyle.entries
@@ -447,6 +458,7 @@ private fun CoverHeroPane(
     isImmersive: Boolean = false,
     playBtnFocus: FocusRequester,
     bottomBarFocus: FocusRequester,
+    episodeBackFocus: FocusRequester,
     onShowSignal: () -> Unit,
     onOpenArtists: (Track) -> Unit,
     onNavigate: (TVRoute) -> Unit
@@ -465,6 +477,22 @@ private fun CoverHeroPane(
     )
     val glowAlpha by animateFloatAsState(if (isPlaying) 0.34f else 0.12f, tween(500), label = "coverGlow")
     val scope = rememberCoroutineScope()
+    val progressFocus = remember { FocusRequester() }
+    val badgeFocus = remember { FocusRequester() }
+    val retryFocus = remember { FocusRequester() }
+    val artistFocus = remember { FocusRequester() }
+    val albumFocus = remember { FocusRequester() }
+    val heartFocus = remember { FocusRequester() }
+    val shuffleFocus = remember { FocusRequester() }
+    val prevFocus = remember { FocusRequester() }
+    val nextFocus = remember { FocusRequester() }
+    val repeatFocus = remember { FocusRequester() }
+    val episodeFwdFocus = remember { FocusRequester() }
+    val hasArtists = track.resolvedArtistsForNavigation.isNotEmpty()
+    val hasAlbumLink = track.album.name.isNotBlank() && track.album.id.isNotBlank()
+    val hasError = !errMsg.isNullOrBlank()
+    val topDownTarget = if (hasError) retryFocus else progressFocus
+    val transportDownTarget = if (track.isEpisode) episodeBackFocus else bottomBarFocus
 
     Row(
         modifier = Modifier
@@ -522,12 +550,20 @@ private fun CoverHeroPane(
                     val artistLabel = track.artistNames.ifBlank {
                         appState.sourceForId(track.source)?.info()?.name ?: appState.activeSource.info().name
                     }
-                    if (artists.isNotEmpty()) {
+                    if (hasArtists) {
                         TVMetadataLinkPill(
                             title = artistLabel,
                             icon = TVIcons.PersonFill,
                             tint = accent,
-                            modifier = Modifier.widthIn(max = 220.dp)
+                            modifier = Modifier
+                                .widthIn(max = 220.dp)
+                                .focusRequester(artistFocus)
+                                .focusProperties {
+                                    left = FocusRequester.Cancel
+                                    right = if (hasAlbumLink) albumFocus else heartFocus
+                                    down = topDownTarget
+                                    if (isImmersive) up = FocusRequester.Cancel
+                                }
                         ) {
                             onOpenArtists(track)
                         }
@@ -535,12 +571,20 @@ private fun CoverHeroPane(
                         Text(artistLabel, color = Color.White.copy(alpha = 0.78f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp))
                     }
                     if (track.album.name.isNotBlank()) {
-                        if (track.album.id.isNotBlank()) {
+                        if (hasAlbumLink) {
                             TVMetadataLinkPill(
                                 title = track.album.name,
                                 icon = TVIcons.OpticalDisc,
                                 tint = Color.White.copy(alpha = 0.78f),
-                                modifier = Modifier.widthIn(max = 240.dp)
+                                modifier = Modifier
+                                    .widthIn(max = 240.dp)
+                                    .focusRequester(albumFocus)
+                                    .focusProperties {
+                                        left = if (hasArtists) artistFocus else FocusRequester.Cancel
+                                        right = heartFocus
+                                        down = topDownTarget
+                                        if (isImmersive) up = FocusRequester.Cancel
+                                    }
                             ) {
                                 onNavigate(TVRoute.AlbumDetail(track.album, track.source))
                             }
@@ -556,7 +600,24 @@ private fun CoverHeroPane(
                         }
                     }
                     Spacer(Modifier.weight(1f))
-                    CircleIconBtn(if (isLiked) TVIcons.HeartFill else TVIcons.Heart, isLiked, accent, 38.dp) {
+                    CircleIconBtn(
+                        if (isLiked) TVIcons.HeartFill else TVIcons.Heart,
+                        isLiked,
+                        accent,
+                        38.dp,
+                        modifier = Modifier
+                            .focusRequester(heartFocus)
+                            .focusProperties {
+                                left = when {
+                                    hasAlbumLink -> albumFocus
+                                    hasArtists -> artistFocus
+                                    else -> FocusRequester.Cancel
+                                }
+                                right = FocusRequester.Cancel
+                                down = topDownTarget
+                                if (isImmersive) up = FocusRequester.Cancel
+                            }
+                    ) {
                         scope.launch { appState.toggleLike(track) }
                     }
                 }
@@ -575,11 +636,29 @@ private fun CoverHeroPane(
                 ) {
                     Icon(TVIcons.Warning, contentDescription = null, tint = Color(0xFFFFBC42), modifier = Modifier.size(18.dp))
                     Text(errMsg.orEmpty(), color = Color.White.copy(alpha = 0.94f), fontSize = 12.sp, maxLines = 2, modifier = Modifier.weight(1f))
-                    TVActionPillButton(I18n.t("Retry"), prominent = true, accent = accent) {
+                    TVActionPillButton(
+                        I18n.t("Retry"),
+                        prominent = true,
+                        accent = accent,
+                        modifier = Modifier
+                            .focusRequester(retryFocus)
+                            .focusProperties {
+                                left = FocusRequester.Cancel
+                                down = progressFocus
+                            }
+                    ) {
                         appState.player.retryCurrentTrack()
                     }
                     if (appState.player.orderedQueue.size > 1) {
-                        TVActionPillButton(I18n.t("Next"), prominent = false, accent = accent) {
+                        TVActionPillButton(
+                            I18n.t("Next"),
+                            prominent = false,
+                            accent = accent,
+                            modifier = Modifier.focusProperties {
+                                right = FocusRequester.Cancel
+                                down = progressFocus
+                            }
+                        ) {
                             appState.player.next()
                         }
                     }
@@ -592,10 +671,13 @@ private fun CoverHeroPane(
                 accent = accent,
                 onShowSignal = onShowSignal,
                 compact = false,
-                badgeDownFocus = playBtnFocus
+                badgeDownFocus = playBtnFocus,
+                progressFocus = progressFocus,
+                badgeFocus = badgeFocus,
+                progressUpFocus = if (hasError) retryFocus else null
             )
 
-            // 严格 5 键镜像对称播控（左右封口，按下键一步直达底部模式栏）
+            // 严格 5 键镜像对称播控（显式双向串联，按上键精准落无损徽标）
             Row(
                 modifier = Modifier.fillMaxWidth().focusGroup(),
                 horizontalArrangement = Arrangement.Center,
@@ -604,14 +686,25 @@ private fun CoverHeroPane(
                 Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircleIconBtn(
                         TVIcons.Shuffle, shuffle, accent, 42.dp,
-                        modifier = Modifier.focusProperties {
-                            left = FocusRequester.Cancel
-                            if (!track.isEpisode) down = bottomBarFocus
-                        }
+                        modifier = Modifier
+                            .focusRequester(shuffleFocus)
+                            .focusProperties {
+                                left = FocusRequester.Cancel
+                                right = prevFocus
+                                up = badgeFocus
+                                down = transportDownTarget
+                            }
                     ) { appState.player.toggleShuffle() }
                     CircleIconBtn(
                         TVIcons.BackwardFill, false, accent, 42.dp,
-                        modifier = if (!track.isEpisode) Modifier.focusProperties { down = bottomBarFocus } else Modifier
+                        modifier = Modifier
+                            .focusRequester(prevFocus)
+                            .focusProperties {
+                                left = shuffleFocus
+                                right = playBtnFocus
+                                up = badgeFocus
+                                down = transportDownTarget
+                            }
                     ) { appState.player.previous() }
                     PrimaryPlayBtn(
                         isPlaying = isPlaying,
@@ -621,22 +714,36 @@ private fun CoverHeroPane(
                         modifier = Modifier
                             .focusRequester(playBtnFocus)
                             .focusProperties {
-                                if (!track.isEpisode) down = bottomBarFocus
+                                left = prevFocus
+                                right = nextFocus
+                                up = badgeFocus
+                                down = transportDownTarget
                             }
                     ) { appState.player.togglePlay() }
                     CircleIconBtn(
                         TVIcons.ForwardFill, false, accent, 42.dp,
-                        modifier = if (!track.isEpisode) Modifier.focusProperties { down = bottomBarFocus } else Modifier
+                        modifier = Modifier
+                            .focusRequester(nextFocus)
+                            .focusProperties {
+                                left = playBtnFocus
+                                right = repeatFocus
+                                up = badgeFocus
+                                down = transportDownTarget
+                            }
                     ) { appState.player.next() }
                     CircleIconBtn(
                         if (repeat == RepeatMode.ONE) TVIcons.Repeat1 else TVIcons.Repeat,
                         repeat != RepeatMode.OFF,
                         accent,
                         42.dp,
-                        modifier = Modifier.focusProperties {
-                            right = FocusRequester.Cancel
-                            if (!track.isEpisode) down = bottomBarFocus
-                        }
+                        modifier = Modifier
+                            .focusRequester(repeatFocus)
+                            .focusProperties {
+                                left = nextFocus
+                                right = FocusRequester.Cancel
+                                up = badgeFocus
+                                down = transportDownTarget
+                            }
                     ) { appState.player.cycleRepeat() }
                 }
             }
@@ -647,10 +754,36 @@ private fun CoverHeroPane(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
                 ) {
-                    TVActionPillButton("-15s", TVIcons.GoBackward15, prominent = false, accent = accent) {
+                    TVActionPillButton(
+                        "-15s",
+                        TVIcons.GoBackward15,
+                        prominent = false,
+                        accent = accent,
+                        modifier = Modifier
+                            .focusRequester(episodeBackFocus)
+                            .focusProperties {
+                                left = FocusRequester.Cancel
+                                right = episodeFwdFocus
+                                up = playBtnFocus
+                                down = bottomBarFocus
+                            }
+                    ) {
                         appState.player.seek((appState.player.livePlaybackPosition() - 15.0).coerceAtLeast(0.0))
                     }
-                    TVActionPillButton("+30s", TVIcons.GoForward30, prominent = false, accent = accent) {
+                    TVActionPillButton(
+                        "+30s",
+                        TVIcons.GoForward30,
+                        prominent = false,
+                        accent = accent,
+                        modifier = Modifier
+                            .focusRequester(episodeFwdFocus)
+                            .focusProperties {
+                                left = episodeBackFocus
+                                right = FocusRequester.Cancel
+                                up = playBtnFocus
+                                down = bottomBarFocus
+                            }
+                    ) {
                         appState.player.seek((appState.player.livePlaybackPosition() + 30.0).coerceAtMost(dur))
                     }
                 }
@@ -682,6 +815,14 @@ private fun SplitAnchorPane(
     val scope = rememberCoroutineScope()
     val progressFocus = remember { FocusRequester() }
     val badgeFocus = remember { FocusRequester() }
+    val prevFocus = remember { FocusRequester() }
+    val nextFocus = remember { FocusRequester() }
+    val artistFocus = remember { FocusRequester() }
+    val heartFocus = remember { FocusRequester() }
+    val retryFocus = remember { FocusRequester() }
+    val hasArtists = track.resolvedArtistsForNavigation.isNotEmpty()
+    val hasError = !errMsg.isNullOrBlank()
+    val topRowDownTarget = if (hasError) retryFocus else progressFocus
 
     val anchorWidth = if (isImmersive) 220.dp else 202.dp
     val colWidth = if (isImmersive) 246.dp else 228.dp
@@ -700,8 +841,7 @@ private fun SplitAnchorPane(
         Column(
             modifier = Modifier
                 .width(colWidth)
-                .fillMaxHeight()
-                .focusProperties { left = FocusRequester.Cancel },
+                .fillMaxHeight(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -739,15 +879,19 @@ private fun SplitAnchorPane(
                         appState.sourceForId(track.source)?.info()?.name ?: appState.activeSource.info().name
                     }
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                        if (artists.isNotEmpty()) {
+                        if (hasArtists) {
                             TVMetadataLinkPill(
                                 title = artistLabel,
                                 tint = Color.White.copy(alpha = 0.80f),
                                 compact = true,
-                                modifier = Modifier.focusProperties {
-                                    left = FocusRequester.Cancel
-                                    down = progressFocus
-                                }
+                                modifier = Modifier
+                                    .focusRequester(artistFocus)
+                                    .focusProperties {
+                                        left = FocusRequester.Cancel
+                                        right = heartFocus
+                                        down = topRowDownTarget
+                                        if (isImmersive) up = FocusRequester.Cancel
+                                    }
                             ) {
                                 onOpenArtists(track)
                             }
@@ -766,13 +910,19 @@ private fun SplitAnchorPane(
                         isLiked,
                         accent,
                         30.dp,
-                        modifier = Modifier.focusProperties { down = progressFocus }
+                        modifier = Modifier
+                            .focusRequester(heartFocus)
+                            .focusProperties {
+                                left = if (hasArtists) artistFocus else FocusRequester.Cancel
+                                down = topRowDownTarget
+                                if (isImmersive) up = FocusRequester.Cancel
+                            }
                     ) {
                         scope.launch { appState.toggleLike(track) }
                     }
                 }
             }
-            if (!errMsg.isNullOrBlank()) {
+            if (hasError) {
                 Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier
@@ -793,19 +943,16 @@ private fun SplitAnchorPane(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    Text(
-                        I18n.t("Retry"),
-                        color = accent,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
+                    CompactRetryChip(
+                        accent = accent,
                         modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) { appState.player.retryCurrentTrack() }
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                    )
+                            .focusRequester(retryFocus)
+                            .focusProperties {
+                                left = FocusRequester.Cancel
+                                up = if (hasArtists) artistFocus else heartFocus
+                                down = progressFocus
+                            }
+                    ) { appState.player.retryCurrentTrack() }
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -818,18 +965,22 @@ private fun SplitAnchorPane(
                     compact = true,
                     badgeDownFocus = playBtnFocus,
                     progressFocus = progressFocus,
-                    badgeFocus = badgeFocus
+                    badgeFocus = badgeFocus,
+                    progressUpFocus = if (hasError) retryFocus else if (hasArtists) artistFocus else heartFocus
                 )
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircleIconBtn(
                     TVIcons.BackwardFill, false, accent, 34.dp,
-                    modifier = Modifier.focusProperties {
-                        left = FocusRequester.Cancel
-                        up = badgeFocus
-                        down = bottomBarFocus
-                    }
+                    modifier = Modifier
+                        .focusRequester(prevFocus)
+                        .focusProperties {
+                            left = FocusRequester.Cancel
+                            right = playBtnFocus
+                            up = badgeFocus
+                            down = bottomBarFocus
+                        }
                 ) { appState.player.previous() }
                 PrimaryPlayBtn(
                     isPlaying = isPlaying,
@@ -839,16 +990,21 @@ private fun SplitAnchorPane(
                     modifier = Modifier
                         .focusRequester(playBtnFocus)
                         .focusProperties {
+                            left = prevFocus
+                            right = nextFocus
                             up = badgeFocus
                             down = bottomBarFocus
                         }
                 ) { appState.player.togglePlay() }
                 CircleIconBtn(
                     TVIcons.ForwardFill, false, accent, 34.dp,
-                    modifier = Modifier.focusProperties {
-                        up = badgeFocus
-                        down = bottomBarFocus
-                    }
+                    modifier = Modifier
+                        .focusRequester(nextFocus)
+                        .focusProperties {
+                            left = playBtnFocus
+                            up = badgeFocus
+                            down = bottomBarFocus
+                        }
                 ) { appState.player.next() }
             }
         }
@@ -856,6 +1012,31 @@ private fun SplitAnchorPane(
             content()
         }
     }
+}
+
+@Composable
+private fun CompactRetryChip(
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    Text(
+        I18n.t("Retry"),
+        color = if (focused) Color.Black else accent,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = modifier
+            .clip(CircleShape)
+            .background(if (focused) Color.White else accent.copy(alpha = 0.16f))
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 7.dp, vertical = 2.5.dp)
+    )
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -868,7 +1049,8 @@ private fun InteractiveProgressBar(
     compact: Boolean = false,
     badgeDownFocus: FocusRequester? = null,
     progressFocus: FocusRequester = remember { FocusRequester() },
-    badgeFocus: FocusRequester = remember { FocusRequester() }
+    badgeFocus: FocusRequester = remember { FocusRequester() },
+    progressUpFocus: FocusRequester? = null
 ) {
     val pos by appState.player.positionSec.collectAsState()
     val durState by appState.player.durationSec.collectAsState()
@@ -898,7 +1080,9 @@ private fun InteractiveProgressBar(
                     .focusRequester(progressFocus)
                     .focusProperties {
                         down = badgeFocus
-                        if (compact) left = FocusRequester.Cancel
+                        if (progressUpFocus != null) up = progressUpFocus
+                        left = FocusRequester.Cancel
+                        if (!compact) right = FocusRequester.Cancel
                     }
                     .shadow(if (focused) 8.dp else 0.dp, CircleShape, ambientColor = Color.White, spotColor = Color.White)
                     .clip(CircleShape)

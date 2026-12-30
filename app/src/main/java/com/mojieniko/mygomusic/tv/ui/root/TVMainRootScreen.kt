@@ -425,13 +425,24 @@ fun TVMainRootScreen(
                                 icon = TVIcons.ArrowClockwise,
                                 prominent = true,
                                 accent = accent,
-                                modifier = Modifier.focusRequester(primaryFocus)
+                                modifier = Modifier
+                                    .focusRequester(primaryFocus)
+                                    .focusProperties {
+                                        up = FocusRequester.Cancel
+                                        down = FocusRequester.Cancel
+                                        left = FocusRequester.Cancel
+                                    }
                             ) { appState.retrySignIn() }
                             TVActionPillButton(
                                 title = I18n.t("Cancel"),
                                 icon = TVIcons.Xmark,
                                 prominent = false,
-                                accent = accent
+                                accent = accent,
+                                modifier = Modifier.focusProperties {
+                                    up = FocusRequester.Cancel
+                                    down = FocusRequester.Cancel
+                                    right = FocusRequester.Cancel
+                                }
                             ) { appState.dismissSignIn() }
                         } else {
                             TVActionPillButton(
@@ -439,7 +450,14 @@ fun TVMainRootScreen(
                                 icon = TVIcons.Xmark,
                                 prominent = false,
                                 accent = accent,
-                                modifier = Modifier.focusRequester(primaryFocus)
+                                modifier = Modifier
+                                    .focusRequester(primaryFocus)
+                                    .focusProperties {
+                                        up = FocusRequester.Cancel
+                                        down = FocusRequester.Cancel
+                                        left = FocusRequester.Cancel
+                                        right = FocusRequester.Cancel
+                                    }
                             ) { appState.dismissSignIn() }
                         }
                     }
@@ -523,7 +541,14 @@ fun TVMainRootScreen(
                         icon = TVIcons.Xmark,
                         prominent = false,
                         accent = accent,
-                        modifier = Modifier.focusRequester(cancelFocus)
+                        modifier = Modifier
+                            .focusRequester(cancelFocus)
+                            .focusProperties {
+                                up = FocusRequester.Cancel
+                                down = FocusRequester.Cancel
+                                left = FocusRequester.Cancel
+                                right = FocusRequester.Cancel
+                            }
                     ) { appState.dismissSignIn() }
                 }
             }

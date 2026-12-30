@@ -138,7 +138,6 @@ fun SearchScreen(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .focusRequester(searchBoxFocus)
                         .clip(RoundedCornerShape(14.dp))
                         .background(
                             if (searchBoxFocused && !isEditing) Color.White.copy(alpha = 0.22f)
@@ -152,6 +151,8 @@ fun SearchScreen(
                         .then(
                             if (!isEditing) {
                                 Modifier
+                                    .focusRequester(searchBoxFocus)
+                                    .focusProperties { left = FocusRequester.Cancel }
                                     .onFocusChanged { searchBoxFocused = it.isFocused || it.hasFocus }
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
@@ -207,7 +208,13 @@ fun SearchScreen(
                         }
                     }
                 }
-                TVActionPillButton(I18n.t("Search"), TVIcons.MagnifyingGlass, prominent = true, accent = accent) {
+                TVActionPillButton(
+                    I18n.t("Search"),
+                    TVIcons.MagnifyingGlass,
+                    prominent = true,
+                    accent = accent,
+                    modifier = if (query.isEmpty()) Modifier.focusProperties { right = FocusRequester.Cancel } else Modifier
+                ) {
                     isEditing = false
                     keyboard?.hide()
                     appState.triggerSearch(debounceMs = 0L, withSuggestions = false)
@@ -218,7 +225,13 @@ fun SearchScreen(
                         appState.setSearchQuery(next)
                         appState.triggerSearch(debounceMs = 350L, withSuggestions = true)
                     }
-                    TVActionPillButton("", TVIcons.Xmark, prominent = false, accent = accent) {
+                    TVActionPillButton(
+                        "",
+                        TVIcons.Xmark,
+                        prominent = false,
+                        accent = accent,
+                        modifier = Modifier.focusProperties { right = FocusRequester.Cancel }
+                    ) {
                         appState.setSearchQuery("")
                     }
                 }

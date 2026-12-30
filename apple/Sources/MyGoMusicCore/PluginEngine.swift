@@ -431,7 +431,7 @@ private final class PluginHTTPClient: NSObject, URLSessionTaskDelegate, @uncheck
         cfg.httpCookieStorage = nil
         cfg.timeoutIntervalForRequest = 15
         cfg.timeoutIntervalForResource = 60
-        cfg.waitsForConnectivity = true
+        cfg.waitsForConnectivity = false
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
         return URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
     }()
@@ -2866,7 +2866,11 @@ public final class JSPluginSource: MusicSource, @unchecked Sendable {
                 const stack = [];
                 for (let i = 0; i < segments.length; i++) {
                     const seg = segments[i];
-                    if (seg === '' || seg === '.') continue;
+                    if (seg === '.') continue;
+                    if (seg === '') {
+                        if (i > 0 && i < segments.length - 1) stack.push('');
+                        continue;
+                    }
                     if (seg === '..') { if (stack.length > 0) stack.pop(); }
                     else stack.push(seg);
                 }
@@ -2956,7 +2960,14 @@ public final class JSPluginSource: MusicSource, @unchecked Sendable {
                 return bytes;
             }
             function bytesToB64(bytes) {
-                const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+                let u8;
+                if (bytes instanceof Uint8Array) {
+                    u8 = bytes;
+                } else if (ArrayBuffer.isView(bytes)) {
+                    u8 = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+                } else {
+                    u8 = new Uint8Array(bytes);
+                }
                 let bin = '';
                 const chunk = 8192;
                 for (let i = 0; i < u8.length; i += chunk) {
@@ -3658,11 +3669,9 @@ public final class JSPluginSource: MusicSource, @unchecked Sendable {
 
                 let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
                 timer.schedule(deadline: .now() + timeout)
-                timer.setEventHandler { [weak self] in
+                timer.setEventHandler {
+                    // 单次非登录调用超时仅结束该次调用，避免无差别 resetRuntime() 误杀同插件在途 stream()
                     finishOnce(.failure(SourceError.message("Plugin call '\(functionName)' timed out")))
-                    if functionName != "signIn" {
-                        self?.resetRuntime()
-                    }
                 }
                 stateLock.withLock { state in
                     if !state.finished {
@@ -4026,17 +4035,46 @@ public final class JSPluginSource: MusicSource, @unchecked Sendable {
         try await callJSDecodable(RawLyrics.self, "lyrics", args: ["id": id])
     }
 
+    /// 大小写不敏感合并 HTTP 请求头（override 覆盖 base，消除重复大小写双键引发的随机 403）
+    nonisolated public static func mergeHTTPHeadersCaseInsensitive(
+        base: [String: String],
+        override: [String: String]?
+    ) -> [String: String] {
+        var result: [String: String] = [:]
+        var canonicalKeyByLower: [String: String] = [:]
+        for (k, v) in base {
+            let trimmedKey = k.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedKey.isEmpty else { continue }
+            let lower = trimmedKey.lowercased()
+            if let oldKey = canonicalKeyByLower[lower] {
+                result.removeValue(forKey: oldKey)
+            }
+            canonicalKeyByLower[lower] = trimmedKey
+            result[trimmedKey] = v
+        }
+        if let override {
+            for (k, v) in override {
+                let trimmedKey = k.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmedKey.isEmpty else { continue }
+                let lower = trimmedKey.lowercased()
+                if let oldKey = canonicalKeyByLower[lower] {
+                    result.removeValue(forKey: oldKey)
+                }
+                canonicalKeyByLower[lower] = trimmedKey
+                result[trimmedKey] = v
+            }
+        }
+        return result
+    }
+
     public func stream(id: String, quality: String) async throws -> StreamInfo {
         var st = try await callJSDecodable(StreamInfo.self, "stream", args: ["id": id, "quality": quality])
-        if let u = URL(string: st.url),
+        let trimmedURL = st.url.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parsedURL = URL(string: trimmedURL)
+            ?? PlayerEngine.encodeURLPreservingExistingEscapes(trimmedURL).flatMap { URL(string: $0) }
+        if let u = parsedURL,
            let ruleHeaders = headersFor(url: u, kind: PluginRequestHeaders.kindAudio) {
-            var merged = ruleHeaders
-            if let existing = st.headers {
-                for (k, v) in existing {
-                    merged[k] = v
-                }
-            }
-            st.headers = merged
+            st.headers = Self.mergeHTTPHeadersCaseInsensitive(base: ruleHeaders, override: st.headers)
         }
         return st
     }

@@ -26,6 +26,60 @@ public struct AudioSignalPathInfo: Equatable, Sendable {
     public let transitionMode: String
     public let outputDeviceName: String
     public let outputPortType: String
+    public let outputSampleRateHz: Int
+    public let isWirelessCompressedOutput: Bool
+
+    public init(
+        sourceName: String,
+        deliveryMode: String,
+        codecFormat: String,
+        qualityTier: String,
+        isLossless: Bool,
+        sampleRateHz: Int,
+        bitDepth: Int,
+        transitionMode: String,
+        outputDeviceName: String,
+        outputPortType: String,
+        outputSampleRateHz: Int = 0,
+        isWirelessCompressedOutput: Bool = false
+    ) {
+        self.sourceName = sourceName
+        self.deliveryMode = deliveryMode
+        self.codecFormat = codecFormat
+        self.qualityTier = qualityTier
+        self.isLossless = isLossless
+        self.sampleRateHz = sampleRateHz
+        self.bitDepth = bitDepth
+        self.transitionMode = transitionMode
+        self.outputDeviceName = outputDeviceName
+        self.outputPortType = outputPortType
+        self.outputSampleRateHz = outputSampleRateHz
+        self.isWirelessCompressedOutput = isWirelessCompressedOutput
+    }
+
+    /// 友好的本地化输出端口名称（替代裸露 Apple 内部枚举字符串）
+    public var localizedOutputPortLabel: String {
+        switch outputPortType {
+        case "BluetoothA2DPOutput", "BluetoothHFP", "BluetoothLE":
+            return I18n.t("Bluetooth Audio")
+        case "HDMI":
+            return "HDMI"
+        case "USBAudio":
+            return I18n.t("USB Audio")
+        case "AirPlay":
+            return "AirPlay"
+        case "Headphones":
+            return I18n.t("Headphones")
+        case "LineOut":
+            return I18n.t("Line Out")
+        case "CarAudio":
+            return "CarPlay"
+        case "BuiltInSpeaker", "Speaker":
+            return I18n.t("Built-in Speaker")
+        default:
+            return outputPortType
+        }
+    }
 
     /// 是否达到 Apple Music 高解析度无损标准（无损容器且采样率严格高于 48 kHz；24-bit / 44.1–48 kHz 属于标准无损）
     public var isHiResLossless: Bool {
@@ -567,7 +621,25 @@ public struct AudioCacheMetadata: Codable, Sendable {
 public final class AudioDiskCache: @unchecked Sendable {
     public let cacheDir: URL
     private let lock = NSLock()
+    private var protectedKeys: Set<String> = []
     public var limitMB: Int = 2048
+
+    /// 标记当前正在播放的缓存键，防止 LRU 淘汰误删在播文件
+    public func markKeyActive(_ key: String?) {
+        lock.lock()
+        if let key, !key.isEmpty {
+            protectedKeys.insert(key)
+        }
+        lock.unlock()
+    }
+
+    public func unmarkKeyActive(_ key: String?) {
+        lock.lock()
+        if let key, !key.isEmpty {
+            protectedKeys.remove(key)
+        }
+        lock.unlock()
+    }
 
     public init(cacheDir: URL) {
         self.cacheDir = cacheDir
@@ -635,7 +707,7 @@ public final class AudioDiskCache: @unchecked Sendable {
         return try store(tempFileURL: tmp, key: key, fileExtension: ext, contentType: contentType)
     }
 
-    /// 将临时音频文件移动/写入缓存目录并触发 LRU 淘汰
+    /// 将临时音频文件移动/写入缓存目录并触发 LRU 淘汰（大文件落盘移出锁外，避免阻塞主线程切歌查询）
     @discardableResult
     public func store(
         tempFileURL: URL,
@@ -643,13 +715,11 @@ public final class AudioDiskCache: @unchecked Sendable {
         fileExtension: String = "dat",
         contentType: String? = nil
     ) throws -> URL {
-        lock.lock()
-        defer { lock.unlock() }
-
-        try FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
+        let fm = FileManager.default
+        try fm.createDirectory(at: cacheDir, withIntermediateDirectories: true)
         guard limitMB > 0 else { return tempFileURL }
 
-        let attrs = try FileManager.default.attributesOfItem(atPath: tempFileURL.path)
+        let attrs = try fm.attributesOfItem(atPath: tempFileURL.path)
         let fileSize = (attrs[.size] as? NSNumber)?.int64Value ?? 0
         guard fileSize > 0 else {
             throw SourceError.message("Cannot store empty audio cache entry")
@@ -660,16 +730,25 @@ public final class AudioDiskCache: @unchecked Sendable {
         let destURL = cacheDir.appendingPathComponent(fileName)
         let mURL = metaURL(forKey: key)
 
+        // 先在锁外准备同目录临时文件，再进行极短持锁的原子替换与元数据写入
+        let stagingURL = cacheDir.appendingPathComponent(".staging-\(UUID().uuidString).tmp")
+        defer { try? fm.removeItem(at: stagingURL) }
+        try fm.copyItem(at: tempFileURL, to: stagingURL)
+
+        lock.lock()
+        defer { lock.unlock() }
+
         // 若旧版本存在不同扩展名则顺手移除
         if let existingMetaData = try? Data(contentsOf: mURL),
            let existingMeta = try? JSONDecoder().decode(AudioCacheMetadata.self, from: existingMetaData),
            existingMeta.audioFileName != fileName {
-            try? FileManager.default.removeItem(at: cacheDir.appendingPathComponent(existingMeta.audioFileName))
+            try? fm.removeItem(at: cacheDir.appendingPathComponent(existingMeta.audioFileName))
         }
-        if FileManager.default.fileExists(atPath: destURL.path) {
-            try? FileManager.default.removeItem(at: destURL)
+        if fm.fileExists(atPath: destURL.path) {
+            _ = try? fm.replaceItemAt(destURL, withItemAt: stagingURL)
+        } else {
+            try fm.moveItem(at: stagingURL, to: destURL)
         }
-        try FileManager.default.copyItem(at: tempFileURL, to: destURL)
 
         let meta = AudioCacheMetadata(
             key: key,
@@ -681,17 +760,17 @@ public final class AudioDiskCache: @unchecked Sendable {
         let metaData = try JSONEncoder().encode(meta)
         try metaData.write(to: mURL, options: .atomic)
 
-        evictIfNeededLocked()
+        evictIfNeededLocked(preservingKey: key)
         return destURL
     }
 
     public func evictIfNeeded() {
         lock.lock()
         defer { lock.unlock() }
-        evictIfNeededLocked()
+        evictIfNeededLocked(preservingKey: nil)
     }
 
-    private func evictIfNeededLocked() {
+    private func evictIfNeededLocked(preservingKey: String? = nil) {
         guard limitMB > 0 else { return }
         let maxBytes = Int64(limitMB) * 1024 * 1024
         let fm = FileManager.default
@@ -754,10 +833,13 @@ public final class AudioDiskCache: @unchecked Sendable {
         }
 
         guard totalBytes > maxBytes else { return }
-        // 按最近访问时间升序（最久未访问先删）
+        // 按最近访问时间升序（最久未访问先删），跳过当前活跃播放键与刚刚写入的条目
         entries.sort { $0.lastAccessedAt < $1.lastAccessedAt }
         for entry in entries {
             guard totalBytes > maxBytes else { break }
+            if protectedKeys.contains(entry.key) || entry.key == preservingKey {
+                continue
+            }
             try? fm.removeItem(at: entry.audioURL)
             try? fm.removeItem(at: entry.metaURL)
             totalBytes -= entry.size
@@ -834,6 +916,7 @@ public final class AudioStreamProxy: NSObject, AVAssetResourceLoaderDelegate, UR
         var receivedBytesFromStreamStart: Int64 = 0
         var resolvedContentType: String = AVFileType.mp4.rawValue
         var resolvedExtension: String = "m4a"
+        var effectiveURL: URL? = nil
         var respondedUpToOffset: Int64
 
         // 全量顺序读取时开启边下载边写临时文件，完成后原子转存磁盘缓存
@@ -908,61 +991,99 @@ public final class AudioStreamProxy: NSObject, AVAssetResourceLoaderDelegate, UR
     }
 
     internal static func knownFileExtension(streamType: String?, url: URL) -> String? {
-        let hint = streamType?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
         let pathExt = url.pathExtension.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if !hint.isEmpty {
-            if hint.contains("flac") { return "flac" }
-            if hint.contains("mpeg") || hint.contains("mp3") { return "mp3" }
-            if hint.contains("wav") { return "wav" }
-            if hint.contains("aacp") || hint.contains("m4a") { return "m4a" }
-            if hint.contains("aac") { return "aac" }
+        // B 站等 DASH fMP4 容器（.m4s）无论插件是否标为 flac，容器层必须是 mp4
+        if pathExt == "m4s" { return "mp4" }
+
+        let hint = streamType?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        if !hint.isEmpty && !hint.contains("mpegurl") {
             if hint.contains("m4s") || hint.contains("mp4") { return "mp4" }
+            if hint.contains("flac") { return "flac" }
+            if hint.contains("wav") { return "wav" }
+            if hint.contains("aiff") || hint.contains("aif") { return "aiff" }
+            if hint.contains("caf") { return "caf" }
+            if hint.contains("aacp") || hint.contains("x-m4a") || hint.contains("m4a") { return "m4a" }
+            if hint.contains("aac") {
+                if pathExt == "m4a" { return "m4a" }
+                if pathExt == "mp4" { return "mp4" }
+                return "aac"
+            }
+            if hint.contains("mpeg") || hint.contains("mp3") { return "mp3" }
         }
         switch pathExt {
-        case "flac", "mp3", "wav", "aac", "m4a", "mp4":
+        case "flac", "mp3", "wav", "aac", "m4a", "mp4", "aiff", "caf":
             return pathExt
-        case "m4s":
-            return "mp4"
+        case "aif":
+            return "aiff"
         default:
             return nil
         }
     }
 
-    /// 根据插件声明 type、HTTP 响应 Content-Type 与 URL 后缀精准映射到 Apple UTI（解决 B 站 .m4s 与无后缀 CDN）
+    /// 根据插件声明 type、HTTP 响应 Content-Type 与 URL 后缀精准映射到 Apple UTI（解决 B 站 .m4s fMP4 FLAC 与无后缀 CDN）
     public static func resolveAudioUTType(streamType: String?, responseMIMEType: String?, url: URL) -> String {
-        let candidates = [
-            streamType?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-            responseMIMEType?.split(separator: ";").first.map { String($0).trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-        ].compactMap { s -> String? in
-            guard let s, !s.isEmpty else { return nil }
-            return s
+        let pathExt = url.pathExtension.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if pathExt == "m4s" {
+            return AVFileType.mp4.rawValue
         }
 
-        let pathExt = url.pathExtension.lowercased()
+        let cleanMIME = responseMIMEType?
+            .split(separator: ";")
+            .first
+            .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines).lowercased() } ?? ""
+        let usableMIME = (!cleanMIME.isEmpty && cleanMIME != "application/octet-stream" && cleanMIME != "binary/octet-stream") ? cleanMIME : ""
 
-        for hint in candidates {
-            if hint.contains("flac") { return "org.xiph.flac" }
-            if hint.contains("mpeg") || hint.contains("mp3") { return UTType.mp3.identifier }
-            if hint.contains("wav") { return UTType.wav.identifier }
-            if hint.contains("aacp") || hint.contains("x-m4a") || hint.contains("audio/m4a") { return "com.apple.m4a-audio" }
-            if hint.contains("aac") { return "public.aac-audio" }
+        // 1. 优先采用服务端真实 HTTP Content-Type（排除 mpegurl 防止误命中 mpeg 判成 MP3）
+        if !usableMIME.isEmpty && !usableMIME.contains("mpegurl") {
+            if usableMIME.contains("flac") { return "org.xiph.flac" }
+            if usableMIME.contains("mp4") || usableMIME.contains("m4s") {
+                return (pathExt == "m4a" || usableMIME.contains("m4a")) ? "com.apple.m4a-audio" : AVFileType.mp4.rawValue
+            }
+            if usableMIME.contains("x-m4a") || usableMIME.contains("audio/m4a") || usableMIME.contains("aacp") { return "com.apple.m4a-audio" }
+            if usableMIME.contains("aac") {
+                if pathExt == "m4a" { return "com.apple.m4a-audio" }
+                if pathExt == "mp4" { return AVFileType.mp4.rawValue }
+                return "public.aac-audio"
+            }
+            if usableMIME.contains("wav") || usableMIME.contains("wave") { return UTType.wav.identifier }
+            if usableMIME.contains("aiff") { return UTType.aiff.identifier }
+            if usableMIME.contains("x-caf") || usableMIME.contains("audio/caf") { return "com.apple.coreaudio-format" }
+            if usableMIME.contains("mpeg") || usableMIME.contains("mp3") { return UTType.mp3.identifier }
+        }
+
+        // 2. 其次采用插件声明的 streamType（保留无后缀且无 MIME 时 type:"flac" -> org.xiph.flac 契约）
+        let hint = streamType?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        if !hint.isEmpty && !hint.contains("mpegurl") {
             if hint.contains("m4s") || hint.contains("mp4") { return AVFileType.mp4.rawValue }
+            if hint.contains("flac") { return "org.xiph.flac" }
+            if hint.contains("wav") { return UTType.wav.identifier }
+            if hint.contains("aiff") || hint.contains("aif") { return UTType.aiff.identifier }
+            if hint.contains("caf") { return "com.apple.coreaudio-format" }
+            if hint.contains("aacp") || hint.contains("x-m4a") || hint.contains("audio/m4a") || hint == "m4a" { return "com.apple.m4a-audio" }
+            if hint.contains("aac") {
+                if pathExt == "m4a" { return "com.apple.m4a-audio" }
+                if pathExt == "mp4" { return AVFileType.mp4.rawValue }
+                return "public.aac-audio"
+            }
+            if hint.contains("mpeg") || hint.contains("mp3") { return UTType.mp3.identifier }
         }
 
+        // 3. 再次采用 URL 后缀
         switch pathExt {
         case "flac": return "org.xiph.flac"
         case "mp3": return UTType.mp3.identifier
         case "wav": return UTType.wav.identifier
+        case "aiff", "aif": return UTType.aiff.identifier
+        case "caf": return "com.apple.coreaudio-format"
         case "aac": return "public.aac-audio"
         case "m4a": return "com.apple.m4a-audio"
-        case "m4s", "mp4": return AVFileType.mp4.rawValue
+        case "mp4": return AVFileType.mp4.rawValue
         default: break
         }
 
-        for hint in candidates {
-            if let ut = UTType(mimeType: hint), ut.conforms(to: .audio) || ut.conforms(to: .audiovisualContent) {
-                return ut.identifier
-            }
+        if !usableMIME.isEmpty, let ut = UTType(mimeType: usableMIME),
+           ut.conforms(to: .audio) || ut.conforms(to: .audiovisualContent) {
+            return ut.identifier
         }
         return AVFileType.mp4.rawValue
     }
@@ -973,6 +1094,8 @@ public final class AudioStreamProxy: NSObject, AVAssetResourceLoaderDelegate, UR
         case "org.xiph.flac": return "flac"
         case UTType.mp3.identifier: return "mp3"
         case UTType.wav.identifier: return "wav"
+        case UTType.aiff.identifier: return "aiff"
+        case "com.apple.coreaudio-format": return "caf"
         case "public.aac-audio": return "aac"
         case "com.apple.m4a-audio": return "m4a"
         case AVFileType.mp4.rawValue:
@@ -1092,6 +1215,24 @@ public final class AudioStreamProxy: NSObject, AVAssetResourceLoaderDelegate, UR
 
     // MARK: - URLSessionDataDelegate
 
+    private static func isSameOrSiblingDomain(_ hostA: String?, _ hostB: String?) -> Bool {
+        guard let a = hostA?.lowercased(), let b = hostB?.lowercased(), !a.isEmpty, !b.isEmpty else {
+            return false
+        }
+        if a == b { return true }
+        let partsA = a.split(separator: ".")
+        let partsB = b.split(separator: ".")
+        guard partsA.count >= 2, partsB.count >= 2 else { return false }
+        let suffixA = partsA.suffix(2).joined(separator: ".")
+        let suffixB = partsB.suffix(2).joined(separator: ".")
+        if suffixA == suffixB { return true }
+        // 处理如 music.126.net 这类常见二级 CDN 后缀
+        if partsA.count >= 3, partsB.count >= 3 {
+            return partsA.suffix(3).joined(separator: ".") == partsB.suffix(3).joined(separator: ".")
+        }
+        return false
+    }
+
     public func urlSession(
         _ session: URLSession,
         task: URLSessionTask,
@@ -1099,17 +1240,23 @@ public final class AudioStreamProxy: NSObject, AVAssetResourceLoaderDelegate, UR
         newRequest request: URLRequest,
         completionHandler: @escaping (URLRequest?) -> Void
     ) {
-        // CDN 跨节点跳转时保留 Referer/User-Agent/Origin/Range，但出于安全剥离 Cookie 和 Authorization
+        // 同站/同根域 CDN 子域跳转保留认证与防盗链头；跨域跳转显式剥离 Cookie 与 Authorization 防止泄露
         var forwarded = request
         forwarded.httpShouldHandleCookies = false
-        let oldHost = task.originalRequest?.url?.host?.lowercased()
-        let newHost = request.url?.host?.lowercased()
-        let sameHost = (oldHost != nil && oldHost == newHost)
+        let oldHost = task.currentRequest?.url?.host ?? task.originalRequest?.url?.host
+        let newHost = request.url?.host
+        let sameDomain = Self.isSameOrSiblingDomain(oldHost, newHost)
+
+        if !sameDomain {
+            forwarded.setValue(nil, forHTTPHeaderField: "Cookie")
+            forwarded.setValue(nil, forHTTPHeaderField: "Authorization")
+            forwarded.setValue(nil, forHTTPHeaderField: "Proxy-Authorization")
+        }
 
         for (k, v) in headers {
             let lower = k.lowercased()
             if lower == "host" || lower == "content-length" { continue }
-            if !sameHost && (lower == "cookie" || lower == "authorization") { continue }
+            if !sameDomain && (lower == "cookie" || lower == "authorization" || lower == "proxy-authorization") { continue }
             if forwarded.value(forHTTPHeaderField: k) == nil {
                 forwarded.setValue(v, forHTTPHeaderField: k)
             }
@@ -1210,7 +1357,8 @@ public final class AudioStreamProxy: NSObject, AVAssetResourceLoaderDelegate, UR
             return
         }
         let continued = ctx.segmentEnd != nil
-        if (segmentEnd != nil && streamStart != ctx.respondedUpToOffset) || (continued && segmentEnd == nil) ||
+        let invalidOverlap = segmentEnd.map { end in streamStart > ctx.respondedUpToOffset || end < ctx.respondedUpToOffset } ?? false
+        if invalidOverlap || (continued && segmentEnd == nil) ||
             (ctx.totalContentLength >= 0 && totalLen >= 0 && totalLen != ctx.totalContentLength) ||
             (ctx.totalContentLength >= 0 && (segmentEnd ?? -1) >= ctx.totalContentLength) {
             ctx.lock.unlock()
@@ -1226,6 +1374,7 @@ public final class AudioStreamProxy: NSObject, AVAssetResourceLoaderDelegate, UR
         ctx.totalContentLength = totalLen
         ctx.resolvedContentType = resolvedType
         ctx.resolvedExtension = resolvedExt
+        ctx.effectiveURL = finalURL
 
         if let infoReq = ctx.loadingRequest.contentInformationRequest {
             infoReq.contentType = resolvedType
@@ -1247,9 +1396,9 @@ public final class AudioStreamProxy: NSObject, AVAssetResourceLoaderDelegate, UR
             return
         }
 
-        // 仅在全量读取且未超单文件缓存上限（128 MB）时准备临时写入句柄，避免有界 Range 请求建完即删
-        let singleFileCacheCap: Int64 = 128 * 1024 * 1024
-        if ctx.shouldWriteCache && !continued && streamStart == 0 && ctx.requestsAllToEnd && (totalLen <= 0 || totalLen <= singleFileCacheCap) {
+        // 仅在全量读取、已知总长度且未超单文件缓存上限（256 MB）时准备临时写入句柄，支持 Hi-Res FLAC 完整缓存
+        let singleFileCacheCap: Int64 = 256 * 1024 * 1024
+        if ctx.shouldWriteCache && !continued && streamStart == 0 && ctx.requestsAllToEnd && totalLen > 0 && totalLen <= singleFileCacheCap {
             let tmp = FileManager.default.temporaryDirectory
                 .appendingPathComponent("mygo-stream-cache-\(UUID().uuidString).\(resolvedExt)")
             FileManager.default.createFile(atPath: tmp.path, contents: nil)
@@ -1367,6 +1516,9 @@ public final class AudioStreamProxy: NSObject, AVAssetResourceLoaderDelegate, UR
                     let upper = ctx.requestsAllToEnd || ctx.requestedLength == 0 ? Int64.max : ctx.requestedOffset + ctx.requestedLength
                     if next < upper && (ctx.totalContentLength < 0 || next < ctx.totalContentLength),
                        var request = task.originalRequest, ctx.respondedUpToOffset == next {
+                        if let resolved = ctx.effectiveURL {
+                            request.url = resolved
+                        }
                         let suffix = upper == Int64.max ? "" : String(upper - 1)
                         request.setValue("bytes=\(next)-\(suffix)", forHTTPHeaderField: "Range")
                         lock.lock()
@@ -1438,8 +1590,8 @@ public final class AudioStreamProxy: NSObject, AVAssetResourceLoaderDelegate, UR
            let tmpURL = ctx.cacheTempURL,
            let cacheKey = cacheKey,
            let diskCache = diskCache,
-           ctx.cacheWrittenBytes > 0,
-           (ctx.cacheWrittenBytes == ctx.totalContentLength || (ctx.statusCode == 200 && ctx.totalContentLength < 0)),
+           ctx.totalContentLength > 0,
+           ctx.cacheWrittenBytes == ctx.totalContentLength,
            let handle = ctx.cacheFileHandle, Self.verifiedCacheFile(tmpURL, handle: handle, bytes: ctx.cacheWrittenBytes) {
             ctx.cacheFileHandle = nil
             ctx.cacheTempURL = nil
@@ -1516,7 +1668,7 @@ public final class AudioStreamProxy: NSObject, AVAssetResourceLoaderDelegate, UR
         }
     }
 
-    // 两种缓存入口共用落盘验收。错标为通用二进制的登录页也不能成为音频缓存。
+    // 两种缓存入口共用落盘验收。错标为通用二进制的登录页/XML报错/格式化JSON也不能成为音频缓存。
     static func verifiedCacheFile(_ url: URL, handle: FileHandle, bytes: Int64) -> Bool {
         do {
             try handle.close()
@@ -1524,14 +1676,24 @@ public final class AudioStreamProxy: NSObject, AVAssetResourceLoaderDelegate, UR
             let input = try FileHandle(forReadingFrom: url)
             defer { try? input.close() }
             guard let data = try input.read(upToCount: 512), !data.isEmpty else { return false }
-            let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            return !["<!doctype html", "<html", "{\"", "[{\""].contains(where: text.hasPrefix)
+            var raw = String(decoding: data, as: UTF8.self)
+            if raw.hasPrefix("\u{FEFF}") { raw.removeFirst() }
+            let text = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let badPrefixes = ["<!doctype html", "<html", "<!--", "<?xml", "<error", "<head", "{\"", "{\n", "{\r", "{ \"", "[{\"", "[\n", "[\r"]
+            return !badPrefixes.contains(where: text.hasPrefix)
         } catch { return false }
     }
 
     static func isErrorDocument(_ response: HTTPURLResponse) -> Bool {
-        let mime = response.mimeType?.lowercased() ?? ""
-        return mime == "text/html" || mime == "application/json" || mime.hasSuffix("+json")
+        let mime = (response.mimeType ?? "").split(separator: ";").first
+            .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines).lowercased() } ?? ""
+        return mime == "text/html"
+            || mime == "application/xhtml+xml"
+            || mime == "application/json"
+            || mime.hasSuffix("+json")
+            || mime == "application/xml"
+            || mime == "text/xml"
+            || mime == "text/plain"
     }
 
 }
@@ -1659,14 +1821,19 @@ public final class PlayerEngine: ObservableObject {
     private var isAppInBackgroundForTimer: Bool = false
     // 音频信号路径实时信息
     private var activeSignalDeliveryMode: String = "Direct Stream"
-    private var activeSignalSampleRateHz: Int = 44_100
-    private var activeSignalBitDepth: Int = 16
+    private var activeSignalSampleRateHz: Int = 0
+    private var activeSignalBitDepth: Int = 0
+    private var activeSignalIsLossless: Bool? = nil
+    private var activeDiskCacheKey: String? = nil
+    private var refreshedExpiredStreamGen: Int = -1
     private var lastProgressSnapshotUptime: TimeInterval = 0
     // 无缝切歌预热播放器
     private var standbyPlayer: AVPlayer?
     private var standbyTrackKey: String?
     private var standbyOrderIndex: Int?
     private var standbyStreamInfo: StreamInfo?
+    private var standbyQuality: String?
+    private var standbyCreatedAt: Date?
     #if os(iOS) && canImport(UIKit)
     private var transitionBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
     #endif
@@ -1796,6 +1963,7 @@ public final class PlayerEngine: ObservableObject {
 
     public func pause() {
         advanceAfterRadioFetch = false
+        wasPlayingBeforeInterruption = false
         if !isSeeking {
             let livePos = livePlaybackPosition()
             if livePos.isFinite && livePos >= 0 {
@@ -2001,6 +2169,8 @@ public final class PlayerEngine: ObservableObject {
             order = Array(0..<queue.count)
             currentOrderIndex = currentQueueIdx
         }
+        cleanupStandbyPlayer()
+        prefetchAttemptedKey = nil
         syncRemoteCommandAvailability()
         onSessionChanged?()
     }
@@ -2014,12 +2184,16 @@ public final class PlayerEngine: ObservableObject {
     public func setRepeatMode(_ mode: RepeatMode) {
         guard repeatMode != mode else { return }
         repeatMode = mode
+        cleanupStandbyPlayer()
+        prefetchAttemptedKey = nil
         syncRemoteCommandAvailability()
         onSessionChanged?()
     }
 
     /// 下一首插播：将指定曲目插入当前播放位置的下一顺位（空队列时直接起播）
     public func playNext(_ track: Track) {
+        cleanupStandbyPlayer()
+        prefetchAttemptedKey = nil
         guard currentTrack != nil, !order.isEmpty, currentOrderIndex >= 0 else {
             playTrack([track], at: 0)
             return
@@ -2173,6 +2347,8 @@ public final class PlayerEngine: ObservableObject {
     /// 从播放队列中移除指定项
     public func removeFromQueue(atOrderIndex idx: Int) {
         guard idx >= 0 && idx < order.count else { return }
+        cleanupStandbyPlayer()
+        prefetchAttemptedKey = nil
         let removedQueueIdx = order.remove(at: idx)
         queue.remove(at: removedQueueIdx)
         for i in order.indices {
@@ -2199,12 +2375,18 @@ public final class PlayerEngine: ObservableObject {
         cleanupAVPlayer()
         cleanupStandbyPlayer()
         setSleepTimer(.off)
+        wasPlayingBeforeInterruption = false
         queue = []
         order = []
         currentOrderIndex = -1
         currentTrack = nil
         currentStream = nil
         activeSignalCodec = "Audio"
+        activeSignalDeliveryMode = "Direct Stream"
+        activeSignalSampleRateHz = 0
+        activeSignalBitDepth = 0
+        activeSignalIsLossless = nil
+        signalPathRevision &+= 1
         currentTrackWaveform = []
         isPlaying = false
         isLoading = false
@@ -2293,11 +2475,14 @@ public final class PlayerEngine: ObservableObject {
         }
 
         cleanupAVPlayer()
+        wasPlayingBeforeInterruption = false
         currentOrderIndex = orderIndex
         currentTrack = track
         lockScreenArtwork = nil
         currentStream = nil
         activeSignalCodec = "Audio"
+        activeSignalDeliveryMode = "Direct Stream"
+        activeSignalIsLossless = nil
         position = resolvedInitialSeek
         duration = track.durationSeconds
         isLoading = true
@@ -2307,8 +2492,9 @@ public final class PlayerEngine: ObservableObject {
         lyricsLoaded = false
         lyricsSignature = Self.makeLyricsSignature(trackKey: track.compositeKey, lines: [])
         lastPublishedNowPlayingMeta = nil
-        activeSignalSampleRateHz = 44_100
-        activeSignalBitDepth = 16
+        activeSignalSampleRateHz = 0
+        activeSignalBitDepth = 0
+        signalPathRevision &+= 1
         currentTrackWaveform = Self.syntheticWaveformBuckets(seed: Self.persistentMediaID(for: track), count: 56)
 
         updateNowPlayingCenter()
@@ -2375,15 +2561,21 @@ public final class PlayerEngine: ObservableObject {
             return
         }
 
-        // 若预热备用播放器恰匹配本曲且未失效，零网络延迟直接接管
+        // 若预热备用播放器恰匹配本曲、音质一致且未超 120s TTL，零网络延迟直接接管
+        let desiredQuality = qualityProvider?() ?? "high"
+        let standbyFresh = standbyCreatedAt.map { Date().timeIntervalSince($0) < 120.0 } ?? false
         if let warmPlayer = standbyPlayer,
            warmPlayer.currentItem?.status != .failed,
            standbyOrderIndex == orderIndex,
            standbyTrackKey == key,
+           standbyQuality == desiredQuality,
+           standbyFresh,
            let warmStream = standbyStreamInfo {
             let warmLocalURL = standbyResolvedLocalURL
             let warmMode = standbyDeliveryMode ?? "Direct Stream"
             clearStandbyPlayerReferenceOnly()
+            prefetchAttemptedKey = nil
+            prefetchedStream = nil
             self.currentStream = warmStream
             self.activeSignalCodec = Self.resolvedCodecLabel(streamType: warmStream.type, url: warmLocalURL ?? URL(string: warmStream.url))
             Task {
@@ -2394,7 +2586,7 @@ public final class PlayerEngine: ObservableObject {
                 await self.startAVPlayer(
                     with: warmStream,
                     track: track,
-                    quality: qualityProvider?() ?? "high",
+                    quality: desiredQuality,
                     autoPlay: autoPlay,
                     initialSeek: resolvedInitialSeek,
                     gen: gen,
@@ -2508,8 +2700,8 @@ public final class PlayerEngine: ObservableObject {
     }
 
     private func applyPlayerVolume() {
-        #if os(iOS)
-        // iOS 下输出音量由系统硬件与 MPVolumeView 统一接管，播放器保持直出基准增益
+        #if os(iOS) || os(tvOS)
+        // iOS / tvOS 输出音量均由系统硬件与接收端统一接管，播放器恒定直出 1.0 基准增益，避免软件浮点衰减破坏无损保真
         let effective: Float = 1.0
         #else
         let effective = Float(min(max(volume, 0.0), 1.0))
@@ -2523,7 +2715,7 @@ public final class PlayerEngine: ObservableObject {
         loadTrack(atOrderIndex: currentOrderIndex, autoPlay: true, initialSeek: position)
     }
 
-    /// 检测 iOS AVPlayer 原生明确不支持解码的音频容器（如 OGG / Vorbis / Opus）
+    /// 检测 Apple AVPlayer 原生明确不支持解码的音频容器与国内平台加密格式
     nonisolated public static func unsupportedAudioFormat(url: URL, stream: StreamInfo) -> String? {
         let ext = url.pathExtension.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let typeMain = stream.type?
@@ -2536,6 +2728,25 @@ public final class PlayerEngine: ObservableObject {
         }
         if ext == "opus" || typeMain == "opus" || typeMain.contains("audio/opus") {
             return "OPUS"
+        }
+        if ext == "ape" || typeMain == "ape" || typeMain.contains("monkeys-audio") || typeMain.contains("x-ape") {
+            return "APE"
+        }
+        let encryptedExts: Set<String> = ["mflac", "mgg", "qmc0", "qmc3", "qmcflac", "ncm", "kgm", "kwm"]
+        if encryptedExts.contains(ext) {
+            return "Encrypted Audio"
+        }
+        if ext == "wma" || typeMain == "wma" || typeMain.contains("x-ms-wma") {
+            return "WMA"
+        }
+        if ext == "wv" || typeMain.contains("wavpack") {
+            return "WavPack"
+        }
+        if ext == "webm" || ext == "mka" || typeMain.contains("webm") || typeMain.contains("matroska") {
+            return "WebM/Matroska"
+        }
+        if ext == "dsf" || ext == "dff" || typeMain == "dsd" || typeMain.contains("dsf") {
+            return "DSD"
         }
         return nil
     }
@@ -2608,7 +2819,7 @@ public final class PlayerEngine: ObservableObject {
         prewarmedPlayer: AVPlayer? = nil,
         prewarmedLocalURL: URL? = nil
     ) async {
-        // 仅当真正开始播放时激活系统音频会话，冷启动恢复暂停会话时避免同步抢占音频路由
+        // 仅在真正开始播放时激活系统音频会话，冷启动恢复暂停会话时避免同步抢占音频路由
         if autoPlay {
             ensureAudioSessionActive()
         }
@@ -2616,14 +2827,19 @@ public final class PlayerEngine: ObservableObject {
         let assetURL: URL?
         let rawURL = stream.url.trimmingCharacters(in: .whitespacesAndNewlines)
         if rawURL.hasPrefix("file://") {
-            let stripped = String(rawURL.dropFirst("file://".count))
-            let decoded = stripped.removingPercentEncoding ?? stripped
-            assetURL = URL(fileURLWithPath: decoded)
+            if let parsedFile = URL(string: rawURL), parsedFile.isFileURL {
+                assetURL = parsedFile
+            } else {
+                let stripped = String(rawURL.dropFirst("file://".count))
+                let withoutHost = stripped.hasPrefix("localhost/") ? String(stripped.dropFirst("localhost".count)) : stripped
+                let decoded = withoutHost.removingPercentEncoding ?? withoutHost
+                assetURL = URL(fileURLWithPath: decoded)
+            }
         } else if rawURL.hasPrefix("/") {
             assetURL = URL(fileURLWithPath: rawURL)
         } else if let direct = URL(string: rawURL) {
             assetURL = direct
-        } else if let encoded = rawURL.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+        } else if let encoded = Self.encodeURLPreservingExistingEscapes(rawURL),
                   let fallback = URL(string: encoded) {
             assetURL = fallback
         } else {
@@ -2668,7 +2884,9 @@ public final class PlayerEngine: ObservableObject {
             asset = (existingItem.asset as? AVURLAsset) ?? Self.makeAudioURLAsset(url: url)
         } else {
             if !url.isFileURL, let cacheKey, let cached = diskCache.cachedFileURL(forKey: cacheKey) {
-                // 优先从磁盘缓存秒开，开启精确帧索引支持高精度 Seek 与全曲真频谱解码
+                // 优先从磁盘缓存秒开，并锁定该键防止播放中途被 LRU 淘汰
+                diskCache.markKeyActive(cacheKey)
+                activeDiskCacheKey = cacheKey
                 asset = Self.makeAudioURLAsset(url: cached.fileURL)
                 resolvedLocalFileURL = cached.fileURL
                 detectedDeliveryMode = deliveryModeOverride ?? "Disk Cache"
@@ -2691,6 +2909,14 @@ public final class PlayerEngine: ObservableObject {
                 proxy.onCacheStored = { [weak self] storedFileURL in
                     Task { @MainActor [weak self] in
                         guard let self, self.loadGeneration == gen else { return }
+                        if storedFileURL.pathExtension.lowercased() == "flac",
+                           let parsed = Self.parseFLACStreamInfo(from: storedFileURL) {
+                            self.activeSignalSampleRateHz = parsed.sampleRate
+                            self.activeSignalBitDepth = parsed.bitDepth
+                            self.activeSignalCodec = "FLAC"
+                            self.activeSignalIsLossless = true
+                            self.signalPathRevision &+= 1
+                        }
                         self.startSpectrumTimelineAnalysis(forFile: storedFileURL, gen: gen)
                     }
                 }
@@ -2729,16 +2955,21 @@ public final class PlayerEngine: ObservableObject {
             startSpectrumTimelineAnalysis(forFile: localAudioURL, gen: gen)
         }
 
-        // 读取真实采样率/位深（本地 FLAC 解析 STREAMINFO、ALAC 解析 FormatFlags、有损格式位深置 0）
+        // 读取真实采样率/位深/编码（本地 FLAC 跳过 ID3v2 解析 STREAMINFO；在线/fMP4 FLAC 解析 MagicCookie；ALAC 解析 FormatFlags；有损格式位深置 0）
         let flacProbe = (resolvedLocalFileURL?.pathExtension.lowercased() == "flac" || activeSignalCodec.uppercased().contains("FLAC"))
             ? resolvedLocalFileURL.flatMap { Self.parseFLACStreamInfo(from: $0) }
             : nil
         if let flacProbe {
             self.activeSignalSampleRateHz = flacProbe.sampleRate
             self.activeSignalBitDepth = flacProbe.bitDepth
+            self.activeSignalCodec = "FLAC"
+            self.activeSignalIsLossless = true
             self.signalPathRevision &+= 1
         }
-        let isLocalSafeTapTarget = (resolvedLocalFileURL != nil) && (resolvedLocalFileURL!.pathExtension.lowercased() != "flac")
+        // 对 FLAC / WAV / AIFF / ALAC(.m4a) / MP4-FLAC(.mp4) 一律不挂 MTAudioProcessingTap，保全硬件直通与 AirPlay 2 卸载
+        let losslessSafeExts: Set<String> = ["flac", "wav", "aiff", "aif", "caf", "m4a", "mp4"]
+        let localExt = resolvedLocalFileURL?.pathExtension.lowercased() ?? ""
+        let isLocalSafeTapTarget = (resolvedLocalFileURL != nil) && !losslessSafeExts.contains(localExt)
         let meter = isLocalSafeTapTarget ? AudioBandMeter() : nil
         Task { [weak self, weak item] in
             guard let item, let tracks = try? await asset.load(.tracks),
@@ -2749,32 +2980,66 @@ public final class PlayerEngine: ObservableObject {
             if let fmts = try? await audioTrack.load(.formatDescriptions),
                let firstDesc = fmts.first,
                let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(firstDesc)?.pointee {
-                if asbd.mSampleRate > 0 && flacProbe == nil {
-                    self.activeSignalSampleRateHz = Int(asbd.mSampleRate.rounded())
-                }
-                let upperCodec = self.activeSignalCodec.uppercased()
-                let isKnownLossless = upperCodec.contains("FLAC")
-                    || upperCodec.contains("ALAC")
-                    || upperCodec.contains("WAV")
-                    || upperCodec.contains("APE")
-                    || upperCodec.contains("LOSSLESS")
-                if let flacProbe {
-                    self.activeSignalSampleRateHz = flacProbe.sampleRate
-                    self.activeSignalBitDepth = flacProbe.bitDepth
-                } else if asbd.mBitsPerChannel > 0 {
-                    self.activeSignalBitDepth = Int(asbd.mBitsPerChannel)
-                } else if asbd.mFormatID == kAudioFormatAppleLossless {
-                    switch asbd.mFormatFlags {
-                    case kAppleLosslessFormatFlag_32BitSourceData: self.activeSignalBitDepth = 32
-                    case kAppleLosslessFormatFlag_24BitSourceData: self.activeSignalBitDepth = 24
-                    case kAppleLosslessFormatFlag_20BitSourceData: self.activeSignalBitDepth = 20
-                    default: self.activeSignalBitDepth = 16
+                let effectiveExt = (resolvedLocalFileURL ?? url).pathExtension.lowercased()
+                var detectedSampleRate = asbd.mSampleRate > 0 ? Int(asbd.mSampleRate.rounded()) : 0
+                var detectedBitDepth = 0
+                var detectedCodec: String? = nil
+                var detectedLossless: Bool? = nil
+
+                switch asbd.mFormatID {
+                case kAudioFormatFLAC:
+                    detectedCodec = "FLAC"
+                    detectedLossless = true
+                    if let flacProbe {
+                        detectedSampleRate = flacProbe.sampleRate
+                        detectedBitDepth = flacProbe.bitDepth
+                    } else if let cookieInfo = Self.flacStreamInfo(from: firstDesc) {
+                        if cookieInfo.sampleRate > 0 { detectedSampleRate = cookieInfo.sampleRate }
+                        detectedBitDepth = cookieInfo.bitDepth
+                    } else {
+                        detectedBitDepth = asbd.mBitsPerChannel > 0 ? Int(asbd.mBitsPerChannel) : 16
                     }
-                } else if isKnownLossless {
-                    self.activeSignalBitDepth = 16
-                } else {
-                    self.activeSignalBitDepth = 0
+                case kAudioFormatAppleLossless:
+                    detectedCodec = "ALAC"
+                    detectedLossless = true
+                    switch asbd.mFormatFlags {
+                    case kAppleLosslessFormatFlag_32BitSourceData: detectedBitDepth = 32
+                    case kAppleLosslessFormatFlag_24BitSourceData: detectedBitDepth = 24
+                    case kAppleLosslessFormatFlag_20BitSourceData: detectedBitDepth = 20
+                    default: detectedBitDepth = asbd.mBitsPerChannel > 0 ? Int(asbd.mBitsPerChannel) : 16
+                    }
+                case kAudioFormatLinearPCM:
+                    detectedCodec = (effectiveExt == "aiff" || effectiveExt == "aif") ? "AIFF (PCM)" : (effectiveExt == "caf" ? "CAF (PCM)" : "WAV (PCM)")
+                    detectedLossless = true
+                    detectedBitDepth = asbd.mBitsPerChannel > 0 ? Int(asbd.mBitsPerChannel) : 16
+                case kAudioFormatMPEG4AAC, kAudioFormatMPEG4AAC_HE, kAudioFormatMPEG4AAC_HE_V2, kAudioFormatMPEG4AAC_LD, kAudioFormatMPEG4AAC_ELD:
+                    detectedCodec = "AAC"
+                    detectedLossless = false
+                    detectedBitDepth = 0
+                case kAudioFormatMPEGLayer3:
+                    detectedCodec = "MP3"
+                    detectedLossless = false
+                    detectedBitDepth = 0
+                default:
+                    if let flacProbe {
+                        detectedCodec = "FLAC"
+                        detectedLossless = true
+                        detectedSampleRate = flacProbe.sampleRate
+                        detectedBitDepth = flacProbe.bitDepth
+                    }
                 }
+
+                if let detectedCodec { self.activeSignalCodec = detectedCodec }
+                if let detectedLossless { self.activeSignalIsLossless = detectedLossless }
+                if detectedSampleRate > 0 { self.activeSignalSampleRateHz = detectedSampleRate }
+                if detectedLossless != nil {
+                    self.activeSignalBitDepth = detectedBitDepth
+                }
+                #if os(iOS) || os(tvOS)
+                if detectedLossless == true, detectedSampleRate > 48_000 {
+                    try? AVAudioSession.sharedInstance().setPreferredSampleRate(Double(detectedSampleRate))
+                }
+                #endif
                 self.signalPathRevision &+= 1
             }
             if let meter, let tap = self.makeAudioTap(for: meter) {
@@ -2835,7 +3100,7 @@ public final class PlayerEngine: ObservableObject {
                 case .failed:
                     // 若直连 AVURLAsset 失败且尚未回退代理，自动用 AudioStreamProxy 重试一次
                     if !usedProxy && !forceProxy && !url.isFileURL && !isHLS && (url.scheme?.lowercased() == "http" || url.scheme?.lowercased() == "https") {
-                        let keepPlaying = autoPlay || self.isPlaying
+                        let keepPlaying = self.isPlaying
                         self.cleanupAVPlayer()
                         self.isLoading = keepPlaying
                         self.isPlaying = keepPlaying
@@ -2849,6 +3114,30 @@ public final class PlayerEngine: ObservableObject {
                             forceProxy: true
                         )
                         return
+                    }
+                    // 若已走代理仍失败（常见防盗链 URL 过期 403/410），允许自动回源刷新一次新鲜 URL 续播
+                    if let track, !url.isFileURL, self.refreshedExpiredStreamGen != gen, let src = self.sourceForTrack(track) {
+                        self.refreshedExpiredStreamGen = gen
+                        let keepPlaying = self.isPlaying
+                        let resumePos = self.position > 0.5 ? self.position : initialSeek
+                        if let freshStream = try? await src.stream(id: track.id, quality: quality),
+                           self.loadGeneration == gen,
+                           !freshStream.url.isEmpty,
+                           freshStream.url != stream.url {
+                            self.cleanupAVPlayer()
+                            self.currentStream = freshStream
+                            self.isLoading = keepPlaying
+                            self.isPlaying = keepPlaying
+                            await self.startAVPlayer(
+                                with: freshStream,
+                                track: track,
+                                quality: quality,
+                                autoPlay: keepPlaying,
+                                initialSeek: resumePos,
+                                gen: gen
+                            )
+                            return
+                        }
                     }
                     self.cleanupAVPlayer()
                     self.endPlaybackTransitionBackgroundTask()
@@ -2969,7 +3258,7 @@ public final class PlayerEngine: ObservableObject {
                 guard let self, self.loadGeneration == gen else { return }
                 if !usedProxy && !forceProxy && !url.isFileURL && !isHLS && (url.scheme?.lowercased() == "http" || url.scheme?.lowercased() == "https") {
                     let resumeSeek = self.position > 0.5 ? self.position : initialSeek
-                    let keepPlaying = autoPlay || self.isPlaying
+                    let keepPlaying = self.isPlaying
                     self.cleanupAVPlayer()
                     self.isLoading = keepPlaying
                     self.isPlaying = keepPlaying
@@ -3257,6 +3546,8 @@ public final class PlayerEngine: ObservableObject {
         self.standbyTrackKey = track.compositeKey
         self.standbyOrderIndex = orderIndex
         self.standbyStreamInfo = stream
+        self.standbyQuality = quality
+        self.standbyCreatedAt = Date()
         self.standbyResolvedLocalURL = resolvedLocal
         self.standbyDeliveryMode = deliveryMode
     }
@@ -3266,6 +3557,8 @@ public final class PlayerEngine: ObservableObject {
         standbyTrackKey = nil
         standbyOrderIndex = nil
         standbyStreamInfo = nil
+        standbyQuality = nil
+        standbyCreatedAt = nil
         standbyResolvedLocalURL = nil
         standbyDeliveryMode = nil
     }
@@ -3403,6 +3696,10 @@ public final class PlayerEngine: ObservableObject {
         avPlayer = nil
         activeStreamProxy?.invalidate()
         activeStreamProxy = nil
+        if let activeKey = activeDiskCacheKey {
+            diskCache.unmarkKeyActive(activeKey)
+            activeDiskCacheKey = nil
+        }
         rhythmSmoothedState = .idle
         lastRhythmSampleTimestamp = 0
         tapBassMovingMean = 0.15
@@ -3659,6 +3956,8 @@ public final class PlayerEngine: ObservableObject {
         switch type {
         case .began:
             wasPlayingBeforeInterruption = isPlaying
+            cancelBufferWatchdog()
+            isLoading = false
             if isPlaying {
                 isPlaying = false
                 avPlayer?.pause()
@@ -3679,6 +3978,7 @@ public final class PlayerEngine: ObservableObject {
     }
 
     private func handleAudioRouteChange(reasonRaw: UInt?, previousOutputPortTypes: [String]) {
+        signalPathRevision &+= 1
         guard let reasonRaw else { return }
         if Self.shouldPauseForAudioRouteChange(reasonRawValue: reasonRaw, previousOutputPortTypes: previousOutputPortTypes),
            isPlaying {
@@ -3687,15 +3987,21 @@ public final class PlayerEngine: ObservableObject {
     }
 
     private func handleMediaServicesWereReset() {
-        Self.configurePlaybackAudioSessionCategory()
-        if isPlaying {
-            ensureAudioSessionActive()
+        let wasPlaying = isPlaying
+        let savedPos = isPlaying ? livePlaybackPosition() : position
+        let savedIndex = currentOrderIndex
+        let hasTrack = currentTrack != nil
+        Self.configurePlaybackAudioSessionCategory(isSpokenAudio: currentTrack?.isEpisode == true)
+        cleanupStandbyPlayer()
+        cleanupAVPlayer()
+        if hasTrack && savedIndex >= 0 && savedIndex < order.count {
+            loadTrack(atOrderIndex: savedIndex, autoPlay: wasPlaying, initialSeek: max(0, savedPos))
         } else {
             #if canImport(UIKit)
             UIApplication.shared.beginReceivingRemoteControlEvents()
             #endif
+            updateNowPlayingCenter(useLiveClock: true)
         }
-        updateNowPlayingCenter(useLiveClock: true)
     }
     #endif
 
@@ -3717,7 +4023,8 @@ public final class PlayerEngine: ObservableObject {
             AVAudioSession.Port.bluetoothHFP.rawValue,
             AVAudioSession.Port.bluetoothLE.rawValue,
             AVAudioSession.Port.usbAudio.rawValue,
-            AVAudioSession.Port.airPlay.rawValue
+            AVAudioSession.Port.airPlay.rawValue,
+            AVAudioSession.Port.lineOut.rawValue
         ]
         #if os(iOS)
         externalPorts.insert(AVAudioSession.Port.carAudio.rawValue)
@@ -4239,22 +4546,66 @@ public final class PlayerEngine: ObservableObject {
         return out
     }
 
-    /// 从本地 FLAC 文件头（fLaC + STREAMINFO 块）直接解析真实采样率与位深
+    /// 安全编码含未编码中文/空格的 URL，同时避免把已有 `%XX` 转义二次编码为 `%25XX`
+    nonisolated public static func encodeURLPreservingExistingEscapes(_ raw: String) -> String? {
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.insert("%")
+        return raw.addingPercentEncoding(withAllowedCharacters: allowed)
+    }
+
+    /// 从 CoreAudio MagicCookie 中提取 FLAC STREAMINFO（兼容裸 fLaC / fMP4 dfLa / 裸 34 字节块）
+    nonisolated public static func parseFLACStreamInfo(fromMagicCookie data: Data) -> (sampleRate: Int, bitDepth: Int)? {
+        let b = [UInt8](data)
+        func parse34(at offset: Int) -> (sampleRate: Int, bitDepth: Int)? {
+            guard b.count >= offset + 18 else { return nil }
+            let sampleRate = (Int(b[offset + 10]) << 12) | (Int(b[offset + 11]) << 4) | (Int(b[offset + 12]) >> 4)
+            let bpsMinus1 = ((Int(b[offset + 12]) & 0x01) << 4) | (Int(b[offset + 13]) >> 4)
+            let bitDepth = bpsMinus1 + 1
+            guard (8_000...768_000).contains(sampleRate), (8...32).contains(bitDepth) else { return nil }
+            return (sampleRate, bitDepth)
+        }
+        // 1. fLaC + 4 字节块头 + 34 字节 STREAMINFO
+        if b.count >= 42, b[0] == 0x66, b[1] == 0x4C, b[2] == 0x61, b[3] == 0x43, (b[4] & 0x7F) == 0 {
+            return parse34(at: 8)
+        }
+        // 2. fMP4 dfLa 负载：4 字节 version/flags + 4 字节块头 + 34 字节 STREAMINFO
+        if b.count >= 42, (b[4] & 0x7F) == 0 {
+            let blockLen = (Int(b[5]) << 16) | (Int(b[6]) << 8) | Int(b[7])
+            if blockLen >= 34, let parsed = parse34(at: 8) {
+                return parsed
+            }
+        }
+        // 3. 裸 34 字节 STREAMINFO
+        if b.count >= 34 {
+            return parse34(at: 0)
+        }
+        return nil
+    }
+
+    nonisolated private static func flacStreamInfo(from desc: CMAudioFormatDescription) -> (sampleRate: Int, bitDepth: Int)? {
+        var size: Int = 0
+        guard let ptr = CMAudioFormatDescriptionGetMagicCookie(desc, sizeOut: &size), size >= 34 else {
+            return nil
+        }
+        return parseFLACStreamInfo(fromMagicCookie: Data(bytes: ptr, count: size))
+    }
+
+    /// 从本地 FLAC 文件头（自动跳过可选前置 ID3v2 标签 + fLaC + STREAMINFO 块）解析真实采样率与位深
     nonisolated public static func parseFLACStreamInfo(from fileURL: URL) -> (sampleRate: Int, bitDepth: Int)? {
         guard let handle = try? FileHandle(forReadingFrom: fileURL) else { return nil }
         defer { try? handle.close() }
+        var offset: UInt64 = 0
+        if let prefix = try? handle.read(upToCount: 10), prefix.count == 10 {
+            let p = [UInt8](prefix)
+            if p[0] == 0x49 && p[1] == 0x44 && p[2] == 0x33 { // "ID3"
+                let tagSize = (Int(p[6] & 0x7F) << 21) | (Int(p[7] & 0x7F) << 14) | (Int(p[8] & 0x7F) << 7) | Int(p[9] & 0x7F)
+                let footer = (p[5] & 0x10) != 0 ? 10 : 0
+                offset = UInt64(10 + tagSize + footer)
+            }
+        }
+        try? handle.seek(toOffset: offset)
         guard let header = try? handle.read(upToCount: 42), header.count >= 42 else { return nil }
-        let b = [UInt8](header)
-        // "fLaC" magic + STREAMINFO block type (0x00)
-        guard b[0] == 0x66, b[1] == 0x4C, b[2] == 0x61, b[3] == 0x43, (b[4] & 0x7F) == 0 else { return nil }
-        let blockLen = (Int(b[5]) << 16) | (Int(b[6]) << 8) | Int(b[7])
-        guard blockLen >= 34 else { return nil }
-        // STREAMINFO offset 10..17 (relative to b[8]): 20 bits sampleRate, 3 bits channels-1, 5 bits bps-1
-        let sampleRate = (Int(b[18]) << 12) | (Int(b[19]) << 4) | (Int(b[20]) >> 4)
-        let bpsMinus1 = ((Int(b[20]) & 0x01) << 4) | (Int(b[21]) >> 4)
-        let bitDepth = bpsMinus1 + 1
-        guard sampleRate > 0, (8...32).contains(bitDepth) else { return nil }
-        return (sampleRate, bitDepth)
+        return parseFLACStreamInfo(fromMagicCookie: header)
     }
 
     nonisolated public static func resolvedCodecLabel(streamType: String?, url: URL?) -> String {
@@ -4269,6 +4620,8 @@ public final class PlayerEngine: ObservableObject {
         switch ext.lowercased() {
         case "flac": return "FLAC"
         case "wav": return "WAV (PCM)"
+        case "aiff", "aif": return "AIFF (PCM)"
+        case "caf": return "CAF (PCM)"
         case "m4a", "aac", "mp4": return "AAC / M4A"
         case "mp3": return "MP3"
         default:
@@ -4276,7 +4629,7 @@ public final class PlayerEngine: ObservableObject {
         }
     }
 
-    /// 汇总当前在播音轨完整音频信号路径快照（音源解码、输出路由）
+    /// 汇总当前在播音轨完整音频信号路径快照（音源解码、输出路由与无线传输保真度）
     public func currentAudioSignalPath(sourceDisplayName: String) -> AudioSignalPathInfo {
         let st = currentStream
         let resolvedURL = st.flatMap { URL(string: $0.url) }
@@ -4292,17 +4645,28 @@ public final class PlayerEngine: ObservableObject {
         }()
         let upperCodec = effectiveCodec.uppercased()
         let rawTypeUpper = (st?.type ?? "").uppercased()
-        let isLossless = (st?.quality?.lowercased() == "lossless")
-            || upperCodec.contains("FLAC")
-            || upperCodec.contains("ALAC")
-            || upperCodec.contains("WAV")
-            || upperCodec.contains("APE")
-            || upperCodec.contains("LOSSLESS")
-            || rawTypeUpper.contains("FLAC")
-            || rawTypeUpper.contains("ALAC")
-            || rawTypeUpper.contains("WAV")
-            || rawTypeUpper.contains("LOSSLESS")
-        let isHiRes = isLossless && (activeSignalSampleRateHz > 48_000 || activeSignalBitDepth >= 24)
+        let isDefinitelyLossyCodec = upperCodec == "MP3" || upperCodec == "AAC" || upperCodec == "OPUS" || upperCodec == "OGG"
+        let isLossless: Bool
+        if let decoded = activeSignalIsLossless {
+            isLossless = decoded
+        } else if isDefinitelyLossyCodec {
+            isLossless = false
+        } else {
+            isLossless = upperCodec.contains("FLAC")
+                || upperCodec.contains("ALAC")
+                || upperCodec.contains("WAV")
+                || upperCodec.contains("AIFF")
+                || upperCodec.contains("CAF")
+                || upperCodec.contains("LOSSLESS")
+                || rawTypeUpper.contains("FLAC")
+                || rawTypeUpper.contains("ALAC")
+                || rawTypeUpper.contains("WAV")
+                || rawTypeUpper.contains("AIFF")
+                || rawTypeUpper.contains("LOSSLESS")
+                || (st?.quality?.lowercased() == "lossless" && !upperCodec.contains("DASH"))
+        }
+        // 与 AudioSignalPathInfo.isHiResLossless 严格统一（Apple Music 标准：严格 > 48 kHz）
+        let isHiRes = isLossless && activeSignalSampleRateHz > 48_000
         let tierKey: String
         if isHiRes {
             tierKey = "Hi-Res Lossless"
@@ -4318,19 +4682,26 @@ public final class PlayerEngine: ObservableObject {
         let transitionMode = gaplessPlaybackEnabled ? I18n.t("Gapless Playback") : I18n.t("Off")
 
         #if os(iOS) || os(tvOS)
-        let output = AVAudioSession.sharedInstance().currentRoute.outputs.first
+        let session = AVAudioSession.sharedInstance()
+        let output = session.currentRoute.outputs.first
         #if os(tvOS)
         let fallbackDevice = "Apple TV Audio Output"
         let fallbackPort = "HDMI"
         #else
-        let fallbackDevice = "iPhone Speaker"
+        let fallbackDevice = "iPhone / iPad Speaker"
         let fallbackPort = "BuiltInSpeaker"
         #endif
         let deviceName = output?.portName ?? fallbackDevice
         let portType = output?.portType.rawValue ?? fallbackPort
+        let outRate = session.sampleRate > 0 ? Int(session.sampleRate.rounded()) : 0
+        let isBluetooth = output.map {
+            $0.portType == .bluetoothA2DP || $0.portType == .bluetoothHFP || $0.portType == .bluetoothLE
+        } ?? false
         #else
         let deviceName = "System Audio Output"
         let portType = "CoreAudio"
+        let outRate = 0
+        let isBluetooth = false
         #endif
 
         return AudioSignalPathInfo(
@@ -4343,7 +4714,9 @@ public final class PlayerEngine: ObservableObject {
             bitDepth: activeSignalBitDepth,
             transitionMode: transitionMode,
             outputDeviceName: deviceName,
-            outputPortType: portType
+            outputPortType: portType,
+            outputSampleRateHz: outRate,
+            isWirelessCompressedOutput: isBluetooth
         )
     }
 
@@ -4362,21 +4735,25 @@ public final class PlayerEngine: ObservableObject {
         return true
     }
 
-    /// 对直连首播的在线曲目，待播放稳定后后台轻量预存磁盘缓存以热解锁全曲真实 FFT 频谱与离线二次秒开（限 52MB 内单曲）
+    /// 对直连首播的在线曲目，待播放稳定后后台轻量预存磁盘缓存以热解锁全曲真实 FFT 频谱与离线二次秒开
     private func scheduleDirectStreamBackgroundCache(
         url: URL,
         stream: StreamInfo,
         cacheKey: String,
         gen: Int
     ) {
-        let maxBytes: Int64 = 52 * 1024 * 1024
+        let isLosslessHint = stream.quality?.lowercased() == "lossless"
+            || (stream.type?.lowercased().contains("flac") == true)
+            || (stream.type?.lowercased().contains("wav") == true)
+            || (stream.type?.lowercased().contains("aiff") == true)
+        let maxBytes: Int64 = isLosslessHint ? (160 * 1024 * 1024) : (52 * 1024 * 1024)
         guard diskCache.limitMB > 0,
               backgroundCacheTask == nil,
               Self.shouldProceedWithBackgroundCache(declaredSizeBytes: stream.size, maxBytes: maxBytes) else {
             return
         }
         let headers = Self.directAssetHTTPHeaders(for: stream)
-        let ext = AudioStreamProxy.knownFileExtension(streamType: stream.type, url: url) ?? "mp3"
+        let initialExt = AudioStreamProxy.knownFileExtension(streamType: stream.type, url: url) ?? "mp3"
         let hintType = stream.type
         let cfg = proxySessionConfiguration
 
@@ -4392,6 +4769,7 @@ public final class PlayerEngine: ObservableObject {
             guard canStartNow, !Task.isCancelled else { return }
 
             var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 45)
+            request.httpShouldHandleCookies = false
             for (k, v) in headers {
                 request.setValue(v, forHTTPHeaderField: k)
             }
@@ -4400,7 +4778,7 @@ public final class PlayerEngine: ObservableObject {
                 sessionCfg.waitsForConnectivity = true
             }
 
-            let downloader = BoundedBackgroundDownloader(maxBytes: maxBytes, fileExtension: ext)
+            let downloader = BoundedBackgroundDownloader(maxBytes: maxBytes, fileExtension: initialExt)
             defer { downloader.cancel() }
 
             do {
@@ -4413,15 +4791,29 @@ public final class PlayerEngine: ObservableObject {
                 defer { try? FileManager.default.removeItem(at: outcome.tempFileURL) }
                 guard !Task.isCancelled else { return }
 
+                // 依据真实 HTTP MIME 决定缓存扩展名，避免无后缀 FLAC / M4A 被错误落盘为 .mp3
+                let finalExt = AudioStreamProxy.preferredFileExtension(
+                    streamType: hintType,
+                    responseMIMEType: outcome.mimeType,
+                    url: url
+                )
                 let storedURL = try self.diskCache.store(
                     tempFileURL: outcome.tempFileURL,
                     key: cacheKey,
-                    fileExtension: ext,
-                    contentType: hintType ?? outcome.mimeType
+                    fileExtension: finalExt,
+                    contentType: outcome.mimeType ?? hintType
                 )
                 guard storedURL != outcome.tempFileURL, !Task.isCancelled else { return }
                 await MainActor.run { [weak self] in
                     guard let self, self.loadGeneration == gen else { return }
+                    if storedURL.pathExtension.lowercased() == "flac",
+                       let parsed = Self.parseFLACStreamInfo(from: storedURL) {
+                        self.activeSignalSampleRateHz = parsed.sampleRate
+                        self.activeSignalBitDepth = parsed.bitDepth
+                        self.activeSignalCodec = "FLAC"
+                        self.activeSignalIsLossless = true
+                        self.signalPathRevision &+= 1
+                    }
                     self.startSpectrumTimelineAnalysis(forFile: storedURL, gen: gen)
                 }
             } catch {
@@ -4505,6 +4897,36 @@ public final class PlayerEngine: ObservableObject {
             t?.cancel()
             ses?.invalidateAndCancel()
             cont?.resume(returning: outcome)
+        }
+
+        func urlSession(
+            _ session: URLSession,
+            task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest,
+            completionHandler: @escaping (URLRequest?) -> Void
+        ) {
+            var forwarded = request
+            forwarded.httpShouldHandleCookies = false
+            let oldHost = task.currentRequest?.url?.host?.lowercased()
+            let newHost = request.url?.host?.lowercased()
+            let sameHost = (oldHost != nil && oldHost == newHost)
+            if !sameHost {
+                forwarded.setValue(nil, forHTTPHeaderField: "Cookie")
+                forwarded.setValue(nil, forHTTPHeaderField: "Authorization")
+                forwarded.setValue(nil, forHTTPHeaderField: "Proxy-Authorization")
+            }
+            if let origHeaders = task.originalRequest?.allHTTPHeaderFields {
+                for (k, v) in origHeaders {
+                    let lower = k.lowercased()
+                    if lower == "host" || lower == "content-length" { continue }
+                    if !sameHost && (lower == "cookie" || lower == "authorization" || lower == "proxy-authorization") { continue }
+                    if forwarded.value(forHTTPHeaderField: k) == nil {
+                        forwarded.setValue(v, forHTTPHeaderField: k)
+                    }
+                }
+            }
+            completionHandler(forwarded)
         }
 
         func urlSession(

@@ -102,7 +102,15 @@ public final class I18n: @unchecked Sendable {
         "GitHub rate limit hint": "GitHub API rate limit reached. Add a GitHub token in Settings and try again.",
         "High": "High Quality",
         "GitHub Repo Placeholder": "owner/repo (e.g. egoist/mygo-music-youtube-music)",
-        "No community plugins available": "No community plugins available right now. Check your network or refresh."
+        "No community plugins available": "No community plugins available right now. Check your network or refresh.",
+        "Lossless Source · Bluetooth Audio": "Lossless Source · Bluetooth Audio",
+        "Output Port": "Output Port",
+        "Bluetooth Audio": "Bluetooth Audio",
+        "USB Audio": "USB Audio",
+        "Headphones": "Headphones",
+        "Line Out": "Line Out",
+        "Built-in Speaker": "Built-in Speaker",
+        "Detecting…": "Detecting…"
     ]
 
     /// 带上下文的翻译（如 "Save|library"）
@@ -876,6 +884,14 @@ public final class I18n: @unchecked Sendable {
         "Recenter": "回位",
         "Open Sign-In Link in Browser": "在浏览器中打开登录链接",
         "GitHub Repo Placeholder": "输入 owner/repo（例如 egoist/mygo-music-youtube-music）",
-        "No community plugins available": "暂未获取到社区插件列表，请检查网络后点击刷新。"
+        "No community plugins available": "暂未获取到社区插件列表，请检查网络后点击刷新。",
+        "Lossless Source · Bluetooth Audio": "无损音源 · 蓝牙无线传输",
+        "Output Port": "输出端口",
+        "Bluetooth Audio": "蓝牙音频",
+        "USB Audio": "USB 音频",
+        "Headphones": "有线耳机",
+        "Line Out": "线路输出",
+        "Built-in Speaker": "内置扬声器",
+        "Detecting…": "检测中…"
     ]
 }

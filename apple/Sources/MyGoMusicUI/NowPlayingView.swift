@@ -5143,9 +5143,11 @@ private struct AudioSignalPathSheetView: View {
                             }
                         }
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(info.isHiResLossless
-                                 ? I18n.t("Hi-Res Lossless")
-                                 : (info.isLossless ? I18n.t("Bit-Perfect Lossless") : I18n.t("Standard Audio")))
+                            Text(info.isLossless && info.isWirelessCompressedOutput
+                                 ? I18n.t("Lossless Source · Bluetooth Audio")
+                                 : (info.isHiResLossless
+                                    ? I18n.t("Hi-Res Lossless")
+                                    : (info.isLossless ? I18n.t("Bit-Perfect Lossless") : I18n.t("Standard Audio"))))
                                 .font(.system(size: 15, weight: .bold))
                                 .foregroundStyle(.white)
                             Text("\(track.name) · \(track.artistNames)")
@@ -5164,11 +5166,16 @@ private struct AudioSignalPathSheetView: View {
 
                     // 两段式纯净音频直出信号路径
                     VStack(spacing: 0) {
-                        let sampleRateSummary: String = {
-                            if info.sampleRateHz > 0 {
-                                return String(format: "%.1f kHz / %d-bit", Double(info.sampleRateHz) / 1000.0, info.bitDepth)
+                        let sampleRateSummary: String = info.sampleSpecLabel.isEmpty ? I18n.t("Detecting…") : info.sampleSpecLabel
+                        let outputPortSummary: String = {
+                            if info.outputSampleRateHz > 0 {
+                                let khz = Double(info.outputSampleRateHz) / 1000.0
+                                let khzText = abs(khz.rounded() - khz) < 0.05
+                                    ? String(format: "%.0f kHz", khz)
+                                    : String(format: "%.1f kHz", khz)
+                                return "\(info.localizedOutputPortLabel) · \(khzText)"
                             }
-                            return "\(info.bitDepth)-bit"
+                            return info.localizedOutputPortLabel
                         }()
 
                         signalStageCard(
@@ -5193,7 +5200,7 @@ private struct AudioSignalPathSheetView: View {
                             rows: [
                                 (I18n.t("Output Device Name"), info.outputDeviceName),
                                 (I18n.t("Transition"), info.transitionMode),
-                                (I18n.t("Delivery Mode"), info.outputPortType)
+                                (I18n.t("Output Port"), outputPortSummary)
                             ]
                         )
                     }

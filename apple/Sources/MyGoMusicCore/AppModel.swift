@@ -576,6 +576,8 @@ public final class AppModel: ObservableObject {
             }
         }
         self.pathMonitor.pathUpdateHandler = { [weak self] path in
+            // 离线态冻结网络类型，避免蜂窝缓存键从 high 误跳变为 lossless 导致离线听歌找不到缓存
+            guard path.status == .satisfied else { return }
             let cellular = path.usesInterfaceType(.cellular) && !path.usesInterfaceType(.wifi) && !path.usesInterfaceType(.wiredEthernet)
             Task { @MainActor [weak self] in
                 guard let self, self.isOnCellularNetwork != cellular else { return }
@@ -1361,11 +1363,17 @@ public final class AppModel: ObservableObject {
         }
 
         do {
-            let targetQuality = settings.wifiQuality.rawValue
+            let targetQuality = Self.resolveEffectiveStreamingQuality(
+                isCellular: isOnCellularNetwork,
+                wifiQuality: settings.wifiQuality,
+                cellularQuality: settings.cellularQuality
+            ).rawValue
             let cacheKey = AudioDiskCache.cacheKey(sourceID: sid, trackID: track.id, quality: targetQuality)
             let streamInfo = try await src.stream(id: track.id, quality: targetQuality)
-                let rawURL = streamInfo.url.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let audioURL = URL(string: rawURL) ?? (rawURL.hasPrefix("/") ? URL(fileURLWithPath: rawURL) : nil) else {
+            let rawURL = streamInfo.url.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let audioURL = URL(string: rawURL)
+                ?? (rawURL.hasPrefix("/") ? URL(fileURLWithPath: rawURL) : nil)
+                ?? PlayerEngine.encodeURLPreservingExistingEscapes(rawURL).flatMap({ URL(string: $0) }) else {
                 showToast(I18n.t("Download failed"))
                 return
             }
@@ -1389,11 +1397,13 @@ public final class AppModel: ObservableObject {
                 extHint = audioURL.pathExtension
             } else {
                 var req = URLRequest(url: audioURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
+                req.httpShouldHandleCookies = false
                 for (k, v) in PlayerEngine.directAssetHTTPHeaders(for: streamInfo) {
                     req.setValue(v, forHTTPHeaderField: k)
                 }
                 let (downloadedTmp, response) = try await URLSession.shared.download(for: req)
                 defer { try? FileManager.default.removeItem(at: downloadedTmp) }
+                let responseMIME = (response as? HTTPURLResponse)?.mimeType
                 if let http = response as? HTTPURLResponse {
                     guard (200..<300).contains(http.statusCode), !AudioStreamProxy.isErrorDocument(http) else {
                         showToast(I18n.t("Download failed"))
@@ -1402,7 +1412,7 @@ public final class AppModel: ObservableObject {
                 }
                 try? FileManager.default.removeItem(at: tempAudioFile)
                 try FileManager.default.moveItem(at: downloadedTmp, to: tempAudioFile)
-                extHint = AudioStreamProxy.knownFileExtension(streamType: streamInfo.type, url: audioURL) ?? "mp3"
+                extHint = AudioStreamProxy.preferredFileExtension(streamType: streamInfo.type, responseMIMEType: responseMIME, url: audioURL)
             }
 
             // 同步获取歌词并序列化为标准 LRC 文本
@@ -3521,7 +3531,7 @@ public final class AppModel: ObservableObject {
             throw SourceError.message("Invalid file name")
         }
         let ext = URL(fileURLWithPath: baseName).pathExtension.lowercased()
-        let allowedExts: Set<String> = ["mp3", "flac", "m4a", "aac", "wav", "ogg", "lrc"]
+        let allowedExts: Set<String> = ["mp3", "flac", "m4a", "aac", "wav", "mp4", "aiff", "aif", "caf", "lrc"]
         guard allowedExts.contains(ext) else {
             throw SourceError.message("Unsupported audio or lyric format: .\(ext)")
         }

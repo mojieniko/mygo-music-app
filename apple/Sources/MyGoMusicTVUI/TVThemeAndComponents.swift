@@ -1932,8 +1932,9 @@ public struct TVAudioFormatBadge: View {
         if let rawType = stream?.type?.trimmingCharacters(in: .whitespacesAndNewlines), !rawType.isEmpty {
             return PlayerEngine.resolvedCodecLabel(streamType: rawType, url: stream.flatMap { URL(string: $0.url) })
         }
-        if let url = stream?.url ?? track?.id {
-            let ext = URL(fileURLWithPath: url).pathExtension.uppercased()
+        if let urlStr = stream?.url,
+           let parsed = URL(string: urlStr) {
+            let ext = parsed.pathExtension.uppercased()
             if !ext.isEmpty && ext.count <= 5 { return ext }
         }
         return ""
@@ -2097,9 +2098,11 @@ public struct TVAudioSignalPathSheet: View {
                     }
 
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(info.isHiResLossless
-                             ? I18n.t("Hi-Res Lossless")
-                             : (info.isLossless ? I18n.t("Bit-Perfect Lossless") : I18n.t("Standard Audio")))
+                        Text(info.isLossless && info.isWirelessCompressedOutput
+                             ? I18n.t("Lossless Source · Bluetooth Audio")
+                             : (info.isHiResLossless
+                                ? I18n.t("Hi-Res Lossless")
+                                : (info.isLossless ? I18n.t("Bit-Perfect Lossless") : I18n.t("Standard Audio"))))
                             .font(.system(size: 40, weight: .bold))
                             .foregroundStyle(.white)
                         if let track {
@@ -2131,7 +2134,7 @@ public struct TVAudioSignalPathSheet: View {
                     )
                     signalRow(
                         title: I18n.t("Sample Rate & Bit Depth"),
-                        value: info.sampleSpecLabel.isEmpty ? "44.1 kHz / 16-bit" : info.sampleSpecLabel,
+                        value: info.sampleSpecLabel.isEmpty ? I18n.t("Detecting…") : info.sampleSpecLabel,
                         icon: "dial.high.fill",
                         tint: highlight
                     )
@@ -2142,7 +2145,17 @@ public struct TVAudioSignalPathSheet: View {
                     signalRow(title: I18n.t("Transition"), value: info.transitionMode, icon: "infinity", tint: highlight)
                     signalRow(
                         title: I18n.t("Audio Output"),
-                        value: "\(info.outputDeviceName) · \(info.outputPortType)",
+                        value: {
+                            let portLabel = info.localizedOutputPortLabel
+                            if info.outputSampleRateHz > 0 {
+                                let khz = Double(info.outputSampleRateHz) / 1000.0
+                                let khzText = abs(khz.rounded() - khz) < 0.05
+                                    ? String(format: "%.0f kHz", khz)
+                                    : String(format: "%.1f kHz", khz)
+                                return "\(info.outputDeviceName) · \(portLabel) · \(khzText)"
+                            }
+                            return "\(info.outputDeviceName) · \(portLabel)"
+                        }(),
                         icon: "appletv.fill",
                         tint: highlight
                     )

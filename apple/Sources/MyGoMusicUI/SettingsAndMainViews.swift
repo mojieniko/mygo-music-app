@@ -128,12 +128,19 @@ public struct SettingsView: View {
                     .mygoOnChange(of: app.settings.wifiQuality) { _, newValue in
                         if !app.isOnCellularNetwork {
                             app.settings.quality = newValue
+                            app.player.invalidatePrefetchedMediaForQualityChange()
                         }
                     }
 
                     Picker(I18n.t("Cellular Quality"), selection: $app.settings.cellularQuality) {
                         ForEach(AudioQuality.allCases) { q in
                             Text(I18n.t(q.labelKey)).tag(q)
+                        }
+                    }
+                    .mygoOnChange(of: app.settings.cellularQuality) { _, newValue in
+                        if app.isOnCellularNetwork {
+                            app.settings.quality = newValue
+                            app.player.invalidatePrefetchedMediaForQualityChange()
                         }
                     }
 

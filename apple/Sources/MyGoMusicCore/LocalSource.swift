@@ -35,7 +35,7 @@ public final class LocalMusicSource: MusicSource, @unchecked Sendable {
     ]
 
     private static let supportedExtensions: Set<String> = [
-        "mp3", "flac", "wav", "m4a", "aac"
+        "mp3", "flac", "wav", "m4a", "aac", "mp4", "aiff", "aif", "caf"
     ]
 
     public let dataDir: URL
@@ -647,7 +647,20 @@ public final class LocalMusicSource: MusicSource, @unchecked Sendable {
               let decoded = try? JSONDecoder().decode([String: CachedMetadataEntry].self, from: data) else {
             return [:]
         }
-        return decoded
+        var migrated: [String: CachedMetadataEntry] = [:]
+        migrated.reserveCapacity(decoded.count)
+        for (rawKey, var entry) in decoded {
+            let newKey = Self.relocateSandboxPath(rawKey, to: dataDir, sharedDocumentsFolder: sharedDocumentsFolder)
+            var t = entry.track
+            t.id = Self.relocateSandboxPath(t.id, to: dataDir, sharedDocumentsFolder: sharedDocumentsFolder)
+            if let img = t.album.imageUrl, img.hasPrefix("file://"), let imgURL = URL(string: img) {
+                let relocatedImg = Self.relocateSandboxPath(imgURL.path, to: dataDir, sharedDocumentsFolder: sharedDocumentsFolder)
+                t.album.imageUrl = URL(fileURLWithPath: relocatedImg).absoluteString
+            }
+            entry.track = t
+            migrated[newKey] = entry
+        }
+        return migrated
     }
 
     private func saveMetadataCache(_ cache: [String: CachedMetadataEntry]) {
@@ -717,6 +730,142 @@ public final class LocalMusicSource: MusicSource, @unchecked Sendable {
         )
     }
 
+    /// 原生解析 FLAC VORBIS_COMMENT（标题/歌手/专辑/内嵌歌词）与 PICTURE 封面块（自动跳过可选 ID3v2 头部）
+    nonisolated public static func parseFLACMetadata(from fileURL: URL) -> (
+        title: String?,
+        artist: String?,
+        album: String?,
+        lyrics: String?,
+        artworkData: Data?,
+        artworkExt: String
+    )? {
+        guard let handle = try? FileHandle(forReadingFrom: fileURL) else { return nil }
+        defer { try? handle.close() }
+        var offset: UInt64 = 0
+        if let prefix = try? handle.read(upToCount: 10), prefix.count == 10 {
+            let p = [UInt8](prefix)
+            if p[0] == 0x49 && p[1] == 0x44 && p[2] == 0x33 { // "ID3"
+                let tagSize = (Int(p[6] & 0x7F) << 21) | (Int(p[7] & 0x7F) << 14) | (Int(p[8] & 0x7F) << 7) | Int(p[9] & 0x7F)
+                let footer = (p[5] & 0x10) != 0 ? 10 : 0
+                offset = UInt64(10 + tagSize + footer)
+            }
+        }
+        try? handle.seek(toOffset: offset)
+        guard let magic = try? handle.read(upToCount: 4), magic.count == 4,
+              magic[0] == 0x66, magic[1] == 0x4C, magic[2] == 0x61, magic[3] == 0x43 else {
+            return nil
+        }
+
+        var title: String?
+        var artist: String?
+        var album: String?
+        var lyrics: String?
+        var artworkData: Data?
+        var artworkExt = "jpg"
+        let maxBlockBytes = 16 * 1024 * 1024
+
+        func readUInt32LE(_ bytes: [UInt8], _ idx: Int) -> Int? {
+            guard idx + 4 <= bytes.count else { return nil }
+            let val = UInt32(bytes[idx])
+                | (UInt32(bytes[idx + 1]) << 8)
+                | (UInt32(bytes[idx + 2]) << 16)
+                | (UInt32(bytes[idx + 3]) << 24)
+            return Int(exactly: val)
+        }
+        func readUInt32BE(_ bytes: [UInt8], _ idx: Int) -> Int? {
+            guard idx + 4 <= bytes.count else { return nil }
+            let val = (UInt32(bytes[idx]) << 24)
+                | (UInt32(bytes[idx + 1]) << 16)
+                | (UInt32(bytes[idx + 2]) << 8)
+                | UInt32(bytes[idx + 3])
+            return Int(exactly: val)
+        }
+
+        for _ in 0..<64 {
+            guard let blkHeader = try? handle.read(upToCount: 4), blkHeader.count == 4 else { break }
+            let isLast = (blkHeader[0] & 0x80) != 0
+            let blkType = blkHeader[0] & 0x7F
+            let blkLen = (Int(blkHeader[1]) << 16) | (Int(blkHeader[2]) << 8) | Int(blkHeader[3])
+            if blkLen > 0 && blkLen <= maxBlockBytes && (blkType == 4 || blkType == 6) {
+                guard let payloadData = try? handle.read(upToCount: blkLen), payloadData.count == blkLen else { break }
+                let b = [UInt8](payloadData)
+                if blkType == 4 {
+                    // VORBIS_COMMENT
+                    var pos = 0
+                    if let vendorLen = readUInt32LE(b, pos), pos + 4 + vendorLen <= b.count {
+                        pos += 4 + vendorLen
+                        if let count = readUInt32LE(b, pos) {
+                            pos += 4
+                            for _ in 0..<min(count, 256) {
+                                guard let len = readUInt32LE(b, pos), pos + 4 + len <= b.count else { break }
+                                let strData = Data(b[(pos + 4)..<(pos + 4 + len)])
+                                pos += 4 + len
+                                if let line = String(data: strData, encoding: .utf8),
+                                   let eq = line.firstIndex(of: "=") {
+                                    let k = String(line[..<eq]).trimmingCharacters(in: .whitespaces).uppercased()
+                                    let v = String(line[line.index(after: eq)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+                                    guard !v.isEmpty else { continue }
+                                    switch k {
+                                    case "TITLE": if title == nil { title = v }
+                                    case "ARTIST": if artist == nil { artist = v }
+                                    case "ALBUM": if album == nil { album = v }
+                                    case "LYRICS", "UNSYNCEDLYRICS": if lyrics == nil { lyrics = v }
+                                    default: break
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if blkType == 6 && artworkData == nil {
+                    // METADATA_BLOCK_PICTURE
+                    var pos = 4 // picture type
+                    if let mimeLen = readUInt32BE(b, pos), pos + 4 + mimeLen <= b.count {
+                        let mime = String(data: Data(b[(pos + 4)..<(pos + 4 + mimeLen)]), encoding: .ascii)?.lowercased() ?? ""
+                        pos += 4 + mimeLen
+                        if let descLen = readUInt32BE(b, pos), pos + 4 + descLen <= b.count {
+                            pos += 4 + descLen
+                            pos += 16 // width, height, depth, colors
+                            if let dataLen = readUInt32BE(b, pos), dataLen > 0, pos + 4 + dataLen <= b.count {
+                                artworkData = Data(b[(pos + 4)..<(pos + 4 + dataLen)])
+                                artworkExt = mime.contains("png") ? "png" : "jpg"
+                            }
+                        }
+                    }
+                }
+            } else {
+                guard let cur = try? handle.offset() else { break }
+                try? handle.seek(toOffset: cur + UInt64(max(0, blkLen)))
+            }
+            if isLast { break }
+        }
+        return (title, artist, album, lyrics, artworkData, artworkExt)
+    }
+
+    /// 修复被误按 ISO-8859-1 解码的 GB18030/GBK ID3 中文标签
+    nonisolated public static func repairMojibakeTag(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return trimmed }
+        // 若所有字符均落在 Latin-1 范围且包含高字节 (0xA1...0xFE)，尝试还原为 GB18030
+        var hasHighByte = false
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(trimmed.utf8.count)
+        for scalar in trimmed.unicodeScalars {
+            guard scalar.value <= 0xFF else { return trimmed }
+            let byte = UInt8(scalar.value)
+            if byte >= 0x80 { hasHighByte = true }
+            bytes.append(byte)
+        }
+        guard hasHighByte else { return trimmed }
+        let rawData = Data(bytes)
+        let cfEnc = CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue))
+        let gbEnc = String.Encoding(rawValue: cfEnc)
+        if let repaired = String(data: rawData, encoding: gbEnc),
+           repaired.unicodeScalars.contains(where: { (0x4E00...0x9FFF).contains($0.value) }) {
+            return repaired
+        }
+        return trimmed
+    }
+
     private static func readTrackMetadataAsync(at fileURL: URL, coversDir: URL) async -> Track {
         let inferred = inferNamesFromFilename(fileURL)
         var title = inferred.title
@@ -725,7 +874,7 @@ public final class LocalMusicSource: MusicSource, @unchecked Sendable {
         var durationMs: Int64 = 0
         var imageURL: String? = nil
 
-        let asset = AVURLAsset(url: fileURL)
+        let asset = AVURLAsset(url: fileURL, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         if let loadedDuration = try? await asset.load(.duration) {
             let seconds = CMTimeGetSeconds(loadedDuration)
             if seconds.isFinite && seconds > 0 {
@@ -734,36 +883,55 @@ public final class LocalMusicSource: MusicSource, @unchecked Sendable {
         }
 
         let commonItems = (try? await asset.load(.commonMetadata)) ?? []
+        var gotTitle = false
+        var gotArtist = false
+        var gotAlbum = false
         for item in commonItems {
             guard let commonKey = item.commonKey else { continue }
             switch commonKey {
             case .commonKeyTitle:
                 if let val = try? await item.load(.stringValue),
                    !val.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    title = val.trimmingCharacters(in: .whitespacesAndNewlines)
+                    title = repairMojibakeTag(val)
+                    gotTitle = true
                 }
             case .commonKeyArtist:
                 if let val = try? await item.load(.stringValue),
                    !val.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    artistName = val.trimmingCharacters(in: .whitespacesAndNewlines)
+                    artistName = repairMojibakeTag(val)
+                    gotArtist = true
                 }
             case .commonKeyAlbumName:
                 if let val = try? await item.load(.stringValue),
                    !val.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    albumName = val.trimmingCharacters(in: .whitespacesAndNewlines)
+                    albumName = repairMojibakeTag(val)
+                    gotAlbum = true
                 }
             case .commonKeyArtwork:
                 if let data = try? await item.load(.dataValue), !data.isEmpty {
                     try? FileManager.default.createDirectory(at: coversDir, withIntermediateDirectories: true)
                     let hash = PluginCrypto.md5Hex(fileURL.standardizedFileURL.path)
                     let coverFile = coversDir.appendingPathComponent("\(hash).jpg")
-                    if !FileManager.default.fileExists(atPath: coverFile.path) {
-                        try? data.write(to: coverFile)
-                    }
+                    try? data.write(to: coverFile, options: .atomic)
                     imageURL = coverFile.absoluteString
                 }
             default:
                 break
+            }
+        }
+
+        // 原生补齐 AVURLAsset 遗漏的 FLAC VORBIS_COMMENT 与封面
+        if fileURL.pathExtension.lowercased() == "flac",
+           let flacMeta = parseFLACMetadata(from: fileURL) {
+            if !gotTitle, let t = flacMeta.title, !t.isEmpty { title = t }
+            if !gotArtist, let a = flacMeta.artist, !a.isEmpty { artistName = a }
+            if !gotAlbum, let al = flacMeta.album, !al.isEmpty { albumName = al }
+            if imageURL == nil, let artData = flacMeta.artworkData, !artData.isEmpty {
+                try? FileManager.default.createDirectory(at: coversDir, withIntermediateDirectories: true)
+                let hash = PluginCrypto.md5Hex(fileURL.standardizedFileURL.path)
+                let coverFile = coversDir.appendingPathComponent("\(hash).\(flacMeta.artworkExt)")
+                try? artData.write(to: coverFile, options: .atomic)
+                imageURL = coverFile.absoluteString
             }
         }
 
@@ -1217,6 +1385,23 @@ public final class LocalMusicSource: MusicSource, @unchecked Sendable {
                 }
             }
         }
+        if audioURL.pathExtension.lowercased() == "flac",
+           let flacLyric = Self.parseFLACMetadata(from: audioURL)?.lyrics?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !flacLyric.isEmpty {
+            let normalized = flacLyric.replacingOccurrences(of: "\r\n", with: "\n")
+                .replacingOccurrences(of: "\r", with: "\n")
+            if normalized.range(of: #"\[\d{1,2}:\d{2}"#, options: .regularExpression) != nil {
+                return RawLyrics(lrc: normalized)
+            }
+            let lines = normalized
+                .components(separatedBy: "\n")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+                .map { RawLyricLine(start: -1, text: $0) }
+            if !lines.isEmpty {
+                return RawLyrics(lines: lines)
+            }
+        }
         return RawLyrics()
     }
 
@@ -1226,7 +1411,7 @@ public final class LocalMusicSource: MusicSource, @unchecked Sendable {
         }
         let fileURL = URL(fileURLWithPath: resolvedID)
         let ext = fileURL.pathExtension.lowercased()
-        let q = (ext == "flac" || ext == "wav") ? "lossless" : ""
+        let q = ["flac", "wav", "aiff", "aif", "caf"].contains(ext) ? "lossless" : ""
         return StreamInfo(url: fileURL.absoluteString, type: ext, quality: q)
     }
 
@@ -1248,15 +1433,16 @@ public final class LocalMusicSource: MusicSource, @unchecked Sendable {
 
     private static let sandboxLocalMarker = "/Library/Application Support/MyGoMusic/local/"
     private static let sandboxMusicFilesMarker = "/local/MusicFiles/"
+    private static let sandboxTVOSLocalMarker = "/Library/Caches/MyGoMusic/local/"
     private static let sandboxDocumentsMarker = "/Documents/"
 
-    /// 将历史 iOS 容器 UUID 下的本地音频/目录路径自动重写到当前有效沙盒目录
+    /// 将历史 iOS/tvOS 容器 UUID 下的本地音频/目录路径自动重写到当前有效沙盒目录
     private static func relocateSandboxPath(
         _ rawPath: String,
         to currentDataDir: URL,
         sharedDocumentsFolder: URL? = nil
     ) -> String {
-        if let range = rawPath.range(of: sandboxLocalMarker) {
+        if let range = rawPath.range(of: sandboxLocalMarker) ?? rawPath.range(of: sandboxTVOSLocalMarker) {
             let tail = String(rawPath[range.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             return tail.isEmpty ? currentDataDir.path : currentDataDir.appendingPathComponent(tail).path
         }

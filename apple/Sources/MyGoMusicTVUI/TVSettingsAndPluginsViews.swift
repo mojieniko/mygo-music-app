@@ -683,6 +683,7 @@ public struct TVSettingsView: View {
                     set: {
                         app.settings.wifiQuality = $0
                         app.settings.quality = $0
+                        app.player.invalidatePrefetchedMediaForQualityChange()
                     }
                 ),
                 accent: accent,

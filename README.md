@@ -88,6 +88,16 @@
 </p>
 <p align="center"><sub>Apple TV · 原生 10-Foot 客厅首页、大封面播控、双语歌词与全屏流光律动舞台</sub></p>
 
+### Android 手机（Android 8.0+）
+
+<p align="center">
+  <img src="./docs/screenshots/android-home.jpg" width="205" alt="Android 手机首页">
+  <img src="./docs/screenshots/android-player.jpg" width="205" alt="Android 手机大封面播放页">
+  <img src="./docs/screenshots/android-lyrics.jpg" width="205" alt="Android 手机双语同步歌词页">
+  <img src="./docs/screenshots/android-stage.jpg" width="205" alt="Android 手机流光律动舞台">
+</p>
+<p align="center"><sub>Android 手机 · 悬浮导航栏与浮空迷你播放条、大封面播放页、双语同步歌词与流光律动舞台</sub></p>
+
 ### Android TV（Android 7.0+ · 客厅大屏）
 
 <p align="center">

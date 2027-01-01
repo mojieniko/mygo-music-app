@@ -88,6 +88,16 @@
 </p>
 <p align="center"><sub>Apple TV · Native 10-foot Home, Now Playing controls, bilingual lyrics, and full-screen Flow stage</sub></p>
 
+### Android (Android 8.0+)
+
+<p align="center">
+  <img src="./docs/screenshots/android-home.jpg" width="205" alt="Android Mobile Home">
+  <img src="./docs/screenshots/android-player.jpg" width="205" alt="Android Mobile Now Playing">
+  <img src="./docs/screenshots/android-lyrics.jpg" width="205" alt="Android Mobile Bilingual Synced Lyrics">
+  <img src="./docs/screenshots/android-stage.jpg" width="205" alt="Android Mobile Flow Stage">
+</p>
+<p align="center"><sub>Android · Floating tab bar & mini player, Now Playing view, bilingual synced lyrics, and Flow stage</sub></p>
+
 ### Android TV (Android 7.0+ · Living Room)
 
 <p align="center">

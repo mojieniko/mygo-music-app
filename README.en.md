@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/iOS%20%2F%20iPadOS-16.0%2B-8a72d6?style=flat-square" alt="iOS / iPadOS 16.0+">
   <img src="https://img.shields.io/badge/tvOS-17.0%2B-1c1c1e?style=flat-square" alt="tvOS 17.0+">
   <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square" alt="Android 8.0+">
-  <img src="https://img.shields.io/badge/Android%20TV-7.0%2B-3DDC84?style=flat-square" alt="Android TV 7.0+">
+  <img src="https://img.shields.io/badge/Android%20TV-7.0%2B-0F9D58?style=flat-square" alt="Android TV 7.0+">
 </p>
 
 <p align="center">
@@ -53,7 +53,7 @@
 </p>
 <p align="center"><sub>iPhone (iOS 26+) · Native Liquid Glass floating tab bar and floating mini player bar</sub></p>
 
-### iPadOS (Landscape Split · Liquid Glass)
+### iPad (iPadOS 16+ · Landscape Split)
 
 <p align="center">
   <img src="./docs/screenshots/ipados-home.jpg" width="410" alt="iPadOS Landscape Dual-Card Home">
@@ -102,22 +102,23 @@
 ## Key Features
 
 ### Native UI & Fluid Motion
-- **Full-System Native Design**: Adapts seamlessly across iOS 16 – 18 classic tab bars, iOS 26+ Liquid Glass floating controls, iPadOS floating sidebars with landscape split views, Android mobile floating bars (with a dedicated audio output switcher and two-way hardware volume sync), and Apple TV / Android TV living-room navigation.
-- **Effortless Playback Interaction**: Artwork-tinted backdrops, 1:1 spring-driven shared cover expand and interactive pull-to-dismiss; horizontal swipe on the mini player to skip tracks, smooth scrolling lists with pull-to-refresh, swipe actions, and batch selection.
-- **Bilingual Lyrics & Rhythmic Stage**: Line-by-line and word-by-word synced lyrics with translation support, instant scrub calibration, Lock Screen live lyrics, and a multi-style 60fps Flow stage; offline downloads keep translations intact.
+- **Full-System Native Design**: Adapts across iOS 16 – 18 classic tab bars, iOS 26+ Liquid Glass, iPad landscape split view, Android floating bars (with output switching and hardware volume sync), and Apple TV / Android TV living-room layouts.
+- **Effortless Playback Interaction**: Artwork-tinted backdrops, 1:1 spring-driven cover transitions and pull-to-dismiss; swipe the mini player to skip tracks, plus swipe actions and batch selection in lists.
+- **Bilingual Lyrics & Rhythmic Stage**: Word- and line-by-line bilingual synced lyrics, instant scrub calibration, Lock Screen lyrics, and a multi-style 60fps Flow stage; offline downloads keep translations intact.
 
 ### High-Resolution Audio & Reliable Playback
-- **Transparent Audio Quality**: Lossless direct output and high-sample-rate negotiation, showing true codec, bit depth, sample rate, and `Hi-Res Lossless` badges (with honest wireless notices over Bluetooth), plus independent Wi-Fi and Cellular quality settings.
-- **Enhanced Local Lossless Parsing**: Reads embedded FLAC artwork, metadata, and lyrics, fixes Chinese encoding mojibake automatically, and adds support for `MP4 / AIFF / CAF` local audio files.
-- **Dependable Streaming & Listening**: Simultaneous streaming and local caching, gapless playback, single-track and full-album offline downloads, sleep timer, podcast resume memory, hot comments, and saving queues as playlists.
+- **Transparent Audio Quality**: Lossless direct output and high-sample-rate negotiation, showing true codec, bit depth, sample rate, and Bluetooth status, with separate Wi-Fi and Cellular quality settings.
+- **Enhanced Local Lossless Parsing**: Reads embedded FLAC artwork, metadata, and lyrics, fixes Chinese encoding mojibake automatically, and supports `MP4 / AIFF / CAF` local files.
+- **Dependable Streaming**: Simultaneous streaming and caching, gapless playback, single-track and album downloads, sleep timer, podcast resume memory, hot comments, and saving queues as playlists.
 
 ### Cross-Platform Ecosystem & Living-Room Integration
-- **iPhone & iPad Integration**: Dynamic Island, Lock Screen, and Control Center controls with tap-to-open routing; automatic scanning of shared folders in the Files app, direct opening of external audio and plugin archives, Spotlight playback recovery, Home Screen Quick Actions, and keyboard shortcuts (`⌘P` / `⌘←` / `⌘→` / `⌘F`).
-- **One-Tap Mobile-to-TV Companion Sync**: Apple TV supports global Siri Remote Play/Pause and OLED-friendly idle protection. Android clients (mobile & TV) embed an independent **QuickJS** plugin engine (zero WebView dependency), **Media3 (ExoPlayer)** lossless streaming cache with accurate signal path readout, and universal `arm64-v8a` / `armeabi-v7a` APKs. Both **iPhone** (**Settings → Sync to Apple TV**) and **Android** (**Settings → Sync to Living Room TV**) push plugins, signed-in sessions, and preferences to Apple TV / Android TV in one tap.
+- **Apple System Integration**: Dynamic Island, Lock Screen, and Control Center controls with tap-to-open routing; scans shared Files folders, opens external audio and plugin archives, and supports Spotlight and keyboard shortcuts (`⌘P` / `⌘←` / `⌘→` / `⌘F`).
+- **Living-Room Control**: Apple TV supports global Siri Remote Play/Pause and OLED idle protection; Android TV offers full D-Pad focus navigation and on-TV QR sign-in.
+- **One-Tap Phone-to-TV Sync**: Both **iPhone** (**Settings → Sync to Apple TV**) and **Android** (**Settings → Sync to Living Room TV**) push plugins, sign-in sessions, and preferences over QR or LAN discovery.
 
 ### Open Plugins & Personalization
-- **Open Plugin Ecosystem**: Built-in plugin engine supporting community scripts and TypeScript plugins with isolated web sign-in sessions; all playable content comes strictly from user-configured plugins or local files.
-- **Appearance & Alternate Icons**: Light, Dark, and System themes with 5 accent color presets across all platforms, plus one-tap **MyGo Music / Apple Music** app icon switching under **Settings → Appearance** on Apple devices.
+- **Open Plugin Ecosystem**: Built-in plugin engine supports community plugins and isolated web sign-in; all playable content comes strictly from user-configured plugins or local files.
+- **Appearance & Alternate Icons**: Light, Dark, and System themes with 5 accent colors across all platforms, plus **MyGo Music / Apple Music** app icon switching under **Settings → Appearance** on Apple devices.
 
 ## Installation
 
@@ -169,6 +170,12 @@ Free Apple IDs require refreshing every 7 days; paid Apple Developer accounts la
 
 > [!TIP]
 > When re-signing the iPhone / iPad app, keep the default Bundle ID (`com.egoist.mygomusic.ios`) so Dynamic Island tap-to-open, alternate app icons, and external file associations continue working properly.
+
+### Quick Start
+
+1. **Play Local Music Out of the Box**: iPhone / iPad reads the shared Files app folder directly; Android scans local audio automatically.
+2. **Extend with Plugins**: Open **Settings → Plugins** to add a community plugin repository or import a `.zip` plugin archive for online catalogs.
+3. **Zero-Typing TV Setup**: After launching Apple TV / Android TV for the first time, push plugins, accounts, and preferences from your phone in one tap.
 
 ## Repository Structure
 
@@ -223,6 +230,8 @@ cd android
 ## Disclaimer
 
 This project is a community-maintained multi-platform native client inspired by [egoist/mygo-music](https://github.com/egoist/mygo-music), covering **iOS / iPadOS / tvOS / Android / Android TV**, and is not affiliated with the upstream author or any music streaming service. All playable content is provided solely by user-configured plugins or local audio files.
+
+This project is completely free and open source. Official builds are published exclusively via [GitHub Releases](https://github.com/mojieniko/mygo-music-app/releases) — watch out for unauthorized paid resales. Bug reports and feature suggestions are welcome in [Issues](https://github.com/mojieniko/mygo-music-app/issues).
 
 ## License
 

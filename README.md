@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/iOS%20%2F%20iPadOS-16.0%2B-8a72d6?style=flat-square" alt="iOS / iPadOS 16.0+">
   <img src="https://img.shields.io/badge/tvOS-17.0%2B-1c1c1e?style=flat-square" alt="tvOS 17.0+">
   <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square" alt="Android 8.0+">
-  <img src="https://img.shields.io/badge/Android%20TV-7.0%2B-3DDC84?style=flat-square" alt="Android TV 7.0+">
+  <img src="https://img.shields.io/badge/Android%20TV-7.0%2B-0F9D58?style=flat-square" alt="Android TV 7.0+">
 </p>
 
 <p align="center">
@@ -53,7 +53,7 @@
 </p>
 <p align="center"><sub>iPhone（iOS 26+）· 原生 Liquid Glass 悬浮底栏与浮空迷你播放条</sub></p>
 
-### iPadOS（横屏分屏 · Liquid Glass）
+### iPad（iPadOS 16+ · 横屏分屏）
 
 <p align="center">
   <img src="./docs/screenshots/ipados-home.jpg" width="410" alt="iPadOS 横屏双联首页">
@@ -102,22 +102,23 @@
 ## 核心特性
 
 ### 原生界面与流畅动效
-- **全形态原生适配**：同时适配 iOS 16 – 18 经典底栏、iOS 26+ Liquid Glass 悬浮交互、iPadOS 悬浮侧边栏与横屏双栏分屏、Android 手机悬浮底栏与迷你播放条（含独立音频输出设备切换与物理音量键双向联动），以及 Apple TV / Android TV 客厅大屏布局。
-- **丝滑播控体验**：专辑主色柔和渐变背景、1:1 共享封面弹性展开与跟手下拉收起；迷你播放条支持左右横滑切歌与长标题滚动，列表支持下拉刷新、左滑快捷操作与批量管理。
-- **双语歌词与律动舞台**：支持逐行 / 逐字双语同步歌词、拖动进度即时校准、锁屏实时歌词，以及多风格 60fps 律动歌词舞台；离线下载同步保存译文。
+- **全形态原生适配**：涵盖 iOS 16 – 18 经典底栏、iOS 26+ Liquid Glass、iPad 横屏双栏、Android 悬浮交互（含输出设备切换与音量键联动）及双端客厅大屏。
+- **丝滑播控体验**：专辑主色柔和渐变、1:1 封面弹性转场与下拉收起；迷你播放条支持横滑切歌，列表支持左滑快捷操作与批量管理。
+- **双语歌词与律动舞台**：支持逐字 / 逐行双语同步歌词、拖动进度校准、锁屏歌词与多风格 60fps 律动舞台；离线下载同步保留译文。
 
 ### 高规格音质与可靠播放
-- **音质透明可控**：支持无损直出与高采样率输出协商，基于真实音轨准确展示编码、位深、采样率与 `Hi-Res Lossless` 等格式徽标（蓝牙播放如实提示无线传输状态）；可为 Wi-Fi 与蜂窝网络分别设置音质偏好。
-- **本地无损解析**：支持读取本地 FLAC 封面、元信息与内嵌歌词，内置中文标签乱码自动纠错，并扩展支持 `MP4 / AIFF / CAF` 等本地音频格式。
-- **稳健流式与完整播放能力**：内置边下边播流式缓存、无缝切歌、单曲与整张专辑离线下载、睡眠定时、播客断点续播、热评浏览以及待播清单存为歌单。
+- **音质透明可控**：支持无损直出与高采样率输出，基于真实音轨显示编码、位深、采样率与蓝牙无线状态，可分别设置 Wi-Fi 与蜂窝音质。
+- **本地无损解析**：支持读取本地 FLAC 封面、元信息与内嵌歌词，自动纠正中文标签乱码，并扩展支持 `MP4 / AIFF / CAF` 格式。
+- **稳健流式播放**：边下边播流式缓存、无缝切歌、单曲与整专离线下载、睡眠定时、播客断点续播、热评浏览及待播存为歌单。
 
 ### 跨端生态与大屏深度集成
-- **iPhone / iPad 系统联动**：完整支持灵动岛、锁屏与控制中心控制及点击直达；自动扫描系统「文件」App 共享目录，支持外部音频与插件包直开；支持 Spotlight 恢复播放、桌面长按快捷方式及外接键盘快捷键（`⌘P` / `⌘←` / `⌘→` / `⌘F`）。
-- **双端手机一键同步客厅电视**：Apple TV 支持 Siri Remote 全局播放/暂停键与 OLED 友好防休眠；Android 端（手机 / TV）采用独立 **QuickJS** 插件引擎（零 WebView 依赖）、**Media3 (ExoPlayer)** 无损流式缓存与真实信号路径，均提供 `arm64-v8a` / `armeabi-v7a` 双架构通用包。**iPhone**（**设置 → 同步到 Apple TV**）与 **Android 手机**（**设置 → 同步到客厅电视**）均可扫码或局域网自动发现，一键将插件、登录态与偏好同步至 Apple TV / Android TV。
+- **Apple 系统联动**：支持灵动岛、锁屏与控制中心控制及点击直达；自动扫描「文件」共享目录，支持外部音频与插件包直开、Spotlight 与键盘快捷键（`⌘P` / `⌘←` / `⌘→` / `⌘F`）。
+- **大屏操控体验**：Apple TV 支持 Siri Remote 全局播放/暂停键与 OLED 防休眠；Android TV 完整适配遥控器焦点导航与电视端扫码登录。
+- **手机一键同步电视**：iPhone（**设置 → 同步到 Apple TV**）与 Android 手机（**设置 → 同步到客厅电视**）均可扫码或局域网发现，一键同步插件、登录态与偏好。
 
 ### 开放插件与个性外观
-- **开放插件生态**：内置插件引擎支持主流社区插件与独立网页登录会话；可播放内容完全由用户自行配置的插件或本地音频提供。
-- **外观与图标定制**：全端支持浅色 / 深色 / 跟随系统外观与 5 套主题强调色；Apple 端额外支持在 **设置 → 外观** 中一键切换 **MyGo Music / Apple Music** 桌面图标。
+- **开放插件生态**：内置插件引擎支持主流社区插件与独立网页登录；可播放内容完全由用户配置的插件或本地音频提供。
+- **外观与图标定制**：全端支持浅色 / 深色 / 跟随系统与 5 套主题强调色；Apple 端可在 **设置 → 外观** 中切换 **MyGo Music / Apple Music** 桌面图标。
 
 ## 下载与安装
 
@@ -169,6 +170,12 @@
 
 > [!TIP]
 > 侧载重签 iPhone / iPad 版时，建议保留默认 Bundle ID（`com.egoist.mygomusic.ios`），避免灵动岛点击直达、应用内切换桌面图标及外部文件直开失效。
+
+### 首次上手
+
+1. **本地音乐开箱即播**：iPhone / iPad 支持直接读取「文件」App 共享目录，Android 自动扫描本地音频。
+2. **按需扩展音源**：在 **设置 → 插件** 中添加社区插件仓库或导入 `.zip` 插件包即可浏览与播放在线曲库。
+3. **客厅电视免输入**：Apple TV / Android TV 首次启动后，通过手机端一键同步插件、登录态与偏好。
 
 ## 仓库结构
 
@@ -223,6 +230,8 @@ cd android
 ## 项目关系
 
 本项目是 [egoist/mygo-music](https://github.com/egoist/mygo-music) 的社区多端原生客户端（灵感与插件规范源自上游桌面端项目），覆盖 **iOS / iPadOS / tvOS / Android / Android TV**，与上游作者及任何音乐服务平台均无隶属或官方合作关系。音频内容完全由用户自行配置的插件或本地文件提供。
+
+本项目完全免费开源，所有安装包仅通过 [GitHub Releases](https://github.com/mojieniko/mygo-music-app/releases) 发布，谨防第三方收费倒卖。遇到问题或有功能建议，欢迎前往 [Issues](https://github.com/mojieniko/mygo-music-app/issues) 反馈。
 
 ## 许可
 

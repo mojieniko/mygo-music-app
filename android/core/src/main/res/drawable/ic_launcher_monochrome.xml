@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 单色黑胶唱片主体（居中 66dp 安全圆内） -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,28 A26,26 0 1,0 54,80 A26,26 0 1,0 54,28 Z M54,46 A8,8 0 1,1 54,62 A8,8 0 1,1 54,46 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,51 A3,3 0 1,0 54,57 A3,3 0 1,0 54,51 Z" />
+    <!-- 简洁唱臂 -->
+    <path
+        android:pathData="M71,33 L63,56 L58,59"
+        android:strokeWidth="3.2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

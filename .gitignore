@@ -24,8 +24,11 @@ cropped_desktop_icon.png
 .gradle/
 .kotlin/
 **/local.properties
+android/local.properties
 android-tv/local.properties
 .idea/
+android/build/
+android/*/build/
 android-tv/build/
 android-tv/app/build/
 captures/

@@ -11,6 +11,7 @@
   <a href="https://github.com/mojieniko/mygo-music-app/blob/main/LICENSE"><img src="https://img.shields.io/github/license/mojieniko/mygo-music-app?style=flat-square&label=License" alt="License"></a>
   <img src="https://img.shields.io/badge/iOS%20%2F%20iPadOS-16.0%2B-8a72d6?style=flat-square" alt="iOS / iPadOS 16.0+">
   <img src="https://img.shields.io/badge/tvOS-17.0%2B-1c1c1e?style=flat-square" alt="tvOS 17.0+">
+  <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square" alt="Android 8.0+">
   <img src="https://img.shields.io/badge/Android%20TV-7.0%2B-3DDC84?style=flat-square" alt="Android TV 7.0+">
   <img src="https://img.shields.io/badge/Xcode-26%2B-147EFB?style=flat-square" alt="Xcode 26+">
 </p>
@@ -27,7 +28,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/egoist/mygo-music">MyGo Music</a> 的社区多端原生客户端，覆盖 <b>iPhone</b>、<b>iPad</b>、<b>Apple TV</b> 与 <b>Android TV</b>。<br>
+  <a href="https://github.com/egoist/mygo-music">MyGo Music</a> 的社区多端原生客户端，覆盖 <b>iPhone</b>、<b>iPad</b>、<b>Apple TV</b>、<b>Android 手机</b> 与 <b>Android TV</b>。<br>
   将开放插件生态、本地曲库与 Apple Music 级大封面及同步歌词体验，带到移动与客厅设备。
 </p>
 
@@ -38,7 +39,8 @@
 | **iPhone** | iOS 16.0+ | `MyGoMusic.ipa` | 兼顾经典原生底栏与 iOS 26+ Liquid Glass、灵动岛联动、共享封面转场 |
 | **iPad** | iPadOS 16.0+ | `MyGoMusic.ipa` | 原生悬浮侧边栏、宽屏专辑墙、横屏左右双栏歌词与律动舞台 |
 | **Apple TV** | tvOS 17.0+ | `MyGoMusic-tvOS.ipa` | 10-Foot 客厅大屏界面、Siri Remote 实体键支持、4K Top Shelf、iPhone 一键同步 |
-| **Android TV** | Android 7.0+ (API 24+) | `MyGoMusic-AndroidTV.apk` | 10-Foot 客厅大屏、内嵌独立 QuickJS 插件引擎、Media3 无损流播、D-Pad 遥控器与 iPhone 一键同步 |
+| **Android 手机** | Android 8.0+ (API 26+) | `MyGoMusic-Android.apk` | 对标 iOS 26 交互体验、内嵌 QuickJS 插件引擎、Media3 无损流播、60fps 律动舞台、物理音量双向联动与局域网同步到客厅电视 |
+| **Android TV** | Android 7.0+ (API 24+) | `MyGoMusic-AndroidTV.apk` | 10-Foot 客厅大屏、内嵌独立 QuickJS 插件引擎、Media3 无损流播、D-Pad 遥控器与手机一键同步 |
 
 ## 界面预览
 
@@ -122,6 +124,7 @@
 前往 [Releases](https://github.com/mojieniko/mygo-music-app/releases) 下载对应安装包：
 - **iPhone / iPad**：`MyGoMusic.ipa`（iOS 16.0 / iPadOS 16.0+）
 - **Apple TV**：`MyGoMusic-tvOS.ipa`（tvOS 17.0+，默认纯静态 4K Top Shelf 壁纸，兼容免费 7 天签名）
+- **Android 手机**：`MyGoMusic-Android.apk`（Android 8.0+ / API 26+，含 `arm64-v8a` 与 `armeabi-v7a` 双架构）
 - **Android TV**：`MyGoMusic-AndroidTV.apk`（Android 7.0+ / API 24+，含 `arm64-v8a` 与 `armeabi-v7a` 双架构）
 
 <details>
@@ -151,14 +154,16 @@
 </details>
 
 <details>
-<summary><b>Android TV 安装与同步指南</b></summary>
+<summary><b>Android 手机 / Android TV 安装与同步指南</b></summary>
 
-1. 下载最新 `MyGoMusic-AndroidTV.apk`，可通过 U 盘、局域网传输工具或 `adb` 安装到电视 / 盒子：
+1. 下载对应安装包（手机选 `MyGoMusic-Android.apk`，电视/盒子选 `MyGoMusic-AndroidTV.apk`），直接安装或通过 `adb` 安装：
    ```bash
+   adb install -r MyGoMusic-Android.apk
+   # 或电视端
    adb install -r MyGoMusic-AndroidTV.apk
    ```
-2. 支持 **Android 7.0+ (API 24+)**，内置 `arm64-v8a` 与 `armeabi-v7a` 双架构与独立 QuickJS 插件引擎，不依赖系统 WebView 版本。
-3. 首次启动后可直接用 iPhone 版 **设置 → 同步到电视** 扫码一键同步插件、会员 Cookie 与偏好，也可在电视端 **设置 → 插件** 内直接扫码登录。
+2. 手机端支持 **Android 8.0+ (API 26+)**，电视端支持 **Android 7.0+ (API 24+)**，均内置 `arm64-v8a` 与 `armeabi-v7a` 双架构与独立 QuickJS 插件引擎。
+3. 手机端（iPhone 或 Android 手机）打开 **设置 → 同步到客厅电视**，通过局域网自动发现或配对链接即可一键同步插件、会员 Cookie 与偏好到 Apple TV / Android TV。
 
 </details>
 
@@ -170,8 +175,11 @@
 ```text
 mygo-music-app/
 ├── apple/                 # iOS / iPadOS / tvOS 原生工程（SwiftUI + Swift Package）
-├── android-tv/            # Android TV 原生工程（Kotlin + Jetpack Compose for TV）
-├── docs/screenshots/      # 四端界面预览截图
+├── android/               # Android 多模块原生工程（Kotlin + Jetpack Compose）
+│   ├── core/              # 共享核心（QuickJS 插件引擎、Media3 播控、歌词与同步）
+│   ├── mobile/            # Android 手机端（Android 8.0+）
+│   └── tv/                # Android TV 端（Android 7.0+）
+├── docs/screenshots/      # 界面预览截图
 ├── README.md              # 简体中文说明
 ├── README.en.md           # 英文说明
 └── LICENSE                # AGPL-3.0 协议
@@ -201,19 +209,19 @@ cd mygo-music-app
   swift run MyGoMusicVerifier && swift test
   ```
 
-### Android TV 端
+### Android 端（手机 + TV）
 
 需要 **JDK 17** 与 **Android SDK (API 35)**：
 
 ```bash
-cd android-tv
+cd android
 export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
-./gradlew testDebugUnitTest assembleRelease
+./gradlew :core:testDebugUnitTest :tv:testDebugUnitTest :mobile:testDebugUnitTest :mobile:assembleRelease :tv:assembleRelease
 ```
 
 ## 项目关系
 
-本项目是 [egoist/mygo-music](https://github.com/egoist/mygo-music) 的社区多端原生客户端（灵感与插件规范源自上游桌面端项目），覆盖 **iOS / iPadOS / tvOS / Android TV**，与上游作者及任何音乐服务平台均无隶属或官方合作关系。音频内容完全由用户自行配置的插件或本地文件提供。
+本项目是 [egoist/mygo-music](https://github.com/egoist/mygo-music) 的社区多端原生客户端（灵感与插件规范源自上游桌面端项目），覆盖 **iOS / iPadOS / tvOS / Android / Android TV**，与上游作者及任何音乐服务平台均无隶属或官方合作关系。音频内容完全由用户自行配置的插件或本地文件提供。
 
 ## 许可
 

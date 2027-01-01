@@ -11,6 +11,7 @@
   <a href="https://github.com/mojieniko/mygo-music-app/blob/main/LICENSE"><img src="https://img.shields.io/github/license/mojieniko/mygo-music-app?style=flat-square&label=License" alt="License"></a>
   <img src="https://img.shields.io/badge/iOS%20%2F%20iPadOS-16.0%2B-8a72d6?style=flat-square" alt="iOS / iPadOS 16.0+">
   <img src="https://img.shields.io/badge/tvOS-17.0%2B-1c1c1e?style=flat-square" alt="tvOS 17.0+">
+  <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square" alt="Android 8.0+">
   <img src="https://img.shields.io/badge/Android%20TV-7.0%2B-3DDC84?style=flat-square" alt="Android TV 7.0+">
   <img src="https://img.shields.io/badge/Xcode-26%2B-147EFB?style=flat-square" alt="Xcode 26+">
 </p>
@@ -27,7 +28,7 @@
 </p>
 
 <p align="center">
-  Community native multi-platform clients inspired by <a href="https://github.com/egoist/mygo-music">MyGo Music</a>, covering <b>iPhone</b>, <b>iPad</b>, <b>Apple TV</b>, and <b>Android TV</b>.<br>
+  Community native multi-platform clients inspired by <a href="https://github.com/egoist/mygo-music">MyGo Music</a>, covering <b>iPhone</b>, <b>iPad</b>, <b>Apple TV</b>, <b>Android</b>, and <b>Android TV</b>.<br>
   Bringing the open plugin ecosystem, local music library, and Apple Music-grade Now Playing & live lyrics experience to mobile and living-room devices.
 </p>
 
@@ -38,7 +39,8 @@
 | **iPhone** | iOS 16.0+ | `MyGoMusic.ipa` | Classic tab bar & iOS 26+ Liquid Glass, Dynamic Island, shared artwork transitions |
 | **iPad** | iPadOS 16.0+ | `MyGoMusic.ipa` | Native floating sidebar, widescreen album wall, landscape split lyrics & Flow stage |
 | **Apple TV** | tvOS 17.0+ | `MyGoMusic-tvOS.ipa` | 10-foot living-room UI, Siri Remote controls, 4K Top Shelf, one-tap iPhone sync |
-| **Android TV** | Android 7.0+ (API 24+) | `MyGoMusic-AndroidTV.apk` | 10-foot living-room UI, embedded QuickJS plugin engine, Media3 lossless streaming, D-Pad remote & one-tap iPhone sync |
+| **Android** | Android 8.0+ (API 26+) | `MyGoMusic-Android.apk` | iOS 26-inspired mobile UI, embedded QuickJS plugin engine, Media3 lossless streaming, 60fps Flow stage, hardware volume sync & LAN sync to TV |
+| **Android TV** | Android 7.0+ (API 24+) | `MyGoMusic-AndroidTV.apk` | 10-foot living-room UI, embedded QuickJS plugin engine, Media3 lossless streaming, D-Pad remote & one-tap mobile sync |
 
 ## Screenshots
 
@@ -122,6 +124,7 @@
 Download packages from [Releases](https://github.com/mojieniko/mygo-music-app/releases):
 - **iPhone / iPad**: `MyGoMusic.ipa` (iOS 16.0 / iPadOS 16.0+)
 - **Apple TV**: `MyGoMusic-tvOS.ipa` (tvOS 17.0+, ships with a static 4K Top Shelf wallpaper compatible with free 7-day signing)
+- **Android**: `MyGoMusic-Android.apk` (Android 8.0+ / API 26+, universal `arm64-v8a` & `armeabi-v7a`)
 - **Android TV**: `MyGoMusic-AndroidTV.apk` (Android 7.0+ / API 24+, universal `arm64-v8a` & `armeabi-v7a`)
 
 <details>
@@ -151,14 +154,16 @@ Free Apple IDs require refreshing every 7 days; paid Apple Developer accounts la
 </details>
 
 <details>
-<summary><b>Android TV Installation & Sync Guide</b></summary>
+<summary><b>Android / Android TV Installation & Sync Guide</b></summary>
 
-1. Download `MyGoMusic-AndroidTV.apk` and install it via USB drive, LAN file transfer, or `adb`:
+1. Download `MyGoMusic-Android.apk` (phones) or `MyGoMusic-AndroidTV.apk` (TV / boxes) and install directly or via `adb`:
    ```bash
+   adb install -r MyGoMusic-Android.apk
+   # or for TV
    adb install -r MyGoMusic-AndroidTV.apk
    ```
-2. Supports **Android 7.0+ (API 24+)** with universal `arm64-v8a` / `armeabi-v7a` binaries and an embedded QuickJS plugin engine independent of the system WebView version.
-3. Open **Settings → Sync to TV** on iPhone to scan the QR code and push plugins, cookies, and preferences in one tap, or sign in directly via QR code under **Settings → Plugins** on TV.
+2. Supports **Android 8.0+ (API 26+)** on phones and **Android 7.0+ (API 24+)** on TV, both with universal `arm64-v8a` / `armeabi-v7a` binaries and an embedded QuickJS plugin engine.
+3. Open **Settings → Sync to TV** on iPhone or Android phone to push plugins, cookies, and preferences to Apple TV / Android TV over LAN in one tap.
 
 </details>
 
@@ -170,8 +175,11 @@ Free Apple IDs require refreshing every 7 days; paid Apple Developer accounts la
 ```text
 mygo-music-app/
 ├── apple/                 # iOS / iPadOS / tvOS native project (SwiftUI + Swift Package)
-├── android-tv/            # Android TV native project (Kotlin + Jetpack Compose for TV)
-├── docs/screenshots/      # Preview screenshots across all four platforms
+├── android/               # Android multi-module native project (Kotlin + Jetpack Compose)
+│   ├── core/              # Shared core (QuickJS plugin engine, Media3 playback, lyrics & sync)
+│   ├── mobile/            # Android phone client (Android 8.0+)
+│   └── tv/                # Android TV client (Android 7.0+)
+├── docs/screenshots/      # Preview screenshots
 ├── README.md              # Simplified Chinese documentation
 ├── README.en.md           # English documentation
 └── LICENSE                # AGPL-3.0
@@ -201,19 +209,19 @@ Requires macOS with **Xcode 26+** installed:
   swift run MyGoMusicVerifier && swift test
   ```
 
-### Android TV Client
+### Android Clients (Mobile & TV)
 
 Requires **JDK 17** and **Android SDK (API 35)**:
 
 ```bash
-cd android-tv
+cd android
 export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
-./gradlew testDebugUnitTest assembleRelease
+./gradlew :core:testDebugUnitTest :tv:testDebugUnitTest :mobile:testDebugUnitTest :mobile:assembleRelease :tv:assembleRelease
 ```
 
 ## Disclaimer
 
-This project is a community-maintained multi-platform native client inspired by [egoist/mygo-music](https://github.com/egoist/mygo-music), covering **iOS / iPadOS / tvOS / Android TV**, and is not affiliated with the upstream author or any music streaming service. All playable content is provided solely by user-configured plugins or local audio files.
+This project is a community-maintained multi-platform native client inspired by [egoist/mygo-music](https://github.com/egoist/mygo-music), covering **iOS / iPadOS / tvOS / Android / Android TV**, and is not affiliated with the upstream author or any music streaming service. All playable content is provided solely by user-configured plugins or local audio files.
 
 ## License
 

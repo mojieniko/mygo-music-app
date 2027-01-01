@@ -240,7 +240,7 @@ plist = {
     "CFBundleInfoDictionaryVersion": "6.0",
     "CFBundleName": "MyGoMusicTopShelf",
     "CFBundlePackageType": "XPC!",
-    "CFBundleShortVersionString": "0.1.24.12",
+    "CFBundleShortVersionString": "0.1.24.13",
     "CFBundleVersion": "1",
     "MinimumOSVersion": "17.0",
     "DTPlatformName": sdk_key,

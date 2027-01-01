@@ -13,7 +13,6 @@
   <img src="https://img.shields.io/badge/tvOS-17.0%2B-1c1c1e?style=flat-square" alt="tvOS 17.0+">
   <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square" alt="Android 8.0+">
   <img src="https://img.shields.io/badge/Android%20TV-7.0%2B-3DDC84?style=flat-square" alt="Android TV 7.0+">
-  <img src="https://img.shields.io/badge/Xcode-26%2B-147EFB?style=flat-square" alt="Xcode 26+">
 </p>
 
 <p align="center">
@@ -38,8 +37,8 @@
 | :--- | :--- | :--- | :--- |
 | **iPhone** | iOS 16.0+ | `MyGoMusic.ipa` | Classic tab bar & iOS 26+ Liquid Glass, Dynamic Island, shared artwork transitions |
 | **iPad** | iPadOS 16.0+ | `MyGoMusic.ipa` | Native floating sidebar, widescreen album wall, landscape split lyrics & Flow stage |
-| **Apple TV** | tvOS 17.0+ | `MyGoMusic-tvOS.ipa` | 10-foot living-room UI, Siri Remote controls, 4K Top Shelf, one-tap iPhone sync |
-| **Android** | Android 8.0+ (API 26+) | `MyGoMusic-Android.apk` | iOS 26-inspired mobile UI, embedded QuickJS plugin engine, Media3 lossless streaming, 60fps Flow stage, hardware volume sync & LAN sync to TV |
+| **Apple TV** | tvOS 17.0+ | `MyGoMusic-tvOS.ipa` | 10-foot living-room UI, Siri Remote controls, 4K Top Shelf, one-tap mobile sync |
+| **Android** | Android 8.0+ (API 26+) | `MyGoMusic-Android.apk` | iOS 26-inspired floating UI, lossless streaming & output switcher, 60fps Flow stage, TV sync |
 | **Android TV** | Android 7.0+ (API 24+) | `MyGoMusic-AndroidTV.apk` | 10-foot living-room UI, embedded QuickJS plugin engine, Media3 lossless streaming, D-Pad remote & one-tap mobile sync |
 
 ## Screenshots
@@ -113,21 +112,22 @@
 ## Key Features
 
 ### Native UI & Fluid Motion
-- **Full-System Native Design**: Adapts seamlessly across iOS 16 – 18 classic tab bars, iOS 26+ Liquid Glass floating controls, iPadOS floating sidebars with landscape split views, and Apple TV / Android TV living-room navigation.
+- **Full-System Native Design**: Adapts seamlessly across iOS 16 – 18 classic tab bars, iOS 26+ Liquid Glass floating controls, iPadOS floating sidebars with landscape split views, Android mobile floating bars (with a dedicated audio output switcher and two-way hardware volume sync), and Apple TV / Android TV living-room navigation.
 - **Effortless Playback Interaction**: Artwork-tinted backdrops, 1:1 spring-driven shared cover expand and interactive pull-to-dismiss; horizontal swipe on the mini player to skip tracks, smooth scrolling lists with pull-to-refresh, swipe actions, and batch selection.
 - **Bilingual Lyrics & Rhythmic Stage**: Line-by-line and word-by-word synced lyrics with translation support, instant scrub calibration, Lock Screen live lyrics, and a multi-style 60fps Flow stage; offline downloads keep translations intact.
 
 ### High-Resolution Audio & Reliable Playback
-- **Transparent Audio Quality**: Lossless / Hi-Res Lossless format badges, live audio signal path inspection, and independent quality preferences for Wi-Fi and Cellular.
+- **Transparent Audio Quality**: Lossless direct output and high-sample-rate negotiation, showing true codec, bit depth, sample rate, and `Hi-Res Lossless` badges (with honest wireless notices over Bluetooth), plus independent Wi-Fi and Cellular quality settings.
+- **Enhanced Local Lossless Parsing**: Reads embedded FLAC artwork, metadata, and lyrics, fixes Chinese encoding mojibake automatically, and adds support for `MP4 / AIFF / CAF` local audio files.
 - **Dependable Streaming & Listening**: Simultaneous streaming and local caching, gapless playback, single-track and full-album offline downloads, sleep timer, podcast resume memory, hot comments, and saving queues as playlists.
 
 ### Cross-Platform Ecosystem & Living-Room Integration
 - **iPhone & iPad Integration**: Dynamic Island, Lock Screen, and Control Center controls with tap-to-open routing; automatic scanning of shared folders in the Files app, direct opening of external audio and plugin archives, Spotlight playback recovery, Home Screen Quick Actions, and keyboard shortcuts (`⌘P` / `⌘←` / `⌘→` / `⌘F`).
-- **Apple TV & Android TV One-Tap Companion Sync**: Apple TV supports global Siri Remote Play/Pause and OLED-friendly idle protection. Android TV embeds an independent **QuickJS** plugin engine (zero WebView dependency), **Media3 (ExoPlayer)** lossless streaming cache with accurate signal path readout, and ships as a universal `arm64-v8a` / `armeabi-v7a` APK. Both TV clients share the exact same **Settings → Sync to TV** protocol with iPhone to push plugins, signed-in sessions, and preferences in one tap.
+- **One-Tap Mobile-to-TV Companion Sync**: Apple TV supports global Siri Remote Play/Pause and OLED-friendly idle protection. Android clients (mobile & TV) embed an independent **QuickJS** plugin engine (zero WebView dependency), **Media3 (ExoPlayer)** lossless streaming cache with accurate signal path readout, and universal `arm64-v8a` / `armeabi-v7a` APKs. Both **iPhone** (**Settings → Sync to Apple TV**) and **Android** (**Settings → Sync to Living Room TV**) push plugins, signed-in sessions, and preferences to Apple TV / Android TV in one tap.
 
 ### Open Plugins & Personalization
 - **Open Plugin Ecosystem**: Built-in plugin engine supporting community scripts and TypeScript plugins with isolated web sign-in sessions; all playable content comes strictly from user-configured plugins or local files.
-- **Appearance & Alternate Icons**: Light, Dark, and System themes, 5 accent color presets, and one-tap **MyGo Music / Apple Music** app icon switching under **Settings → Appearance**.
+- **Appearance & Alternate Icons**: Light, Dark, and System themes with 5 accent color presets across all platforms, plus one-tap **MyGo Music / Apple Music** app icon switching under **Settings → Appearance** on Apple devices.
 
 ## Installation
 
@@ -158,7 +158,7 @@ Free Apple IDs require refreshing every 7 days; paid Apple Developer accounts la
 <summary><b>Apple TV Sideloading & Sync Guide</b></summary>
 
 1. Install `MyGoMusic-tvOS.ipa` onto your Apple TV wirelessly using [Sideloadly](https://sideloadly.io/) or **Xcode** on macOS.
-2. No tedious TV keyboard entry required: open **Settings → Sync to Apple TV** on iPhone, scan the QR code or select your Apple TV on the local network to transfer plugins, sign-in sessions, and appearance preferences in one tap.
+2. No tedious TV keyboard entry required: open **Settings → Sync to Apple TV** on iPhone (or **Settings → Sync to Living Room TV** on Android), scan the QR code or select your Apple TV on the local network to transfer plugins, sign-in sessions, and appearance preferences in one tap.
 3. The package uses a single-app static 4K Top Shelf wallpaper so free 7-day signing works reliably without App Group extensions.
 
 </details>
@@ -173,7 +173,7 @@ Free Apple IDs require refreshing every 7 days; paid Apple Developer accounts la
    adb install -r MyGoMusic-AndroidTV.apk
    ```
 2. Supports **Android 8.0+ (API 26+)** on phones and **Android 7.0+ (API 24+)** on TV, both with universal `arm64-v8a` / `armeabi-v7a` binaries and an embedded QuickJS plugin engine.
-3. Open **Settings → Sync to TV** on iPhone or Android phone to push plugins, cookies, and preferences to Apple TV / Android TV over LAN in one tap.
+3. Open **Settings → Sync to Apple TV** on iPhone, or **Settings → Sync to Living Room TV** on Android, to push plugins, cookies, and preferences to Apple TV / Android TV over LAN in one tap.
 
 </details>
 
@@ -225,7 +225,8 @@ Requires **JDK 17** and **Android SDK (API 35)**:
 
 ```bash
 cd android
-export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
+# Optional on macOS with Homebrew JDK 17:
+# export JAVA_HOME=$(brew --prefix openjdk@17)/libexec/openjdk.jdk/Contents/Home
 ./gradlew :core:testDebugUnitTest :tv:testDebugUnitTest :mobile:testDebugUnitTest :mobile:assembleRelease :tv:assembleRelease
 ```
 

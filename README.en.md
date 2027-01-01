@@ -33,13 +33,13 @@
 
 ## Supported Platforms
 
-| Platform | Minimum OS | Package | Highlights |
-| :--- | :--- | :--- | :--- |
-| **iPhone** | iOS 16.0+ | `MyGoMusic.ipa` | Classic tab bar & iOS 26+ Liquid Glass, Dynamic Island, shared artwork transitions |
-| **iPad** | iPadOS 16.0+ | `MyGoMusic.ipa` | Native floating sidebar, widescreen album wall, landscape split lyrics & Flow stage |
-| **Apple TV** | tvOS 17.0+ | `MyGoMusic-tvOS.ipa` | 10-foot living-room UI, Siri Remote controls, 4K Top Shelf, one-tap mobile sync |
-| **Android** | Android 8.0+ (API 26+) | `MyGoMusic-Android.apk` | iOS 26-inspired floating UI, lossless streaming & output switcher, 60fps Flow stage, TV sync |
-| **Android TV** | Android 7.0+ (API 24+) | `MyGoMusic-AndroidTV.apk` | 10-foot living-room UI, embedded QuickJS plugin engine, Media3 lossless streaming, D-Pad remote & one-tap mobile sync |
+| Platform | Minimum OS | Package |
+| :--- | :--- | :--- |
+| **iPhone** | iOS 16.0+ | `MyGoMusic.ipa` |
+| **iPad** | iPadOS 16.0+ | `MyGoMusic.ipa` |
+| **Apple TV** | tvOS 17.0+ | `MyGoMusic-tvOS.ipa` |
+| **Android** | Android 8.0+ | `MyGoMusic-Android.apk` |
+| **Android TV** | Android 7.0+ | `MyGoMusic-AndroidTV.apk` |
 
 ## Screenshots
 

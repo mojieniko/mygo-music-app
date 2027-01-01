@@ -33,13 +33,13 @@
 
 ## 支持平台一览
 
-| 平台 | 最低系统 | 安装包 | 适配亮点 |
-| :--- | :--- | :--- | :--- |
-| **iPhone** | iOS 16.0+ | `MyGoMusic.ipa` | 兼顾经典原生底栏与 iOS 26+ Liquid Glass、灵动岛联动、共享封面转场 |
-| **iPad** | iPadOS 16.0+ | `MyGoMusic.ipa` | 原生悬浮侧边栏、宽屏专辑墙、横屏左右双栏歌词与律动舞台 |
-| **Apple TV** | tvOS 17.0+ | `MyGoMusic-tvOS.ipa` | 10-Foot 客厅大屏界面、Siri Remote 实体键支持、4K Top Shelf、手机一键同步 |
-| **Android 手机** | Android 8.0+ (API 26+) | `MyGoMusic-Android.apk` | 对标 iOS 26 悬浮交互、无损流播与输出设备切换、60fps 律动舞台、一键同步电视 |
-| **Android TV** | Android 7.0+ (API 24+) | `MyGoMusic-AndroidTV.apk` | 10-Foot 客厅大屏、内嵌独立 QuickJS 插件引擎、Media3 无损流播、D-Pad 遥控器与手机一键同步 |
+| 平台 | 最低系统 | 安装包 |
+| :--- | :--- | :--- |
+| **iPhone** | iOS 16.0+ | `MyGoMusic.ipa` |
+| **iPad** | iPadOS 16.0+ | `MyGoMusic.ipa` |
+| **Apple TV** | tvOS 17.0+ | `MyGoMusic-tvOS.ipa` |
+| **Android 手机** | Android 8.0+ | `MyGoMusic-Android.apk` |
+| **Android TV** | Android 7.0+ | `MyGoMusic-AndroidTV.apk` |
 
 ## 界面预览
 

@@ -31,16 +31,6 @@
   将开放插件生态、本地曲库与 Apple Music 级大封面及同步歌词体验，带到移动与客厅设备。
 </p>
 
-## 支持平台一览
-
-| 平台 | 最低系统 | 安装包 |
-| :--- | :--- | :--- |
-| **iPhone** | iOS 16.0+ | `MyGoMusic.ipa` |
-| **iPad** | iPadOS 16.0+ | `MyGoMusic.ipa` |
-| **Apple TV** | tvOS 17.0+ | `MyGoMusic-tvOS.ipa` |
-| **Android 手机** | Android 8.0+ | `MyGoMusic-Android.apk` |
-| **Android TV** | Android 7.0+ | `MyGoMusic-AndroidTV.apk` |
-
 ## 界面预览
 
 ### iPhone（iOS 16 – 18）

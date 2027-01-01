@@ -31,16 +31,6 @@
   Bringing the open plugin ecosystem, local music library, and Apple Music-grade Now Playing & live lyrics experience to mobile and living-room devices.
 </p>
 
-## Supported Platforms
-
-| Platform | Minimum OS | Package |
-| :--- | :--- | :--- |
-| **iPhone** | iOS 16.0+ | `MyGoMusic.ipa` |
-| **iPad** | iPadOS 16.0+ | `MyGoMusic.ipa` |
-| **Apple TV** | tvOS 17.0+ | `MyGoMusic-tvOS.ipa` |
-| **Android** | Android 8.0+ | `MyGoMusic-Android.apk` |
-| **Android TV** | Android 7.0+ | `MyGoMusic-AndroidTV.apk` |
-
 ## Screenshots
 
 ### iPhone (iOS 16 – 18)
